@@ -12,10 +12,15 @@ export type Mark = { ts: number; px: number; side: "buy" | "sell" };
 
 const US = 1000; // the engine counts time in µs
 
-/** Where a trade opens on SealHelm's order-flow charts (Binance USDⓈ-M perpetual of the same coin). */
+/** Lead-in before the entry when the trade is replayed on SealHelm. */
+const REPLAY_LEAD_MS = 30 * 60_000;
+
+/** A bar replay of the trade on SealHelm's order-flow charts (Binance USDⓈ-M perpetual of the same coin),
+ * starting a little before the entry. */
 export function sealhelmUrl(trip: TripRow): string {
   const base = trip.base.toUpperCase();
-  const q = new URLSearchParams({ asset: base, venue: "binance", market: "linear_perp", at: String(trip.opened_ms) });
+  const at = Math.floor((trip.opened_ms - REPLAY_LEAD_MS) / 60_000) * 60_000;
+  const q = new URLSearchParams({ asset: base, venue: "binance", market: "linear_perp", at: String(at), replay: "1" });
   return `https://sealhelm.top/workspace/${encodeURIComponent(`${base}USDT`)}?${q}`;
 }
 
