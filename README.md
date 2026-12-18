@@ -55,6 +55,16 @@ Create a key with **read permission only** and bind it to your server's IP:
 - OKX: API → Create API key → permission "Read" only → IP allowlist.
 - Binance: API Management → Create API → only "Enable Reading" → restrict access to trusted IPs.
 
+### Adding a key from the server's shell
+
+Instead of the web form, a key can be piped in on the server (it never appears in the command line or history):
+
+```bash
+printf 'KEY=...\nSECRET=...\nPASSPHRASE=...\n' | sealpilot add-account okx "OKX"
+```
+
+It runs the same read-only check as the web form and the first sync. Use the same environment as the service.
+
 ### Configuration
 
 | Variable | Default | |

@@ -166,18 +166,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let cfg = config::Config::from_env()?;
     let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
-    let state = Arc::new(AppState {
-        db,
-        sealer: crypto::Sealer::new(&cfg.master_key),
-        exchange: sealpilot_exchange::Client::new(),
-        secure_cookie: cfg.secure_cookie,
-        setup_token: Mutex::new(None),
-        login_failures: Mutex::new(Vec::new()),
-        syncing: Default::default(),
-        history_running: Default::default(),
-        monitor: Default::default(),
-        push_http: Default::default(),
-    });
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("add-account") {
+        return cli_add_account(&args[1..], new_state(&cfg, db)).await;
+    }
+    let state = new_state(&cfg, db);
     tokio::spawn(sync::scheduler(state.clone()));
     tokio::spawn(monitor::run(state.clone()));
     if !auth::user_exists(&state)
@@ -193,6 +186,80 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown())
         .await?;
+    Ok(())
+}
+
+fn new_state(cfg: &config::Config, db: SqlitePool) -> Arc<AppState> {
+    Arc::new(AppState {
+        db,
+        sealer: crypto::Sealer::new(&cfg.master_key),
+        exchange: sealpilot_exchange::Client::new(),
+        secure_cookie: cfg.secure_cookie,
+        setup_token: Mutex::new(None),
+        login_failures: Mutex::new(Vec::new()),
+        syncing: Default::default(),
+        history_running: Default::default(),
+        monitor: Default::default(),
+        push_http: Default::default(),
+    })
+}
+
+/// `sealpilot add-account okx|binance <label>`: reads KEY=, SECRET= and (OKX) PASSPHRASE= lines from stdin,
+/// so the key never appears in the command line or the shell history. Runs the first sync before returning.
+async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Result<()> {
+    use std::io::Read;
+    let (Some(exchange), Some(label)) = (args.first(), args.get(1)) else {
+        anyhow::bail!("usage: sealpilot add-account okx|binance <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
+    };
+    let ex = sealpilot_exchange::Exchange::parse(exchange)
+        .ok_or_else(|| anyhow::anyhow!("exchange must be okx or binance"))?;
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM accounts WHERE exchange = ? AND label = ?")
+            .bind(ex.as_str())
+            .bind(label.trim())
+            .fetch_optional(&state.db)
+            .await?;
+    if let Some(id) = exists {
+        anyhow::bail!("account {id} already has this exchange and label; remove it in the web UI first to replace the key");
+    }
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input)?;
+    let mut vals = std::collections::HashMap::new();
+    for line in input.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            vals.insert(k.trim().to_ascii_uppercase(), v.trim().to_string());
+        }
+    }
+    let creds = sealpilot_exchange::Credentials {
+        key: vals.get("KEY").cloned().unwrap_or_default(),
+        secret: vals.get("SECRET").cloned().unwrap_or_default(),
+        passphrase: vals.get("PASSPHRASE").cloned().filter(|p| !p.is_empty()),
+    };
+    let (id, check) = api::store_account(&state, ex, label.trim(), creds)
+        .await
+        .map_err(|e| match e.details {
+            Some(d) => anyhow::anyhow!("{}: {d}", e.message),
+            None => anyhow::anyhow!("{}", e.message),
+        })?;
+    println!(
+        "added account {id} ({}), {}",
+        check.account_kind,
+        match check.ip_restricted {
+            Some(true) => "key bound to an IP",
+            Some(false) => "key NOT bound to an IP: bind it to this server's IP on the exchange",
+            None => "IP binding unknown",
+        }
+    );
+    match sync::sync_account(&state, id).await {
+        Ok(()) => {
+            let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM trips WHERE account_id = ?")
+                .bind(id)
+                .fetch_one(&state.db)
+                .await?;
+            println!("first sync done: {n} closed trades");
+        }
+        Err(e) => println!("first sync failed (the server retries every hour): {e:#}"),
+    }
     Ok(())
 }
 

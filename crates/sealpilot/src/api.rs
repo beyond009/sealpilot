@@ -88,6 +88,22 @@ pub async fn add_account(
             "key and secret are required",
         ));
     }
+    let (id, check) = store_account(&s, ex, label, creds).await?;
+    crate::sync::spawn_sync(s.clone(), id);
+    crate::monitor::kick(&s);
+    Ok(Json(json!({
+        "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
+        "warning": (check.ip_restricted == Some(false)).then_some("bind this key to the server's IP on the exchange"),
+    })))
+}
+
+/// Check that a key is read-only, then store it sealed. Shared by the web API and the `add-account` command.
+pub async fn store_account(
+    s: &AppState,
+    ex: Exchange,
+    label: &str,
+    creds: Credentials,
+) -> Result<(i64, sealpilot_exchange::KeyCheck), ApiError> {
     let check = s
         .exchange
         .check_key(ex, &creds)
@@ -121,12 +137,7 @@ pub async fn add_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    crate::sync::spawn_sync(s.clone(), id);
-    crate::monitor::kick(&s);
-    Ok(Json(json!({
-        "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
-        "warning": (check.ip_restricted == Some(false)).then_some("bind this key to the server's IP on the exchange"),
-    })))
+    Ok((id, check))
 }
 
 pub async fn delete_account(
