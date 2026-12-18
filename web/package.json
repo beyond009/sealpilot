@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "build:demo": "tsc -b && VITE_DEMO=1 vite build --outDir dist-demo --emptyOutDir && cp demo-sw.js dist-demo/sw.js && cp vercel.json dist-demo/vercel.json"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
