@@ -34,6 +34,7 @@ English · [简体中文](README.zh-CN.md)
 | **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Hyperliquid (wallet address only, no key). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
 | **History dashboard** | Closed trades are synced every hour: cumulative and monthly result, largest losses, holding time, long vs short, instruments, costs, and a sortable trade list. Every trade is checked against your rules, so you see what breaking each one cost. |
 | **Rules** | Per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction, pause after a win, required stop, no adding to losers. Each can be switched off. |
+| **Custom rules** | Write your own rules in JavaScript, by hand or with any AI: give it [the specification](docs/custom-rules.md) and describe the rule. Test a rule on your past trades before turning it on. Rules run in a sandbox and can only read and alert. |
 | **Live monitor** | Positions, stops and orders are read once a minute, and at once when the exchange's private stream reports an order, a stop change or a liquidation risk. |
 | **Alerts** | Telegram, Discord, email (Resend or any SMTP server), WeChat (WeCom group robot, ServerChan, PushPlus), and Web Push to a browser or phone. |
 | **Daily report** | At a time you choose: the day's realized result, closed trades and the rules they broke, positions without a full stop, the day's alerts. |

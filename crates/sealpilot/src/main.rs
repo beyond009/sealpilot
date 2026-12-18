@@ -5,6 +5,7 @@ mod api;
 mod auth;
 mod config;
 mod crypto;
+mod custom_rules;
 mod history_api;
 mod mcp;
 mod monitor;
@@ -99,6 +100,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/accounts", get(api::list_accounts).post(api::add_account))
         .route("/accounts/{id}", delete(api::delete_account))
         .route("/settings/rules", get(api::get_rules).put(api::put_rules))
+        .route(
+            "/custom-rules",
+            get(custom_rules::list).post(custom_rules::create),
+        )
+        .route("/custom-rules/spec", get(custom_rules::spec))
+        .route("/custom-rules/test", post(custom_rules::test))
+        .route(
+            "/custom-rules/{id}",
+            axum::routing::put(custom_rules::update).delete(custom_rules::remove),
+        )
         .route("/channels", get(api::list_channels).post(api::add_channel))
         .route(
             "/channels/{id}",

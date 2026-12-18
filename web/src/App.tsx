@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { api, errorText, type Account, type RuleSettings, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
+import { CustomRules } from "./CustomRules";
 import { Live } from "./Live";
 import { Trades } from "./Trades";
 import { AiPage } from "./Ai";
@@ -528,6 +529,7 @@ function Rules() {
           <button>{t("save")}</button>
         </div>
       </form>
+      <CustomRules />
     </section>
   );
 }

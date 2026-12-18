@@ -204,6 +204,11 @@ pub enum Message {
         mark: f64,
         liq: f64,
     },
+    /// From a rule the user wrote (see docs/custom-rules.md).
+    Custom {
+        rule: String,
+        text: String,
+    },
     OrderUpdate {
         account: String,
         inst: String,
@@ -730,6 +735,13 @@ fn trip_text(t: &TripText, zh: bool) -> String {
 pub fn render(m: &Message, lang: &str) -> String {
     let zh = lang == "zh";
     match m {
+        Message::Custom { rule, text } => {
+            if zh {
+                format!("{rule}：{text}")
+            } else {
+                format!("{rule}: {text}")
+            }
+        }
         Message::NoStop {
             pos,
             covered,

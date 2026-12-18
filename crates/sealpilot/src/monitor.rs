@@ -217,6 +217,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
             None => ls.pending.push(t),
         }
     }
+    alerts.extend(crate::custom_rules::run_live(state, &snap, &mut ls, &rules).await);
     save_state(state, &ls).await?;
     let streams = {
         let s = state.monitor.streams.lock().expect("streams lock");
