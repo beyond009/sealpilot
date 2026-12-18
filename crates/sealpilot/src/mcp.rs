@@ -6,7 +6,7 @@
 //! Only a hash of the token is stored. The tools are the same read-only ones the built-in chat uses:
 //! figures only, never account labels, keys or channel settings, and nothing can place or change orders.
 
-use crate::ai::features::{accounts_json, rules_json, tz_name, RULE_GLOSSARY};
+use crate::ai::features::{accounts_json, rules_json, tz_label, RULE_GLOSSARY};
 use crate::ai::tools::{definitions, Data, Runner};
 use crate::api::load_rules;
 use crate::auth::Authed;
@@ -336,7 +336,7 @@ async fn run(s: &AppState, name: &str, args: Value) -> Result<String, String> {
         let last = data.trips.iter().map(|(_, t)| t.closed_ms).max();
         return Ok(json!({
             "now": local_time(now_ms(), tz),
-            "time_zone": tz_name(tz),
+            "time_zone": tz_label(&rules, tz),
             "closed_trades": data.trips.len(),
             "first_close": first.map(|t| local_time(t, tz)),
             "last_close": last.map(|t| local_time(t, tz)),

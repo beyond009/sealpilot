@@ -98,6 +98,14 @@ pub(crate) fn tz_name(m: i32) -> String {
     format!("UTC{sign}{}:{:02}", a / 60, a % 60)
 }
 
+/// The user's time zone for the model: "Asia/Shanghai (UTC+8:00)", or just the offset.
+pub(crate) fn tz_label(rules: &RuleSettings, m: i32) -> String {
+    match rules.tz_name.as_deref().map(str::trim) {
+        Some(n) if !n.is_empty() => format!("{n} ({})", tz_name(m)),
+        _ => tz_name(m),
+    }
+}
+
 /// Cut text for push channels (some cut messages at 2000 characters).
 fn clip(s: &str, max: usize) -> String {
     let s = s.trim();
@@ -142,7 +150,7 @@ pub async fn ask(
          Answer the question directly first, with the key figures, then at most a few lines of explanation. \
          When useful, point out a pattern and one concrete thing to try. Use short Markdown (bold, lists); no tables wider than 4 columns. \
          Do not give price predictions or tell the user to buy or sell anything. {lang}",
-        tz_name = tz_name(tz),
+        tz_name = tz_label(&rules, tz),
         now = local_time(now_ms(), tz),
         n = data.trips.len(),
         first = first.map(|t| local_time(t, tz)).unwrap_or_else(|| "-".into()),
