@@ -54,7 +54,7 @@ export type RuleSettings = {
   enabled: Record<string, boolean>;
 };
 
-export type ChannelKind = "telegram" | "discord" | "wecom" | "serverchan" | "pushplus" | "email";
+export type ChannelKind = "telegram" | "discord" | "wecom" | "serverchan" | "pushplus" | "email" | "resend";
 export type Channel = { id: number; kind: ChannelKind; label: string; enabled: boolean };
 
 /** Fields each channel kind needs, in the order the form shows them. */
@@ -64,6 +64,7 @@ export const CHANNEL_FIELDS: Record<ChannelKind, string[]> = {
   wecom: ["webhook_url"],
   serverchan: ["send_key"],
   pushplus: ["token"],
+  resend: ["api_key", "from", "to"],
   email: ["smtp_host", "smtp_port", "username", "password", "from", "to"],
 };
 

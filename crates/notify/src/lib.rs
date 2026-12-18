@@ -34,6 +34,12 @@ pub enum ChannelConfig {
     Pushplus {
         token: String,
     },
+    /// Email through Resend's API (resend.com). `from` must be on a domain verified in Resend.
+    Resend {
+        api_key: String,
+        from: String,
+        to: String,
+    },
     /// Email over SMTP. Port 465 uses TLS from the start, any other port STARTTLS.
     Email {
         smtp_host: String,
@@ -60,6 +66,7 @@ impl ChannelConfig {
             Self::Serverchan { .. } => "serverchan",
             Self::Pushplus { .. } => "pushplus",
             Self::Email { .. } => "email",
+            Self::Resend { .. } => "resend",
         }
     }
 }
@@ -121,6 +128,12 @@ impl Channel for HttpChannel {
                 .post(format!("https://sctapi.ftqq.com/{send_key}.send"))
                 .form(&[("title", truncate(if title.is_empty() { text } else { title }, 32)), ("desp", truncate(text, 4000))]),
             ChannelConfig::Email { .. } => unreachable!("handled above"),
+            ChannelConfig::Resend { api_key, from, to } => self.http.post("https://api.resend.com/emails").bearer_auth(api_key).json(&json!({
+                "from": from.trim(),
+                "to": to.split([',', ';']).map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>(),
+                "subject": truncate(if title.is_empty() { "SealPilot" } else { title }, 120),
+                "text": text,
+            })),
             ChannelConfig::Pushplus { token } => self.http.post("https://www.pushplus.plus/send").json(
                 &json!({"token": token, "title": truncate(if title.is_empty() { "SealPilot" } else { title }, 100), "content": truncate(text, 4000), "template": "txt"}),
             ),
@@ -133,10 +146,16 @@ impl Channel for HttpChannel {
         let status = r.status();
         let text = r.text().await.unwrap_or_default();
         if !status.is_success() {
+            // Show the service's own explanation when it gives one (Resend, Discord, Telegram all do).
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let why = ["message", "description", "msg"]
+                .iter()
+                .find_map(|k| v.get(*k).and_then(|x| x.as_str()))
+                .map(str::to_string)
+                .unwrap_or_else(|| truncate(&text, 200));
             return Err(NotifyError::Refused(format!(
-                "HTTP {} {}",
-                status.as_u16(),
-                truncate(&text, 200)
+                "HTTP {} {why}",
+                status.as_u16()
             )));
         }
         // WeCom, ServerChan and PushPlus answer 200 with an error code in the body.
@@ -361,6 +380,15 @@ mod tests {
         });
         let e = c.send("t", "x").await.unwrap_err();
         assert!(e.to_string().contains("port"), "{e}");
+    }
+
+    #[test]
+    fn resend_config() {
+        let c: ChannelConfig =
+            serde_json::from_str(r#"{"kind":"resend","api_key":"k","from":"a@b.c","to":"d@e.f"}"#)
+                .unwrap();
+        assert_eq!(c.kind(), "resend");
+        assert_eq!(format!("{c:?}"), "ChannelConfig::resend { .. }");
     }
 
     #[test]

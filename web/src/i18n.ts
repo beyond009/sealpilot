@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 
 const en = {
+  ch_resend: "Email (Resend)",
+  fld_api_key: "Resend API key",
   ch_email: "Email (SMTP)",
   fld_smtp_host: "SMTP server",
   fld_smtp_port: "Port (465 or 587)",
@@ -204,6 +206,8 @@ const en = {
 type Dict = typeof en;
 
 const zh: Dict = {
+  ch_resend: "邮件（Resend）",
+  fld_api_key: "Resend API Key",
   ch_email: "邮件（SMTP）",
   fld_smtp_host: "SMTP 服务器",
   fld_smtp_port: "端口（465 或 587）",
