@@ -5,6 +5,7 @@ mod auth;
 mod config;
 mod crypto;
 mod history_api;
+mod monitor;
 mod sync;
 mod web;
 
@@ -32,6 +33,7 @@ pub struct AppState {
     pub syncing: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// Accounts with a Binance history download running.
     pub history_running: std::sync::Mutex<std::collections::HashSet<i64>>,
+    pub monitor: monitor::Monitor,
 }
 
 pub fn now_ms() -> i64 {
@@ -110,6 +112,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/dashboard", get(history_api::dashboard))
         .route("/trips", get(history_api::trips))
+        .route("/live", get(history_api::live))
+        .route("/alerts", get(history_api::alerts))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -160,8 +164,10 @@ async fn main() -> anyhow::Result<()> {
         login_failures: Mutex::new(Vec::new()),
         syncing: Default::default(),
         history_running: Default::default(),
+        monitor: Default::default(),
     });
     tokio::spawn(sync::scheduler(state.clone()));
+    tokio::spawn(monitor::run(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -201,6 +207,7 @@ mod tests {
             login_failures: Mutex::new(Vec::new()),
             syncing: Default::default(),
             history_running: Default::default(),
+            monitor: Default::default(),
         });
         (router(state.clone()), state, dir)
     }
@@ -420,5 +427,44 @@ mod tests {
             .unwrap();
         assert!(res.headers().get("content-security-policy").is_some());
         assert_eq!(res.headers().get("x-frame-options").unwrap(), "DENY");
+    }
+
+    #[tokio::test]
+    async fn live_view_and_alerts() {
+        let (app, state, _d) = app().await;
+        for path in ["/api/live", "/api/alerts", "/api/dashboard", "/api/trips"] {
+            let (st, _, _) = call(&app, "GET", path, json!({}), None).await;
+            assert_eq!(st, StatusCode::UNAUTHORIZED, "{path}");
+        }
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let (st, v, _) = call(&app, "GET", "/api/live", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(v.is_null(), "no check has run yet");
+        // An alert is stored even with no channel configured.
+        let rules = sealpilot_core::RuleSettings {
+            alert_lang: "zh".into(),
+            ..Default::default()
+        };
+        let alert = sealpilot_core::live::Alert {
+            rule: "daily_limit".into(),
+            key: "daily_stop|1".into(),
+            ts: 1,
+            message: sealpilot_core::live::Message::DailyLimit {
+                day_pnl: -160.0,
+                limit: 150.0,
+            },
+        };
+        monitor::send(&state, &rules, vec![alert]).await;
+        let (_, v, _) = call(&app, "GET", "/api/alerts", json!({}), Some(&c)).await;
+        assert_eq!(v[0]["rule"], "daily_limit");
+        assert!(v[0]["text"].as_str().unwrap().contains("单日亏损上限"));
     }
 }

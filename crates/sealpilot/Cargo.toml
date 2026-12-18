@@ -8,6 +8,7 @@ license.workspace = true
 sealpilot-core = { path = "../core" }
 sealpilot-exchange = { path = "../exchange" }
 sealpilot-notify = { path = "../notify" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -37,6 +37,9 @@ export type Account = {
 };
 
 export type RuleSettings = {
+  tz_offset_min: number;
+  alert_lang: "en" | "zh";
+  push_orders: boolean;
   max_loss_usd: number;
   max_open_risk_mult: number;
   max_hold_hours: number;
@@ -141,3 +144,45 @@ export type HistoryJob = {
   message: string | null;
   requested_at: number;
 };
+
+export type LiveTrip = {
+  key: string;
+  account: number;
+  inst: string;
+  base: string;
+  dir: "long" | "short";
+  opened_ms: number;
+  entry: number;
+  mark: number;
+  qty: number;
+  upl: number;
+  notional: number;
+  stop_frac: number;
+  stop_loss: number;
+};
+
+export type LiveOrder = {
+  account: number;
+  inst: string;
+  side: string;
+  dir: "long" | "short" | null;
+  px: number;
+  qty: number;
+  kind: string;
+  reduce_only: boolean;
+  id: string;
+};
+
+export type LiveView = {
+  ts: number;
+  day_start: number;
+  day_pnl: Record<string, number>;
+  daily_limit: number;
+  max_loss: number;
+  trips: LiveTrip[];
+  orders: LiveOrder[];
+  failed: Record<string, string>;
+  streams: Record<string, boolean>;
+};
+
+export type AlertRow = { id: number; ts: number; rule: string; text: string };

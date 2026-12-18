@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { api, errorText, CHANNEL_FIELDS, type Account, type Channel, type ChannelKind, type RuleSettings, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
+import { Live } from "./Live";
 import { Trades } from "./Trades";
-import { dateTime } from "./format";
+import { dateTime, tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 
 export function App() {
@@ -94,13 +95,13 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   );
 }
 
-type Page = "dashboard" | "trades" | "accounts" | "rules" | "channels";
-const PAGES: Page[] = ["dashboard", "trades", "accounts", "rules", "channels"];
-const PAGE_LABEL: Record<Page, string> = { dashboard: "navDashboard", trades: "navTrades", accounts: "navAccounts", rules: "navRules", channels: "navChannels" };
+type Page = "live" | "dashboard" | "trades" | "accounts" | "rules" | "channels";
+const PAGES: Page[] = ["live", "dashboard", "trades", "accounts", "rules", "channels"];
+const PAGE_LABEL: Record<Page, string> = { live: "navLive", dashboard: "navDashboard", trades: "navTrades", accounts: "navAccounts", rules: "navRules", channels: "navChannels" };
 
 function Shell({ onLogout }: { onLogout: () => void }) {
   const t = useT();
-  const [page, setPage] = useState<Page>("dashboard");
+  const [page, setPage] = useState<Page>("live");
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   useEffect(() => {
     api<Account[]>("GET", "/accounts").then((l) => {
@@ -130,7 +131,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </button>
       </header>
       <main className={page === "trades" ? "wide-main" : undefined}>
-        {accounts === null ? null : page === "dashboard" ? (
+        {accounts === null ? null : page === "live" ? (
+          <Live accounts={accounts} />
+        ) : page === "dashboard" ? (
           <Dashboard accounts={accounts} />
         ) : page === "trades" ? (
           <Trades accounts={accounts} />
@@ -316,6 +319,17 @@ const NUM_FIELDS: (keyof RuleSettings)[] = [
   "remind_min",
 ];
 
+// Every offset in use around the world, in minutes east of UTC.
+const TZ_OPTIONS = [-720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120, -60, 0, 60, 120, 180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630, 660, 720, 765, 780, 840];
+
+function tzName(m: number): string {
+  const sign = m < 0 ? "−" : "+";
+  const a = Math.abs(m);
+  return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
+}
+
+const browserTz = tzOffset();
+
 function Rules() {
   const t = useT();
   const [r, setR] = useState<RuleSettings | null>(null);
@@ -365,6 +379,35 @@ function Rules() {
             <input value={watch} onChange={(e) => setWatch(e.target.value)} />
           </label>
         </div>
+        <h3>{t("monitorTitle")}</h3>
+        <div className="grid">
+          <label>
+            {t("f_tz")}
+            <select value={r.tz_offset_min} onChange={(e) => setR({ ...r, tz_offset_min: Number(e.target.value) })}>
+              {TZ_OPTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {tzName(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("f_alert_lang")}
+            <select value={r.alert_lang} onChange={(e) => setR({ ...r, alert_lang: e.target.value as "en" | "zh" })}>
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+          {browserTz !== r.tz_offset_min && (
+            <button type="button" className="link" onClick={() => setR({ ...r, tz_offset_min: browserTz })}>
+              {t("useBrowserTz", { tz: tzName(browserTz) })}
+            </button>
+          )}
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={r.push_orders} onChange={(e) => setR({ ...r, push_orders: e.target.checked })} />
+          {t("f_push_orders")}
+        </label>
         {msg && <p className={msg === t("saved") ? "ok" : "error"}>{msg}</p>}
         <button>{t("save")}</button>
       </form>

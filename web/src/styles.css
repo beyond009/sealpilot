@@ -75,7 +75,9 @@ th.sortable button { color: var(--muted); font-size: 13px; font-weight: 500; }
 td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 tr.sep td { border-top: 2px solid var(--line); }
-.card.scroll { overflow-x: auto; display: block; padding: 6px 10px; }
+.card.scroll { overflow-x: auto; display: block; padding: 14px 12px; }
+.card.scroll h3 { margin: 0 0 8px 6px; }
+.card.scroll > p { margin: 4px 6px; }
 .chip { display: inline-block; font-size: 12px; padding: 1px 7px; margin: 1px 4px 1px 0; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
 .chip.warn { color: var(--warn); border-color: currentColor; }
 /* Charts. Polarity: blue above zero, red below (diverging pair). */

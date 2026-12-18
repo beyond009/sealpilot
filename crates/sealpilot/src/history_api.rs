@@ -161,3 +161,31 @@ pub async fn trips(
     rows.sort_by_key(|r| std::cmp::Reverse(r.closed_ms));
     Ok(Json(rows))
 }
+
+pub async fn live(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
+    let v = s.monitor.view.lock().expect("view lock").clone();
+    Json(json!(v))
+}
+
+#[derive(Deserialize)]
+pub struct AlertQuery {
+    #[serde(default)]
+    before: Option<i64>,
+}
+
+pub async fn alerts(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Query(q): Query<AlertQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT id, ts, rule, text FROM alerts WHERE id < ? ORDER BY id DESC LIMIT 100",
+    )
+    .bind(q.before.unwrap_or(i64::MAX))
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(id, ts, rule, text)| json!({"id": id, "ts": ts, "rule": rule, "text": text}))
+        .collect::<Vec<_>>())))
+}

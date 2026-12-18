@@ -122,6 +122,7 @@ pub async fn add_account(
         .await?;
     tx.commit().await?;
     crate::sync::spawn_sync(s.clone(), id);
+    crate::monitor::kick(&s);
     Ok(Json(json!({
         "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
         "warning": (check.ip_restricted == Some(false)).then_some("bind this key to the server's IP on the exchange"),
@@ -189,6 +190,7 @@ pub async fn put_rules(
         .bind(serde_json::to_string(&r).map_err(|_| ApiError::internal())?)
         .execute(&s.db)
         .await?;
+    crate::monitor::kick(&s);
     Ok(Json(r))
 }
 
