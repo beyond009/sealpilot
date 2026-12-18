@@ -537,7 +537,12 @@ fn replay_positions(trades: &[CtxTrade], t: i64) -> Vec<CtxPosition> {
 }
 
 /// Positions, stops, orders and realized result per account, as the monitor last saw them.
-type LiveParts = (Vec<CtxPosition>, Vec<CtxStop>, Vec<CtxOrder>, BTreeMap<i64, f64>);
+type LiveParts = (
+    Vec<CtxPosition>,
+    Vec<CtxStop>,
+    Vec<CtxOrder>,
+    BTreeMap<i64, f64>,
+);
 
 #[allow(clippy::too_many_arguments)]
 fn test_blocking(
