@@ -534,6 +534,32 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
   .side-row button.nav-item span { display: none; }
 }
 
+/* Collapsible sidebar: an icon rail; names show as tooltips. */
+.app { transition: grid-template-columns 0.2s ease; }
+@media (prefers-reduced-motion: reduce) { .app { transition: none; } }
+.side-brand { align-items: center; }
+.side-toggle:where(:not(.ch button)) { margin-left: auto; width: 32px; height: 32px; padding: 0; background: none; color: var(--faint); border-radius: 8px; }
+.side-toggle:hover:not(:disabled) { filter: none; color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.side-toggle svg { width: 18px; height: 18px; }
+@media (min-width: 901px) {
+  .app.collapsed { grid-template-columns: 68px minmax(0, 1fr); }
+  .app.collapsed .side { padding-left: 10px; padding-right: 10px; overflow: hidden; }
+  .app.collapsed .side-brand { flex-direction: column; gap: 14px; padding: 0 0 22px; }
+  .app.collapsed .side-brand strong { display: none; }
+  .app.collapsed .side-toggle { margin-left: 0; }
+  .app.collapsed .side button.nav-item { justify-content: center; padding: 0; gap: 0; }
+  /* Labels leave the screen but stay readable to screen readers. */
+  .app.collapsed .side button.nav-item span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app.collapsed .nav-group + .nav-group::before { left: 14px; }
+  .app.collapsed .side-accounts { justify-content: center; padding: 8px 4px; }
+  .app.collapsed .side-accounts > span:last-child { display: none; }
+  .app.collapsed .logo-stack { flex-direction: column; }
+  .app.collapsed .side-row { flex-direction: column; gap: 4px; }
+  .app.collapsed .side-row button.nav-item { height: 34px; }
+  .app.collapsed .side-row button.nav-item { justify-content: center; }
+}
+@media (max-width: 900px) { .side-toggle { display: none !important; } }
+
 /* Live */
 .finding .limit-meter { max-width: 30em; margin-top: 4px; height: 6px; }
 .finding .updated { display: inline-flex; align-items: center; gap: 8px; }

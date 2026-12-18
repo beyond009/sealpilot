@@ -10,7 +10,7 @@ import { Trades } from "./Trades";
 import { AiPage } from "./Ai";
 import { tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
-import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSpark, IconTrades } from "./icons";
+import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSidebar, IconSpark, IconTrades } from "./icons";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -163,20 +163,41 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     await api("POST", "/logout").catch(() => {});
     onLogout();
   };
+  // Collapsed to an icon rail; remembered in this browser only.
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("sealpilot.sideCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSide = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem("sealpilot.sideCollapsed", c ? "0" : "1");
+      } catch {
+        /* private mode: the choice just isn't kept */
+      }
+      return !c;
+    });
+  };
   const current = PAGES.find((p) => p.id === page)!;
   const sub = PAGE_SUB[page];
   return (
-    <div className="app">
+    <div className={collapsed ? "app collapsed" : "app"}>
       <aside className="side">
         <div className="side-brand">
           <img src="/favicon.svg" alt="" width={30} height={30} />
           <strong>{t("appName")}</strong>
+          <button className="side-toggle" onClick={toggleSide} aria-label={t(collapsed ? "expandSide" : "collapseSide")} title={t(collapsed ? "expandSide" : "collapseSide")} aria-expanded={!collapsed}>
+            <IconSidebar />
+          </button>
         </div>
         <nav aria-label={t("appName")}>
           {GROUPS.map(([g, title]) => (
             <div className="nav-group" key={g} role="group" aria-label={t(title)}>
               {PAGES.filter((p) => p.group === g).map(({ id, label, icon: Icon }) => (
-                <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
+                <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} title={collapsed ? t(label) : undefined} onClick={() => setPage(id)}>
                   <Icon />
                   <span>{t(label)}</span>
                 </button>
