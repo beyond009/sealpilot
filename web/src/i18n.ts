@@ -1,6 +1,15 @@
 import { createContext, useContext } from "react";
 
 const en = {
+  walletAddress: "Wallet address",
+  kind_bybit: "Bybit unified account",
+  kind_gate: "Gate USDT futures",
+  kind_hyperliquid: "Hyperliquid (address)",
+  keyHow_okx: "OKX: API → Create API key → permission \"Read\" only, with a passphrase. Bind it to this server's IP.",
+  keyHow_binance: "Binance: API Management → Create API → leave only \"Enable Reading\" ticked. Bind it to this server's IP. Binance refuses US servers.",
+  keyHow_bybit: "Bybit: API → Create New Key → System-generated → \"Read-Only\". Unified trading accounts only. Bybit refuses servers in the US and mainland China.",
+  keyHow_gate: "Gate: API Management → Create API Key → set every permission to read-only, including \"Account\" (SealPilot checks the key through it). USDT perpetuals are read.",
+  keyHow_hyperliquid: "Hyperliquid needs only the wallet address: its data is public and SealPilot cannot trade with it. Use the main account's address, not an API wallet's. Hyperliquid keeps your 10,000 most recent fills.",
   cancel: "Cancel",
   chSubtitle: "Where SealPilot sends alerts and the daily report. Each place gets only the alert text, never keys or balances.",
   chConnected: "Connected",
@@ -299,6 +308,15 @@ const en = {
 type Dict = typeof en;
 
 const zh: Dict = {
+  walletAddress: "钱包地址",
+  kind_bybit: "Bybit 统一账户",
+  kind_gate: "Gate U 本位合约",
+  kind_hyperliquid: "Hyperliquid（地址）",
+  keyHow_okx: "OKX：API → 创建 API Key → 权限只勾「读取」，设置口令。绑定这台服务器的 IP。",
+  keyHow_binance: "币安：API 管理 → 创建 API → 只保留「允许读取」。绑定这台服务器的 IP。币安拒绝美国的服务器。",
+  keyHow_bybit: "Bybit：API → 新建密钥 → 系统生成 → 选「只读」。只支持统一交易账户。Bybit 拒绝美国和中国大陆的服务器。",
+  keyHow_gate: "Gate：API 管理 → 创建 API Key → 每项权限都选只读，包括「账户」（SealPilot 用它确认 Key 是只读的）。读取 U 本位永续合约。",
+  keyHow_hyperliquid: "Hyperliquid 只需要钱包地址：数据是公开的，SealPilot 无法用它交易。填主账户地址，不是 API 钱包地址。Hyperliquid 只保留最近 10,000 笔成交。",
   cancel: "取消",
   chSubtitle: "SealPilot 把提醒和日报发到这些地方。每个地方只收到提醒文字，不会有 key 或余额。",
   chConnected: "已连接",

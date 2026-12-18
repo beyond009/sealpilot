@@ -55,6 +55,7 @@ pub struct NewAccount {
     exchange: String,
     label: String,
     key: String,
+    #[serde(default)]
     secret: String,
     #[serde(default)]
     passphrase: Option<String>,
@@ -65,8 +66,12 @@ pub async fn add_account(
     State(s): State<Arc<AppState>>,
     Json(b): Json<NewAccount>,
 ) -> Result<Json<Value>, ApiError> {
-    let ex = Exchange::parse(&b.exchange)
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "exchange must be okx or binance"))?;
+    let ex = Exchange::parse(&b.exchange).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "exchange must be okx, binance, bybit, gate or hyperliquid",
+        )
+    })?;
     let label = b.label.trim();
     if label.is_empty() || label.chars().count() > 40 {
         return Err(ApiError::new(
@@ -82,12 +87,6 @@ pub async fn add_account(
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty()),
     };
-    if creds.key.is_empty() || creds.secret.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "key and secret are required",
-        ));
-    }
     let (id, check) = store_account(&s, ex, label, creds).await?;
     crate::sync::spawn_sync(s.clone(), id);
     crate::monitor::kick(&s);
@@ -102,8 +101,25 @@ pub async fn store_account(
     s: &AppState,
     ex: Exchange,
     label: &str,
-    creds: Credentials,
+    mut creds: Credentials,
 ) -> Result<(i64, sealpilot_exchange::KeyCheck), ApiError> {
+    if ex == Exchange::Hyperliquid {
+        // An address, not a key: nothing secret is stored and nothing can trade with it.
+        creds.key =
+            sealpilot_exchange::hyperliquid::normalize_address(&creds.key).ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "a Hyperliquid address is 0x followed by 40 hex digits",
+                )
+            })?;
+        creds.secret.clear();
+        creds.passphrase = None;
+    } else if creds.key.trim().is_empty() || creds.secret.trim().is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "key and secret are required",
+        ));
+    }
     let check = s
         .exchange
         .check_key(ex, &creds)
@@ -112,7 +128,11 @@ pub async fn store_account(
     if !check.read_only {
         return Err(ApiError::with_details(
             StatusCode::BAD_REQUEST,
-            "only read-only keys are accepted",
+            if ex == Exchange::Hyperliquid {
+                "this address cannot be used"
+            } else {
+                "only read-only keys are accepted"
+            },
             json!(check.problems),
         ));
     }

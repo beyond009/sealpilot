@@ -172,7 +172,12 @@ function Accounts() {
     setBusy(true);
     setError("");
     try {
-      await api("POST", "/accounts", { ...form, passphrase: form.exchange === "okx" ? form.passphrase : undefined });
+      const hl = form.exchange === "hyperliquid";
+      await api("POST", "/accounts", {
+        ...form,
+        secret: hl ? "" : form.secret,
+        passphrase: form.exchange === "okx" ? form.passphrase : undefined,
+      });
       setForm({ exchange: form.exchange, label: "", key: "", secret: "", passphrase: "" });
       await load();
     } catch (err) {
@@ -205,26 +210,39 @@ function Accounts() {
           <select value={form.exchange} onChange={set("exchange")}>
             <option value="okx">OKX</option>
             <option value="binance">Binance</option>
+            <option value="bybit">Bybit</option>
+            <option value="gate">Gate</option>
+            <option value="hyperliquid">Hyperliquid</option>
           </select>
         </label>
         <label>
           {t("label")}
           <input value={form.label} onChange={set("label")} maxLength={40} required />
         </label>
-        <label>
-          {t("apiKey")}
-          <input value={form.key} onChange={set("key")} required spellCheck={false} />
-        </label>
-        <label>
-          {t("apiSecret")}
-          <input type="password" value={form.secret} onChange={set("secret")} required autoComplete="off" />
-        </label>
+        {form.exchange === "hyperliquid" ? (
+          <label className="wide">
+            {t("walletAddress")}
+            <input value={form.key} onChange={set("key")} required spellCheck={false} placeholder="0x…" pattern="^\s*0[xX][0-9a-fA-F]{40}\s*$" />
+          </label>
+        ) : (
+          <>
+            <label>
+              {t("apiKey")}
+              <input value={form.key} onChange={set("key")} required spellCheck={false} />
+            </label>
+            <label>
+              {t("apiSecret")}
+              <input type="password" value={form.secret} onChange={set("secret")} required autoComplete="off" />
+            </label>
+          </>
+        )}
         {form.exchange === "okx" && (
           <label>
             {t("passphrase")}
             <input type="password" value={form.passphrase} onChange={set("passphrase")} required autoComplete="off" />
           </label>
         )}
+        <p className="muted small wide">{t(`keyHow_${form.exchange}`)}</p>
         {error && <p className="error wide">{error}</p>}
         <button disabled={busy}>{busy ? t("checking") : t("add")}</button>
       </form>
@@ -264,7 +282,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
       setMsg(t("imported", { f: body.new_fills, i: body.new_income }));
     });
   };
-  const syncable = a.account_kind === "okx" || binance;
+  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid"].includes(a.account_kind);
   return (
     <li className="account">
       <div className="account-main">

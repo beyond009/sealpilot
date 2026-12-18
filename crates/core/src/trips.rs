@@ -110,7 +110,7 @@ impl Trip {
 
 /// Strip quote currency and 1000-style multipliers: "1000PEPEUSDT" → "PEPE", "ETH-USDT-SWAP" → "ETH".
 pub fn base_of(inst: &str) -> String {
-    if let Some((b, _)) = inst.split_once('-') {
+    if let Some((b, _)) = inst.split_once(['-', '_']) {
         return b.to_string();
     }
     let mut s = inst;
@@ -488,6 +488,7 @@ mod tests {
         assert_eq!(base_of("1000PEPEUSDT"), "PEPE");
         assert_eq!(base_of("ETH-USDT-SWAP"), "ETH");
         assert_eq!(base_of("BTCUSDC"), "BTC");
+        assert_eq!(base_of("BTC_USDT"), "BTC");
     }
 
     #[test]

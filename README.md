@@ -31,7 +31,7 @@ English · [简体中文](README.zh-CN.md)
 
 | | |
 | --- | --- |
-| **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures. Keys that can trade or withdraw are refused. |
+| **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Hyperliquid (wallet address only, no key). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
 | **History dashboard** | Closed trades are synced every hour: cumulative and monthly result, largest losses, holding time, long vs short, instruments, costs, and a sortable trade list. Every trade is checked against your rules, so you see what breaking each one cost. |
 | **Rules** | Per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction, pause after a win, required stop, no adding to losers. Each can be switched off. |
 | **Live monitor** | Positions, stops and orders are read once a minute, and at once when the exchange's private stream reports an order, a stop change or a liquidation risk. |

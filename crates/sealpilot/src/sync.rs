@@ -76,6 +76,9 @@ pub async fn sync_account(state: &AppState, id: i64) -> Result<()> {
     let c = creds(state, &a)?;
     match a.kind.as_str() {
         "okx" => sync_okx(state, &a, &c).await,
+        "bybit" => sync_bybit(state, &a, &c).await,
+        "gate" => sync_gate(state, &a, &c).await,
+        "hyperliquid" => sync_hyperliquid(state, &a, &c).await,
         k => match BinanceFutures::from_kind(k) {
             Some(v) => sync_binance(state, &a, &c, v).await,
             None => bail!("this account has no futures history to sync ({k})"),
@@ -120,6 +123,118 @@ async fn sync_okx(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<(
     }
     let with_facts = attach_facts(all_trips, &all_fills);
     save_trips(state, a.id, "okx", &with_facts, false).await
+}
+
+/// First sync of a Bybit account: Bybit keeps two years of transaction log.
+const BYBIT_FIRST_SYNC_DAYS: i64 = 730;
+/// First sync of a Gate account.
+const GATE_FIRST_SYNC_DAYS: i64 = 365;
+
+async fn sync_bybit(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+    use sealpilot_exchange::bybit::{bybit_fill, bybit_income};
+    let started = now_ms();
+    let since = a
+        .income_cursor
+        .map(|t| t - DAY)
+        .unwrap_or(started - BYBIT_FIRST_SYNC_DAYS * DAY);
+    let (rows, makers, liqs) = state
+        .exchange
+        .bybit_history(c, since, started)
+        .await
+        .context("Bybit transaction log")?;
+    let fills: Vec<Fill> = rows.iter().filter_map(|r| bybit_fill(r, &makers)).collect();
+    insert_fills(state, a.id, &fills).await?;
+    let income: Vec<(Income, String)> =
+        rows.iter().filter_map(|r| bybit_income(r, &liqs)).collect();
+    insert_income(state, a.id, &income).await?;
+    sqlx::query("UPDATE accounts SET income_cursor = ? WHERE id = ?")
+        .bind(started)
+        .bind(a.id)
+        .execute(&state.db)
+        .await?;
+    rebuild_binance(state, a.id).await
+}
+
+async fn sync_hyperliquid(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+    use sealpilot_exchange::hyperliquid::{hl_fill, hl_income};
+    let ex = &state.exchange;
+    let last_fill: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(ts) FROM fills WHERE account_id = ?")
+            .bind(a.id)
+            .fetch_one(&state.db)
+            .await?;
+    let fills = ex
+        .hl_fills(&c.key, last_fill.unwrap_or(0))
+        .await
+        .context("Hyperliquid fills")?;
+    let last_funding: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(ts) FROM income WHERE account_id = ? AND kind = 'funding'")
+            .bind(a.id)
+            .fetch_one(&state.db)
+            .await?;
+    // Funding goes back further than the fills Hyperliquid keeps; start where the fills start.
+    let first_fill = fills
+        .first()
+        .and_then(|f| f.get("time"))
+        .and_then(|t| t.as_i64())
+        .unwrap_or(now_ms());
+    let funding_from = last_funding.map(|t| t + 1).unwrap_or(first_fill - 30 * DAY);
+    let funding = ex
+        .hl_funding(&c.key, funding_from)
+        .await
+        .context("Hyperliquid funding")?;
+    insert_fills(state, a.id, &fills.iter().map(hl_fill).collect::<Vec<_>>()).await?;
+    insert_income(state, a.id, &hl_income(&funding, &fills)).await?;
+    rebuild_binance(state, a.id).await
+}
+
+async fn sync_gate(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+    use sealpilot_exchange::gate::{gate_fill, gate_trip};
+    let ex = &state.exchange;
+    let now = now_ms();
+    let m = ex.gate_multipliers().await.context("Gate contracts")?;
+    let last: Option<i64> = sqlx::query_scalar(
+        "SELECT MAX(closed_ms) FROM trips WHERE account_id = ? AND source = 'gate'",
+    )
+    .bind(a.id)
+    .fetch_one(&state.db)
+    .await?;
+    let first = now - GATE_FIRST_SYNC_DAYS * DAY;
+    let closes = ex
+        .gate_position_closes(c, last.map(|l| l - DAY).unwrap_or(first), now)
+        .await
+        .context("Gate closed positions")?;
+    let last_fill: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(ts) FROM fills WHERE account_id = ?")
+            .bind(a.id)
+            .fetch_one(&state.db)
+            .await?;
+    let fills = ex
+        .gate_fills(c, last_fill.map(|t| t + 1).unwrap_or(first), now)
+        .await
+        .context("Gate fills")?;
+    insert_fills(
+        state,
+        a.id,
+        &fills.iter().map(|r| gate_fill(r, &m)).collect::<Vec<_>>(),
+    )
+    .await?;
+    let all_fills = load_fills(state, a.id).await?;
+    let mut all_trips = load_trips(state, a.id).await?;
+    for t in closes.iter().map(|r| gate_trip(r, &m)) {
+        match all_trips.iter_mut().find(|x| x.key == t.key) {
+            Some(x) => *x = t,
+            None => all_trips.push(t),
+        }
+    }
+    save_trips(
+        state,
+        a.id,
+        "gate",
+        &attach_facts(all_trips, &all_fills),
+        false,
+    )
+    .await
 }
 
 async fn sync_binance(
@@ -518,7 +633,7 @@ async fn job(
 pub async fn scheduler(state: Arc<AppState>) {
     loop {
         let ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT id FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um')",
+            "SELECT id FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid')",
         )
         .fetch_all(&state.db)
         .await

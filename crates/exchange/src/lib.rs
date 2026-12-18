@@ -1,7 +1,10 @@
 //! Read-only exchange clients. Only GET endpoints (plus Binance's listen-key, which grants no trading) exist here.
 
+pub mod bybit;
 pub mod files;
+pub mod gate;
 pub mod history;
+pub mod hyperliquid;
 pub mod live;
 pub mod stream;
 
@@ -18,6 +21,9 @@ pub const USER_AGENT: &str = concat!("sealpilot/", env!("CARGO_PKG_VERSION"));
 pub enum Exchange {
     Okx,
     Binance,
+    Bybit,
+    Gate,
+    Hyperliquid,
 }
 
 impl Exchange {
@@ -25,6 +31,9 @@ impl Exchange {
         match s {
             "okx" => Some(Self::Okx),
             "binance" => Some(Self::Binance),
+            "bybit" => Some(Self::Bybit),
+            "gate" => Some(Self::Gate),
+            "hyperliquid" => Some(Self::Hyperliquid),
             _ => None,
         }
     }
@@ -32,7 +41,14 @@ impl Exchange {
         match self {
             Self::Okx => "okx",
             Self::Binance => "binance",
+            Self::Bybit => "bybit",
+            Self::Gate => "gate",
+            Self::Hyperliquid => "hyperliquid",
         }
+    }
+    /// Hyperliquid reads by wallet address: no secret.
+    pub fn needs_secret(self) -> bool {
+        self != Self::Hyperliquid
     }
 }
 
@@ -57,7 +73,7 @@ pub enum ExchangeError {
     Network(String),
     #[error("the exchange refused the request: {0}")]
     Refused(String),
-    #[error("this server's location is blocked by the exchange (HTTP 451)")]
+    #[error("this server's location is blocked by the exchange")]
     Restricted,
     #[error("missing field: {0}")]
     Missing(&'static str),
@@ -82,6 +98,10 @@ pub struct Client {
     pub binance_spot_base: String,
     pub binance_papi_base: String,
     pub binance_fapi_base: String,
+    pub bybit_base: String,
+    pub gate_base: String,
+    pub hyperliquid_base: String,
+    pub(crate) gate_mult: std::sync::Arc<std::sync::Mutex<Option<(i64, gate::Multipliers)>>>,
 }
 
 impl Default for Client {
@@ -102,6 +122,10 @@ impl Client {
             binance_spot_base: "https://api.binance.com".into(),
             binance_papi_base: "https://papi.binance.com".into(),
             binance_fapi_base: "https://fapi.binance.com".into(),
+            bybit_base: "https://api.bybit.com".into(),
+            gate_base: "https://api.gateio.ws".into(),
+            hyperliquid_base: "https://api.hyperliquid.xyz".into(),
+            gate_mult: Default::default(),
         }
     }
 
@@ -248,6 +272,9 @@ impl Client {
                 }
                 Ok(check)
             }
+            Exchange::Bybit => self.bybit_check(c).await,
+            Exchange::Gate => self.gate_check(c).await,
+            Exchange::Hyperliquid => self.hl_check(&c.key).await,
         }
     }
 }
@@ -330,7 +357,7 @@ pub fn binance_sign(secret: &str, qs: &str) -> String {
     hex::encode(m.finalize().into_bytes())
 }
 
-fn encode_query(q: &[(&str, String)]) -> String {
+pub(crate) fn encode_query(q: &[(&str, String)]) -> String {
     q.iter()
         .map(|(k, v)| format!("{k}={}", urlencode(v)))
         .collect::<Vec<_>>()

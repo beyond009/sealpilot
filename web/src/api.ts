@@ -24,7 +24,7 @@ export type Session = { setup_needed: boolean; logged_in: boolean };
 
 export type Account = {
   id: number;
-  exchange: "okx" | "binance";
+  exchange: "okx" | "binance" | "bybit" | "gate" | "hyperliquid";
   label: string;
   account_kind: string;
   ip_restricted: boolean | null;
