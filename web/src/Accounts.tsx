@@ -12,6 +12,27 @@ const EXCHANGES = [
   ["hyperliquid", "Hyperliquid"],
 ] as const;
 
+const LOGO: Record<string, string> = {
+  okx: "/exchanges/okx.svg",
+  binance: "/exchanges/binance.svg",
+  bybit: "/exchanges/bybit.png",
+  gate: "/exchanges/gate.png",
+  hyperliquid: "/exchanges/hyperliquid.png",
+};
+
+// Inner margin around each mark, as a share of the tile (Bybit's icon brings its own tile).
+const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14 };
+
+/** The exchange's logo on a small tile; a letter for an exchange without one. */
+function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
+  const src = LOGO[ex];
+  return (
+    <span className="ex-logo" data-ex={ex} style={{ width: size, height: size, padding: Math.round(size * (PAD[ex] ?? 0)) }}>
+      {src ? <img src={src} alt="" /> : ex.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 export function Accounts() {
   const t = useT();
   const [list, setList] = useState<Account[]>([]);
@@ -71,7 +92,7 @@ export function Accounts() {
           {EXCHANGES.map(([id, name]) => (
             <button key={id} type="button" role="radio" aria-checked={form.exchange === id} className={form.exchange === id ? "on" : ""}
               onClick={() => setForm({ ...form, exchange: id })}>
-              <span className="acct-mono" data-ex={id}>{name[0]}</span>
+              <ExLogo ex={id} size={28} />
               {name}
             </button>
           ))}
@@ -150,7 +171,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   return (
     <li className="acct-card">
       <div className="acct-head">
-        <span className="acct-mono" data-ex={a.exchange}>{a.label.slice(0, 1).toUpperCase()}</span>
+        <ExLogo ex={a.exchange} />
         <div className="acct-title">
           <strong>{a.label}</strong>
           <span className="muted small">{t(`kind_${a.account_kind}`)}</span>
