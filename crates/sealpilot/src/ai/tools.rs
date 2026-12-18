@@ -428,7 +428,7 @@ pub async fn trade_fills(
         .into_iter()
         .map(|(ts, side, pos, px, qty, fee, realized, maker)| {
             json!({
-                "time": local_time(ts, tz), "side": side, "pos_side": pos, "px": px, "qty": qty,
+                "ts": ts, "time": local_time(ts, tz), "side": side, "pos_side": pos, "px": px, "qty": qty,
                 "fee_usd": round(fee, 4), "realized_usd": round(realized, 2), "maker": maker,
             })
         })

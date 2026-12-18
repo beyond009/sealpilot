@@ -3,6 +3,7 @@ import { api, errorText, type Account, type TripRow } from "./api";
 import { ViewFilters, viewQuery, type View } from "./Dashboard";
 import { dateTime, holdText, money, tone } from "./format";
 import { useLang, useT } from "./i18n";
+import { TradeDetail, useAiView } from "./Ai";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
 type SortKey = "closed_ms" | "net" | "hold";
@@ -24,6 +25,8 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const [limit, setLimit] = useState(PAGE);
   // The trade whose chart is open (account and key), one at a time.
   const [open, setOpen] = useState<string | null>(null);
+  const [ai] = useAiView();
+  const reviewOn = !!ai?.settings.enabled && !!ai.settings.features.trade_review;
   useEffect(() => setLimit(PAGE), [view, search, rule, sort]);
   useEffect(() => {
     api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
@@ -125,9 +128,16 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               {open === id && (
                 <tr className="detail-row">
                   <td colSpan={11}>
-                    <Suspense fallback={<p className="muted small">…</p>}>
-                      <TradeChart trip={r} />
-                    </Suspense>
+                    <TradeDetail
+                      account={r.account_id}
+                      tradeKey={r.key}
+                      reviewOn={reviewOn}
+                      chart={(marks) => (
+                        <Suspense fallback={<p className="muted small">…</p>}>
+                          <TradeChart trip={r} marks={marks} />
+                        </Suspense>
+                      )}
+                    />
                   </td>
                 </tr>
               )}

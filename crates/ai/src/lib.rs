@@ -273,6 +273,59 @@ pub async fn complete(
     ask(http, cfg, system, &[turn], &[], &NoTools, 1, gate, meter).await
 }
 
+/// Model ids the service offers (`GET /models`, `/v1/models` or Gemini's `/models`), sorted.
+pub async fn list_models(http: &reqwest::Client, cfg: &Config) -> Result<Vec<String>, AiError> {
+    let (url, headers): (String, Vec<(&str, String)>) = match cfg.protocol {
+        Protocol::OpenAi => (
+            join(&cfg.base_url, "/models"),
+            if cfg.api_key.is_empty() {
+                vec![]
+            } else {
+                vec![("authorization", format!("Bearer {}", cfg.api_key))]
+            },
+        ),
+        Protocol::Anthropic => (
+            join(&cfg.base_url, "/v1/models?limit=1000"),
+            vec![
+                ("anthropic-version", "2023-06-01".into()),
+                ("x-api-key", cfg.api_key.clone()),
+            ],
+        ),
+        Protocol::Gemini => (
+            join(&cfg.base_url, "/models?pageSize=1000"),
+            vec![("x-goog-api-key", cfg.api_key.clone())],
+        ),
+    };
+    let mut req = http.get(&url).timeout(cfg.timeout);
+    for (k, v) in &headers {
+        req = req.header(*k, v);
+    }
+    let v = read(req).await?;
+    let list = v
+        .get("data")
+        .or_else(|| v.get("models"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| AiError::Format("no model list".into()))?;
+    let mut ids: Vec<String> = list
+        .iter()
+        .filter(|m| {
+            // Gemini lists embedding models too; keep the ones that can chat.
+            m.get("supportedGenerationMethods")
+                .and_then(Value::as_array)
+                .is_none_or(|a| a.iter().any(|x| x == "generateContent"))
+        })
+        .filter_map(|m| {
+            m.get("id")
+                .or_else(|| m.get("name"))
+                .and_then(Value::as_str)
+        })
+        .map(|s| s.trim_start_matches("models/").to_string())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 /// POST JSON and read JSON back; errors carry the service's own message, never the request headers.
 pub(crate) async fn post(
     http: &reqwest::Client,
@@ -285,6 +338,10 @@ pub(crate) async fn post(
     for (k, v) in headers {
         req = req.header(*k, v);
     }
+    read(req).await
+}
+
+async fn read(req: reqwest::RequestBuilder) -> Result<Value, AiError> {
     let res = req.send().await.map_err(|e| {
         AiError::Network(if e.is_timeout() {
             "timed out".into()

@@ -264,3 +264,29 @@ fn openai_parse_variants() {
     let v = json!({"choices": [{"finish_reason": "length", "message": {"content": "partial"}}]});
     assert_eq!(openai::parse(&v).unwrap().0.stop, Stop::Length);
 }
+
+#[tokio::test]
+async fn model_lists() {
+    let app = Router::new()
+        .route("/models", axum::routing::get(|| async {
+            Json(json!({"data": [{"id": "b-model"}, {"id": "a-model"}],
+                "models": [{"name": "models/gemini-x", "supportedGenerationMethods": ["generateContent"]},
+                           {"name": "models/embed", "supportedGenerationMethods": ["embedContent"]}]}))
+        }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let base = format!("http://{addr}");
+    let ids = list_models(&reqwest::Client::new(), &cfg(Protocol::OpenAi, &base))
+        .await
+        .unwrap();
+    assert_eq!(ids, ["a-model", "b-model"]);
+    let ids = list_models(&reqwest::Client::new(), &cfg(Protocol::Gemini, &base))
+        .await
+        .unwrap();
+    assert_eq!(
+        ids,
+        ["a-model", "b-model"],
+        "data wins when both are present"
+    );
+}

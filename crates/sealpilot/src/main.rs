@@ -130,6 +130,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/trade/fills", get(history_api::trade_fills))
         .route("/ai/settings", get(ai::get_settings).put(ai::put_settings))
         .route("/ai/test", post(ai::test))
+        .route("/ai/models", post(ai::models))
         .route("/ai/ask", post(ai::ask))
         .route("/ai/review", get(ai::review_get).post(ai::review_post))
         .route("/ai/weekly", post(ai::weekly))

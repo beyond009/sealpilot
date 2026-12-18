@@ -164,6 +164,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                 </span>
                 <div>
                   <p>{a.text}</p>
+                  {a.advice && <div className="advice">💡 {a.advice}</div>}
                   <time>{dateTime(a.ts)}</time>
                 </div>
               </li>

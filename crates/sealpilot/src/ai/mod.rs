@@ -437,6 +437,31 @@ pub async fn test(
     })))
 }
 
+/// Models the service offers, for the settings form (with the given or saved key).
+pub async fn models(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<PutSettings>,
+) -> Result<Json<Value>, ApiError> {
+    if origin(&b.settings.base_url).is_none() {
+        return Err(invalid(vec![
+            "base_url must be an http:// or https:// address",
+        ]));
+    }
+    let key = match b.api_key.as_deref().map(str::trim) {
+        Some(k) if !k.is_empty() => k.to_string(),
+        _ => key_for(&s, &b.settings.base_url)
+            .await
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?,
+    };
+    let mut set = b.settings;
+    set.timeout_s = set.timeout_s.clamp(10, 30);
+    let ids = sealpilot_ai::list_models(&s.push_http, &config(&set, key))
+        .await
+        .map_err(ai_error)?;
+    Ok(Json(json!({"models": ids})))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

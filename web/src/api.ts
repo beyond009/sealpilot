@@ -180,4 +180,31 @@ export type LiveView = {
   streams: Record<string, boolean>;
 };
 
-export type AlertRow = { id: number; ts: number; rule: string; text: string };
+export type AlertRow = { id: number; ts: number; rule: string; text: string; advice?: string | null };
+
+export type AiProtocol = "openai" | "anthropic" | "gemini";
+export type AiFeatures = { ask: boolean; trade_review: boolean; daily_note: boolean; weekly_review: boolean; alert_advice: boolean };
+export type AiSettings = {
+  enabled: boolean;
+  preset: string;
+  protocol: AiProtocol;
+  base_url: string;
+  model: string;
+  max_tokens: number;
+  features: AiFeatures;
+  weekly_day: number;
+  daily_limit: number;
+  alert_hourly_limit: number;
+  timeout_s: number;
+};
+export type AiUsageRow = { feature: string; requests: number; input_tokens: number; output_tokens: number };
+export type AiView = {
+  settings: AiSettings;
+  key_set: boolean;
+  key_origin: string | null;
+  usage: { today_requests: number; last_30_days: AiUsageRow[] };
+};
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type AiAnswer = { text: string; tools_used: string[]; usage: { input: number; output: number }; requests: number; truncated: boolean };
+export type AiNote = { text: string; model: string; created_at: number };
+export type FillView = { ts: number; time: string; side: string; pos_side: string; px: number; qty: number; fee_usd: number; realized_usd: number; maker: boolean };

@@ -4,9 +4,10 @@ import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
 import { Live } from "./Live";
 import { Trades } from "./Trades";
+import { AiPage } from "./Ai";
 import { dateTime, tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
-import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconTrades } from "./icons";
+import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSpark, IconTrades } from "./icons";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -111,11 +112,12 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   );
 }
 
-type Page = "live" | "dashboard" | "trades" | "accounts" | "rules" | "channels";
+type Page = "live" | "dashboard" | "trades" | "ai" | "accounts" | "rules" | "channels";
 const PAGES: { id: Page; label: string; icon: () => React.ReactElement }[] = [
   { id: "live", label: "navLive", icon: IconLive },
   { id: "dashboard", label: "navDashboard", icon: IconDashboard },
   { id: "trades", label: "navTrades", icon: IconTrades },
+  { id: "ai", label: "navAi", icon: IconSpark },
   { id: "accounts", label: "navAccounts", icon: IconAccounts },
   { id: "rules", label: "navRules", icon: IconRules },
   { id: "channels", label: "navChannels", icon: IconChannels },
@@ -193,6 +195,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Dashboard accounts={accounts} />
         ) : page === "trades" ? (
           <Trades accounts={accounts} />
+        ) : page === "ai" ? (
+          <AiPage />
         ) : page === "accounts" ? (
           <Accounts />
         ) : page === "rules" ? (
