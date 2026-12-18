@@ -7,10 +7,11 @@ import { Live } from "./Live";
 import { Accounts, ExLogo } from "./Accounts";
 import { FlagGlyph } from "./RuleFlag";
 import { Trades } from "./Trades";
+import { Trial } from "./Trial";
 import { AiPage } from "./Ai";
 import { tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
-import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSidebar, IconSpark, IconTrades } from "./icons";
+import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -115,7 +116,7 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   );
 }
 
-type Page = "live" | "dashboard" | "trades" | "ai" | "accounts" | "rules" | "channels";
+type Page = "live" | "dashboard" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels";
 // Grouped by what the trader is doing: keeping watch now, reviewing what happened, setting up.
 const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "watch" | "review" | "setup" }[] = [
   { id: "live", label: "navLive", icon: IconLive, group: "watch" },
@@ -123,6 +124,7 @@ const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "
   { id: "channels", label: "navChannels", icon: IconChannels, group: "watch" },
   { id: "dashboard", label: "navDashboard", icon: IconDashboard, group: "review" },
   { id: "trades", label: "navTrades", icon: IconTrades, group: "review" },
+  { id: "trial", label: "navTrial", icon: IconTrial, group: "review" },
   { id: "ai", label: "navAi", icon: IconSpark, group: "review" },
   { id: "accounts", label: "navAccounts", icon: IconAccounts, group: "setup" },
 ];
@@ -239,6 +241,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Dashboard accounts={accounts} />
         ) : page === "trades" ? (
           <Trades accounts={accounts} />
+        ) : page === "trial" ? (
+          <Trial accounts={accounts} />
         ) : page === "ai" ? (
           <AiPage />
         ) : page === "accounts" ? (

@@ -4,6 +4,7 @@
 import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
 import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
+import { demoTrial } from "./trial";
 
 const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
 
@@ -32,7 +33,7 @@ let customRules = [
   {
     id: 1,
     name: "No new trades on weekends",
-    source: `// Alert when a position is opened on Saturday or Sunday (exchange time).\nexport default {\n  name: "No new trades on weekends",\n  description: "Weekend liquidity is thin; I lose more there.",\n  check(ctx) {\n    const out = [];\n    for (const p of ctx.positions) {\n      const day = new Date(p.opened_ms).getUTCDay();\n      if (day === 0 || day === 6) out.push({ key: p.key, text: \`\${p.base} opened on a weekend\` });\n    }\n    return out;\n  },\n};\n`,
+    source: `// Alert when a position is opened on Saturday or Sunday (local time).\nexport default {\n  name: "No new trades on weekends",\n  description: "Weekend liquidity is thin; I lose more there.",\n  check(ctx) {\n    for (const p of ctx.positions) {\n      const day = new Date(p.openedAt + ctx.tzOffsetMin * 60000).getUTCDay();\n      if (day === 0 || day === 6) ctx.alert(\`\${p.base} opened on a weekend\`, { key: \`weekend:\${p.account}:\${p.symbol}:\${p.openedAt}\` });\n    }\n  },\n};\n`,
     enabled: true,
     last_error: null as string | null,
     last_run_at: NOW - 60_000,
@@ -42,9 +43,9 @@ let customRules = [
   {
     id: 2,
     name: "Stop moved further away",
-    source: `export default {\n  name: "Stop moved further away",\n  check(ctx) {\n    return ctx.positions.filter((p) => p.stop_frac < ctx.previous?.stop_frac).map((p) => ({ key: p.key, text: p.base + ": stop moved away" }));\n  },\n};\n`,
+    source: `export default {\n  name: "Stop moved further away",\n  check(ctx) {\n    for (const p of ctx.positions) {\n      const before = ctx.state[p.symbol];\n      if (before !== undefined && p.stopLoss > before) ctx.alert(p.base + ": stop moved away", { key: \`away:\${p.symbol}:\${p.openedAt}\` });\n      ctx.state[p.symbol] = p.stopLoss;\n    }\n  },\n};\n`,
     enabled: false,
-    last_error: "TypeError: cannot read properties of undefined (reading 'stop_frac')",
+    last_error: "cannot read property 'toFixed' of null (at check (rule.js:5:31))",
     last_run_at: NOW - 3 * 86_400_000,
     failures: 3,
     updated_at: NOW - 3 * 86_400_000,
@@ -143,6 +144,8 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /push/key":
     case "POST /push":
       throw new Refused(DEMO_NOTE);
+    case "GET /trial":
+      return demoTrial();
     case "GET /custom-rules":
       return customRules;
     case "GET /custom-rules/spec":

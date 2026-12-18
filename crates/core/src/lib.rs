@@ -6,6 +6,7 @@ pub mod query;
 pub mod report;
 pub mod settings;
 pub mod stats;
+pub mod trial;
 pub mod trips;
 
 pub use settings::{RuleSettings, RuleSwitches};

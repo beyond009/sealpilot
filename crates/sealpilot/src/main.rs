@@ -11,6 +11,7 @@ mod mcp;
 mod monitor;
 mod push;
 mod sync;
+mod trial;
 mod web;
 
 use axum::http::{header, HeaderValue, StatusCode};
@@ -104,6 +105,12 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/custom-rules",
             get(custom_rules::list).post(custom_rules::create),
         )
+        .route("/trial", get(trial::get).post(trial::create))
+        .route(
+            "/trial/{id}",
+            get(trial::get_one).put(trial::update).delete(trial::remove),
+        )
+        .route("/trial/{id}/end", post(trial::end))
         .route("/custom-rules/spec", get(custom_rules::spec))
         .route("/custom-rules/test", post(custom_rules::test))
         .route(
