@@ -172,10 +172,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             </button>
           ))}
         </nav>
-        <a className="promo" href="https://sealhelm.top" target="_blank" rel="noopener">
-          <strong>{t("sealhelmPromo")} ↗</strong>
-          <span>{t("sealhelmPromoSub")}</span>
-        </a>
         <div className="side-foot">
           <LangSwitch className="nav-item" />
           <button className="nav-item" onClick={logout}>
