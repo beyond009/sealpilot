@@ -21,7 +21,7 @@ Describe the variables in the template so users know `SEALPILOT_MASTER_KEY` must
 afterwards (changing it makes stored keys unreadable).
 
 Publish it (or keep it unpublished: its link works either way), copy the template code from its URL
-(`https://railway.com/new/template/<code>`), and put it in the button links of `README.md` and `README.zh-CN.md` (currently `_N4OXf`).
+(`https://railway.com/new/template/<code>`), and put it in the button links of `README.md` and `README.zh-CN.md` (currently `gHUcG5`).
 
 A template built from a private repository can only be deployed by accounts with access to it; make the repository
 public before sharing the button.
@@ -32,3 +32,9 @@ public before sharing the button.
   so Binance users must pick EU West or Southeast Asia.
 - One volume per service and no replicas with a volume; SealPilot is single-instance anyway.
 - The setup token is printed in the deploy logs on first start.
+
+## Current template
+
+`gHUcG5` was created through Railway's API with the settings above, plus `PORT=8080` so Railway picks the domain's
+target port, and `requiredMountPath: /app/data`. Its config can be read back with the GraphQL query
+`template(code: "gHUcG5") { serializedConfig }`.

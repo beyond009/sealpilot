@@ -8,7 +8,7 @@
 
 [English](README.md) · 简体中文
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/_N4OXf?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/gHUcG5?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
 &nbsp;
 [![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
 &nbsp;
