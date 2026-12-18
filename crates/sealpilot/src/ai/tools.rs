@@ -81,7 +81,8 @@ pub fn trade_json(account: i64, t: &Trip, tags: &[&str], tz: i32) -> Value {
 
 pub fn round(x: f64, d: i32) -> f64 {
     let p = 10f64.powi(d);
-    (x * p).round() / p
+    // + 0.0 turns -0.0 into 0.0.
+    (x * p).round() / p + 0.0
 }
 
 pub fn summary_json(ts: &[&Trip]) -> Value {

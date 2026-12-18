@@ -37,7 +37,7 @@ fn lang_of(l: &str) -> &'static str {
 }
 
 /// The user's rules, as the model needs them to judge trades.
-fn rules_json(r: &RuleSettings) -> Value {
+pub(crate) fn rules_json(r: &RuleSettings) -> Value {
     let mut on: Vec<&str> = Vec::new();
     let e = &r.enabled;
     for (k, v) in [
@@ -70,14 +70,14 @@ fn rules_json(r: &RuleSettings) -> Value {
     })
 }
 
-const RULE_GLOSSARY: &str = "Rule names: no_stop = no stop order soon after opening; risk_cap = loss at the stop above the per-trade limit; \
+pub(crate) const RULE_GLOSSARY: &str = "Rule names: no_stop = no stop order soon after opening; risk_cap = loss at the stop above the per-trade limit; \
 open_risk = all stops together risk too much; add_loser = added to a losing position; long_hold = held longer than the limit; \
 crowded = too many positions in one direction; win_rush = new trade too soon after a winning close; \
 daily_limit = traded after the daily loss limit; loss_cap = closed loss above the per-trade limit; \
 liquidation = liquidated or close to it; off_list = instrument not on the watchlist.";
 
 /// Exchange and kind of each account, never its label.
-async fn accounts_json(s: &AppState) -> Value {
+pub(crate) async fn accounts_json(s: &AppState) -> Value {
     let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(
         "SELECT id, exchange, account_kind, (SELECT COUNT(*) FROM trips t WHERE t.account_id = accounts.id) FROM accounts ORDER BY id",
     )
@@ -90,7 +90,7 @@ async fn accounts_json(s: &AppState) -> Value {
         .collect::<Vec<_>>())
 }
 
-fn tz_name(m: i32) -> String {
+pub(crate) fn tz_name(m: i32) -> String {
     let sign = if m < 0 { '-' } else { '+' };
     let a = m.abs();
     format!("UTC{sign}{}:{:02}", a / 60, a % 60)

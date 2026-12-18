@@ -6,6 +6,7 @@ mod auth;
 mod config;
 mod crypto;
 mod history_api;
+mod mcp;
 mod monitor;
 mod push;
 mod sync;
@@ -134,6 +135,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ai/ask", post(ai::ask))
         .route("/ai/review", get(ai::review_get).post(ai::review_post))
         .route("/ai/weekly", post(ai::weekly))
+        .route("/mcp", get(mcp::get_settings).put(mcp::put_settings))
+        .route("/mcp/token", post(mcp::new_token).delete(mcp::delete_token))
         .route(
             "/report",
             get(history_api::report_preview).post(history_api::report_send),
@@ -145,6 +148,9 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
         .nest("/api", api)
+        // The MCP connector for outside agents: its own token, no session cookie.
+        .route("/mcp", get(mcp::get).post(mcp::post))
+        .route("/mcp/{token}", get(mcp::get).post(mcp::post_with_token))
         .fallback(web::serve)
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
@@ -876,5 +882,134 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    }
+
+    async fn rpc(app: &Router, uri: &str, auth: Option<&str>, body: Value) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream");
+        if let Some(a) = auth {
+            req = req.header("authorization", format!("Bearer {a}"));
+        }
+        let res = app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let st = res.status();
+        let b = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (st, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn mcp_connector() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'MY-PRIVATE-LABEL', 'okx', '', 0)")
+            .execute(&state.db).await.unwrap();
+        let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
+        // Off by default.
+        let (st, _) = rpc(&app, "/mcp", Some("x"), init.clone()).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, v, _) = call(&app, "PUT", "/api/mcp", json!({"enabled": true}), Some(&c)).await;
+        assert_eq!(
+            (st, v["token_set"].as_bool()),
+            (StatusCode::OK, Some(false))
+        );
+        let (st, _) = rpc(&app, "/mcp", Some("x"), init.clone()).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "no token yet");
+        let (_, v, _) = call(&app, "POST", "/api/mcp/token", json!({}), Some(&c)).await;
+        let token = v["token"].as_str().unwrap().to_string();
+        assert!(token.starts_with("spm_"));
+        let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'mcp'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert!(!stored.contains(&token[4..]), "only a hash is stored");
+        let (_, v, _) = call(&app, "GET", "/api/mcp", json!({}), Some(&c)).await;
+        assert!(v.get("token").is_none());
+
+        let (st, _) = rpc(&app, "/mcp", Some("spm_wrong"), init.clone()).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, v) = rpc(&app, "/mcp", Some(&token), init.clone()).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(v["result"]["serverInfo"]["name"], "sealpilot");
+        let (st, _) = rpc(
+            &app,
+            "/mcp",
+            Some(&token),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        )
+        .await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let (_, v) = rpc(
+            &app,
+            &format!("/mcp/{token}"),
+            None,
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        )
+        .await;
+        let names: Vec<&str> = v["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            names.contains(&"overview") && names.contains(&"trade_stats"),
+            "{names:?}"
+        );
+        let (_, v) = rpc(&app, "/mcp", Some(&token),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "overview", "arguments": {}}})).await;
+        assert_eq!(v["result"]["isError"], false, "{v}");
+        let text = v["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("\"okx\"") && !text.contains("MY-PRIVATE-LABEL"),
+            "{text}"
+        );
+        let (_, v) = rpc(&app, "/mcp", Some(&token),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "trade_stats", "arguments": {"from": "bad"}}})).await;
+        assert_eq!(v["result"]["isError"], true);
+        // Browser requests are refused.
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/mcp")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("origin", "https://evil.example")
+                    .header("content-type", "application/json")
+                    .body(Body::from(init.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        let (_, v, _) = call(&app, "GET", "/api/mcp", json!({}), Some(&c)).await;
+        assert_eq!(v["calls_30_days"], 2);
+        let (_, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
+        assert_eq!(
+            v["usage"]["today_requests"], 0,
+            "MCP calls are not model requests"
+        );
+        // Revoking the token locks it out.
+        call(&app, "DELETE", "/api/mcp/token", json!({}), Some(&c)).await;
+        let (st, _) = rpc(&app, "/mcp", Some(&token), init).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
     }
 }

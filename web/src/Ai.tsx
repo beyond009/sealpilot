@@ -70,7 +70,10 @@ export function AiPage() {
           </div>
         )
       ) : (
-        <Settings view={view} onSaved={setView} />
+        <>
+          <Settings view={view} onSaved={setView} />
+          <McpCard />
+        </>
       )}
     </section>
   );
@@ -529,5 +532,111 @@ export function TradeDetail({ account, tradeKey, reviewOn, chart }: { account: n
       {err && <p className="error">{err}</p>}
     </div>
     </>
+  );
+}
+
+// ---------- MCP connector ----------
+
+type McpView = { enabled: boolean; token_set: boolean; token_created_at: number | null; calls_30_days: number; last_used_at: number | null; token?: string };
+
+function McpCard() {
+  const t = useT();
+  const [v, setV] = useState<McpView | null>(null);
+  const [token, setToken] = useState("");
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState("");
+  useEffect(() => {
+    api<McpView>("GET", "/mcp").then(setV, (e) => setErr(errorText(e)));
+  }, []);
+  if (!v) return err ? <p className="error">{err}</p> : null;
+  const url = `${location.origin}/mcp`;
+  const run = async (f: () => Promise<McpView>) => {
+    setErr("");
+    try {
+      const r = await f();
+      setV(r);
+      if (r.token) setToken(r.token);
+    } catch (e) {
+      setErr(errorText(e));
+    }
+  };
+  const copy = (what: string, text: string) => {
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(what);
+      setTimeout(() => setCopied(""), 1500);
+    });
+  };
+  const fresh = () => {
+    if (v.token_set && !confirm(t("mcpReplaceConfirm"))) return;
+    run(() => api<McpView>("POST", "/mcp/token"));
+  };
+  return (
+    <div className="card mcp">
+      <h3>{t("mcpTitle")}</h3>
+      <p className="muted small">{t("mcpIntro")}</p>
+      <label className="check big">
+        <input type="checkbox" checked={v.enabled} onChange={(e) => run(() => api<McpView>("PUT", "/mcp", { enabled: e.target.checked }))} />
+        <span>
+          <strong>{t("mcpEnable")}</strong>
+          <span className="muted small block">{t("mcpPrivacy")}</span>
+        </span>
+      </label>
+      {v.enabled && (
+        <>
+          <div className="mcp-field">
+            <span className="muted small">{t("mcpUrl")}</span>
+            <code>{url}</code>
+            <button type="button" className="link" onClick={() => copy("url", url)}>
+              {copied === "url" ? t("mcpCopied") : t("mcpCopy")}
+            </button>
+          </div>
+          <div className="mcp-field">
+            <span className="muted small">{t("mcpToken")}</span>
+            {token ? (
+              <>
+                <code>{token}</code>
+                <button type="button" className="link" onClick={() => copy("token", token)}>
+                  {copied === "token" ? t("mcpCopied") : t("mcpCopy")}
+                </button>
+              </>
+            ) : (
+              <span>{v.token_set ? t("mcpTokenSet", { at: v.token_created_at ? dateTime(v.token_created_at) : "" }) : t("mcpNoToken")}</span>
+            )}
+            <button type="button" className="link" onClick={fresh}>
+              {v.token_set ? t("mcpNewToken") : t("mcpCreateToken")}
+            </button>
+            {v.token_set && (
+              <button type="button" className="link danger" onClick={() => { setToken(""); run(() => api<McpView>("DELETE", "/mcp/token")); }}>
+                {t("mcpRevoke")}
+              </button>
+            )}
+          </div>
+          {token && <p className="warn small">{t("mcpShownOnce")}</p>}
+          <details>
+            <summary>{t("mcpHowClaude")}</summary>
+            <ol className="small">
+              <li>{t("mcpClaude1")}</li>
+              <li>{t("mcpClaude2", { url })}</li>
+              <li>{t("mcpClaude3")}</li>
+              <li>{t("mcpClaude4")}</li>
+            </ol>
+          </details>
+          <details>
+            <summary>{t("mcpHowGrok")}</summary>
+            <ol className="small">
+              <li>{t("mcpGrok1")}</li>
+              <li>{t("mcpGrok2", { url })}</li>
+              <li>{t("mcpGrok3")}</li>
+            </ol>
+          </details>
+          <p className="muted small">{t("mcpUrlToken", { url })}</p>
+          <p className="muted small">
+            {t("mcpUsage", { n: v.calls_30_days })}
+            {v.last_used_at ? ` · ${t("mcpLastUsed", { at: dateTime(v.last_used_at) })}` : ""}
+          </p>
+        </>
+      )}
+      {err && <p className="error">{err}</p>}
+    </div>
   );
 }

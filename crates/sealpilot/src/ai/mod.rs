@@ -4,8 +4,8 @@
 //! feature needs (instruments, times, prices, sizes, results, rule tags). Never sent: exchange keys, account
 //! labels, channel settings, the model key itself (except to the configured service, in a header).
 
-mod features;
-mod tools;
+pub(crate) mod features;
+pub(crate) mod tools;
 
 pub use features::{alert_advice, ask, report_note, review_get, review_post, weekly, weekly_due};
 pub use tools::trade_fills;
@@ -222,11 +222,13 @@ impl<'a> Run<'a> {
         let left = if set.daily_limit == 0 {
             None
         } else {
-            let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ai_usage WHERE ts >= ?")
-                .bind(day_start_utc(now_ms()))
-                .fetch_one(&s.db)
-                .await
-                .unwrap_or(0);
+            let n: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM ai_usage WHERE ts >= ? AND feature != 'mcp'",
+            )
+            .bind(day_start_utc(now_ms()))
+            .fetch_one(&s.db)
+            .await
+            .unwrap_or(0);
             Some(AtomicU32::new(set.daily_limit.saturating_sub(n as u32)))
         };
         Run {
@@ -300,14 +302,15 @@ pub fn lang_line(lang: &str) -> &'static str {
 
 async fn usage_view(s: &AppState) -> Value {
     let now = now_ms();
-    let today: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ai_usage WHERE ts >= ?")
-        .bind(day_start_utc(now))
-        .fetch_one(&s.db)
-        .await
-        .unwrap_or(0);
+    let today: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM ai_usage WHERE ts >= ? AND feature != 'mcp'")
+            .bind(day_start_utc(now))
+            .fetch_one(&s.db)
+            .await
+            .unwrap_or(0);
     let rows: Vec<(String, i64, i64, i64)> = sqlx::query_as(
         "SELECT feature, COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0)
-         FROM ai_usage WHERE ts >= ? GROUP BY feature ORDER BY feature",
+         FROM ai_usage WHERE ts >= ? AND feature != 'mcp' GROUP BY feature ORDER BY feature",
     )
     .bind(now - 30 * 86_400_000)
     .fetch_all(&s.db)

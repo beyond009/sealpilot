@@ -382,3 +382,8 @@ tr.detail-row:hover td, tr.detail-row td { background: var(--bg); }
 .trade-detail .fills table { font-size: 13px; }
 .trade-detail .review { display: flex; flex-direction: column; gap: 8px; }
 .trade-detail .review h4 { margin: 0; }
+.mcp { margin-top: 16px; }
+.mcp-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcp-field code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 13px; word-break: break-all; }
+.mcp details summary { cursor: pointer; }
+.mcp ol { margin: 6px 0 0; padding-left: 20px; }
