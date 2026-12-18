@@ -75,7 +75,8 @@ open_risk = all stops together risk too much; add_loser = added to a losing posi
 crowded = too many positions in one direction; win_rush = new trade too soon after a winning close; \
 daily_limit = traded after the daily loss limit; loss_cap = closed loss above the per-trade limit; \
 liquidation = liquidated or close to it; off_list = instrument not on the watchlist; \
-custom = a rule the user wrote themselves, the alert text says what it checks.";
+custom = a rule the user wrote themselves, the alert text says what it checks; \
+equity_floor = account equity fell to the floor the user set for this trial period: stop trading and review.";
 
 /// Exchange and kind of each account, never its label.
 pub(crate) async fn accounts_json(s: &AppState) -> Value {
@@ -581,9 +582,22 @@ async fn advise(
     if set.alert_hourly_limit == 0 || hour >= set.alert_hourly_limit as i64 {
         return Err("hourly advice limit reached".into());
     }
+    // An alert that repeats while the condition lasts (e.g. equity at the floor) gets advice once per 6 hours.
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM alerts WHERE key = ? AND advice IS NOT NULL AND ts >= ? AND id != ?",
+    )
+    .bind(&alert.key)
+    .bind(now_ms() - 6 * 3_600_000)
+    .bind(alert_id)
+    .fetch_one(&s.db)
+    .await
+    .unwrap_or(0);
+    if recent > 0 {
+        return Err("advice already given for this alert recently".into());
+    }
     let tz = rules.tz_offset_min;
     let mut detail = serde_json::to_value(&alert.message).unwrap_or(Value::Null);
-    strip_labels(&mut detail);
+    strip_labels(&mut detail, &tools::account_labels(s).await);
     // How this instrument has gone recently, if the alert names one.
     let inst = detail
         .pointer("/pos/base")

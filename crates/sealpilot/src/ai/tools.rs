@@ -96,19 +96,41 @@ pub fn summary_json(ts: &[&Trip]) -> Value {
 }
 
 /// Remove account labels (string `account` fields) from a structured alert or position.
-pub fn strip_labels(v: &mut Value) {
+pub fn strip_labels(v: &mut Value, labels: &[String]) {
     match v {
         Value::Object(m) => {
             if m.get("account").is_some_and(Value::is_string) {
                 m.remove("account");
             }
             for x in m.values_mut() {
-                strip_labels(x);
+                strip_labels(x, labels);
             }
         }
-        Value::Array(a) => a.iter_mut().for_each(strip_labels),
+        Value::Array(a) => a.iter_mut().for_each(|x| strip_labels(x, labels)),
+        // Free text (a custom rule's message) may quote an account's label.
+        Value::String(t) => {
+            for l in labels {
+                if t.contains(l.as_str()) {
+                    *t = t.replace(l.as_str(), "[account]");
+                }
+            }
+        }
         _ => {}
     }
+}
+
+/// Account labels, longest first, for `strip_labels`.
+pub async fn account_labels(s: &AppState) -> Vec<String> {
+    let mut l: Vec<String> = sqlx::query_scalar("SELECT label FROM accounts")
+        .fetch_all(&s.db)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|x: String| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect();
+    l.sort_by_key(|x| std::cmp::Reverse(x.len()));
+    l
 }
 
 fn filter_props() -> serde_json::Map<String, Value> {
@@ -356,6 +378,7 @@ impl Runner<'_> {
         .fetch_all(&self.s.db)
         .await
         .map_err(|e| e.to_string())?;
+        let labels = account_labels(self.s).await;
         let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
         for (_, r, _) in &rows {
             *counts.entry(r.clone()).or_default() += 1;
@@ -365,7 +388,7 @@ impl Runner<'_> {
             .take(50)
             .map(|(ts, r, m)| {
                 let mut m: Value = serde_json::from_str(m).unwrap_or(Value::Null);
-                strip_labels(&mut m);
+                strip_labels(&mut m, &labels);
                 json!({"time": local_time(*ts, tz), "rule": r, "detail": m})
             })
             .collect();
@@ -434,4 +457,24 @@ pub async fn trade_fills(
             })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_are_removed_from_fields_and_free_text() {
+        let mut v = json!({
+            "account": "主账户",
+            "rule": "custom",
+            "text": "主账户 BTC 加仓三次；主账户2 正常",
+            "list": [{"account": "主账户2", "inst": "BTC"}],
+        });
+        strip_labels(&mut v, &["主账户2".into(), "主账户".into()]);
+        assert_eq!(
+            v,
+            json!({"rule": "custom", "text": "[account] BTC 加仓三次；[account] 正常", "list": [{"inst": "BTC"}]})
+        );
+    }
 }
