@@ -24,7 +24,7 @@ const LOGO: Record<string, string> = {
 const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14 };
 
 /** The exchange's logo on a small tile; a letter for an exchange without one. */
-function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
+export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
   const src = LOGO[ex];
   return (
     <span className="ex-logo" data-ex={ex} style={{ width: size, height: size, padding: Math.round(size * (PAD[ex] ?? 0)) }}>

@@ -4,7 +4,7 @@ import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
 import { CustomRules } from "./CustomRules";
 import { Live } from "./Live";
-import { Accounts } from "./Accounts";
+import { Accounts, ExLogo } from "./Accounts";
 import { Trades } from "./Trades";
 import { AiPage } from "./Ai";
 import { tzOffset } from "./format";
@@ -115,15 +115,21 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
 }
 
 type Page = "live" | "dashboard" | "trades" | "ai" | "accounts" | "rules" | "channels";
-const PAGES: { id: Page; label: string; icon: () => React.ReactElement }[] = [
-  { id: "live", label: "navLive", icon: IconLive },
-  { id: "dashboard", label: "navDashboard", icon: IconDashboard },
-  { id: "trades", label: "navTrades", icon: IconTrades },
-  { id: "ai", label: "navAi", icon: IconSpark },
-  { id: "accounts", label: "navAccounts", icon: IconAccounts },
-  { id: "rules", label: "navRules", icon: IconRules },
-  { id: "channels", label: "navChannels", icon: IconChannels },
+// Grouped by what the trader is doing: keeping watch now, reviewing what happened, setting up.
+const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "watch" | "review" | "setup" }[] = [
+  { id: "live", label: "navLive", icon: IconLive, group: "watch" },
+  { id: "rules", label: "navRules", icon: IconRules, group: "watch" },
+  { id: "channels", label: "navChannels", icon: IconChannels, group: "watch" },
+  { id: "dashboard", label: "navDashboard", icon: IconDashboard, group: "review" },
+  { id: "trades", label: "navTrades", icon: IconTrades, group: "review" },
+  { id: "ai", label: "navAi", icon: IconSpark, group: "review" },
+  { id: "accounts", label: "navAccounts", icon: IconAccounts, group: "setup" },
 ];
+const GROUPS = [
+  ["watch", "navGroupWatch"],
+  ["review", "navGroupReview"],
+  ["setup", "navGroupSetup"],
+] as const;
 // Pages that carry no heading of their own get one from the shell.
 // Dashboard and Trades open with their own finding as the title; Live still gets one from the shell.
 const PAGE_SUB: Partial<Record<Page, string>> = { live: "sub_live" };
@@ -166,19 +172,36 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <strong>{t("appName")}</strong>
         </div>
         <nav aria-label={t("appName")}>
-          {PAGES.map(({ id, label, icon: Icon }) => (
-            <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
-              <Icon />
-              <span>{t(label)}</span>
-            </button>
+          {GROUPS.map(([g, title]) => (
+            <div className="nav-group" key={g}>
+              <h2>{t(title)}</h2>
+              {PAGES.filter((p) => p.group === g).map(({ id, label, icon: Icon }) => (
+                <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
+                  <Icon />
+                  <span>{t(label)}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="side-foot">
-          <LangSwitch className="nav-item" />
-          <button className="nav-item" onClick={logout}>
-            <IconLogout />
-            <span>{t("logout")}</span>
-          </button>
+          {accounts && accounts.length > 0 && (
+            <button className="side-accounts" onClick={() => setPage("accounts")} title={accounts.map((a) => a.label).join(", ")}>
+              <span className="logo-stack">
+                {accounts.slice(0, 4).map((a) => (
+                  <ExLogo key={a.id} ex={a.exchange} size={22} />
+                ))}
+              </span>
+              <span>{t("sideAccounts", { n: accounts.length })}</span>
+            </button>
+          )}
+          <div className="side-row">
+            <LangSwitch className="nav-item" />
+            <button className="nav-item" onClick={logout}>
+              <IconLogout />
+              <span>{t("logout")}</span>
+            </button>
+          </div>
         </div>
       </aside>
       <main className={page === "trades" ? "page page-wide" : "page"}>
