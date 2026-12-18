@@ -5,6 +5,7 @@ import { Channels } from "./Channels";
 import { CustomRules } from "./CustomRules";
 import { Live } from "./Live";
 import { Accounts, ExLogo } from "./Accounts";
+import { FlagGlyph } from "./RuleFlag";
 import { Trades } from "./Trades";
 import { AiPage } from "./Ai";
 import { tzOffset } from "./format";
@@ -302,7 +303,10 @@ function Rules() {
           <div className="toggles">
             {RULE_KEYS.map((k) => (
               <label key={k} className="toggle-row">
-                <span>{t(`r_${k}`)}</span>
+                <span className="rule-name">
+                  <FlagGlyph />
+                  {t(`r_${k}`)}
+                </span>
                 <input type="checkbox" className="switch" checked={!!r.enabled[k]} onChange={(e) => setR({ ...r, enabled: { ...r.enabled, [k]: e.target.checked } })} />
               </label>
             ))}

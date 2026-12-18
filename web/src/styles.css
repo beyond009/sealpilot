@@ -536,3 +536,24 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .fact .fact-sub.stream-on::before { background: var(--ok); }
 .fact .fact-sub.stream-off::before { background: var(--warn); }
 .log .alert-icon { background: none; width: auto; height: auto; padding-top: 4px; }
+
+/* Rules: each rule shows the flag it raises when broken; switched off, the flag fades. */
+.rule-name { display: inline-flex; align-items: center; gap: 10px; }
+.toggle-row:has(input.switch:not(:checked)) .flag-glyph { opacity: 0.3; filter: grayscale(1); }
+
+/* AI page heading in the same type as the other pages. */
+.ai-head { align-items: flex-end; }
+.ai-head h2 { font-size: 30px; font-weight: 700; }
+.ai-head p { margin-top: 6px; max-width: 60ch; }
+
+/* Sign-in: the night sea, with the brand set condensed. */
+.gate-brand { background: #0e1b24; background-image: linear-gradient(transparent 31px, rgb(255 255 255 / 0.035) 32px), linear-gradient(90deg, transparent 31px, rgb(255 255 255 / 0.035) 32px); background-size: 32px 32px; }
+.gate-brand h1 { font-stretch: 78%; font-weight: 700; font-size: clamp(34px, 4vw, 52px); line-height: 1.05; }
+.gate-mark strong { font-stretch: var(--cond); font-size: 22px; }
+@media (max-width: 600px) {
+  .rule-cost .rule-flag { white-space: normal; align-items: flex-start; }
+  .rule-cost .rule-flag .flag-glyph { margin-top: 3px; }
+  .finding h1 { font-size: 19px; }
+  .facts { gap: 12px 28px; }
+  .fact dd { font-size: 22px; }
+}

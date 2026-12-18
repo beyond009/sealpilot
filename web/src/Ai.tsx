@@ -41,8 +41,8 @@ export function AiPage() {
   }, [view, tab]);
   if (!view || !tab) return null;
   return (
-    <section>
-      <div className="row-between">
+    <section className="ai-page">
+      <div className="row-between ai-head">
         <div>
           <h2>{t("aiTitle")}</h2>
           <p className="muted">{t("aiIntro")}</p>
