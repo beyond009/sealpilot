@@ -1,0 +1,304 @@
+// Made-up trading history for the public demo. Deterministic (seeded), so every visitor sees the
+// same numbers; nothing here comes from a real account.
+import type { Account, AlertRow, Dashboard, FillView, Group, LiveView, Summary, TripRow } from "../api";
+
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry32(20261218);
+const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
+const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+
+const H = 3_600_000;
+const DAY = 24 * H;
+/** The demo's "now": the last trade closes shortly before it. */
+export const NOW = Date.UTC(2026, 11, 18, 9, 30);
+const START = Date.UTC(2025, 2, 3);
+
+export const ACCOUNTS: Account[] = [
+  { id: 1, exchange: "okx", label: "OKX main", account_kind: "okx", ip_restricted: true, created_at: START, last_sync_at: NOW - 12 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false },
+  { id: 2, exchange: "binance", label: "Binance futures", account_kind: "binance_um", ip_restricted: true, created_at: START, last_sync_at: NOW - 9 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false },
+];
+
+// Daily price paths per coin (a random walk with drift), so entries and exits look plausible.
+const COINS: { base: string; start: number; vol: number; drift: number; weight: number }[] = [
+  { base: "BTC", start: 86_000, vol: 0.026, drift: 0.0006, weight: 6 },
+  { base: "ETH", start: 2_150, vol: 0.034, drift: 0.0008, weight: 4 },
+  { base: "SOL", start: 140, vol: 0.045, drift: 0.0005, weight: 3 },
+  { base: "DOGE", start: 0.19, vol: 0.055, drift: 0.0002, weight: 2 },
+  { base: "SUI", start: 2.6, vol: 0.06, drift: 0.0004, weight: 2 },
+  { base: "LINK", start: 14.5, vol: 0.045, drift: 0.0003, weight: 1 },
+  { base: "AVAX", start: 21, vol: 0.05, drift: -0.0002, weight: 1 },
+  { base: "PEPE", start: 0.0000085, vol: 0.07, drift: 0.0001, weight: 1 },
+];
+const days = Math.ceil((NOW - START) / DAY) + 2;
+const PATH: Record<string, number[]> = {};
+for (const c of COINS) {
+  const p = [c.start];
+  for (let i = 1; i < days; i++) p.push(p[i - 1] * Math.exp(c.drift + c.vol * gauss()));
+  PATH[c.base] = p;
+}
+/** Price of a coin at a moment: the daily path, interpolated, with a little intraday noise. */
+export function priceAt(base: string, ms: number, noise = true): number {
+  const p = PATH[base] ?? PATH.BTC;
+  const x = Math.max(0, Math.min(p.length - 1.001, (ms - START) / DAY));
+  const i = Math.floor(x);
+  const v = p[i] + (p[i + 1] - p[i]) * (x - i);
+  return noise ? v * (1 + 0.004 * Math.sin(ms / 3.7e6) + 0.002 * Math.sin(ms / 1.1e6)) : v;
+}
+const weighted = COINS.flatMap((c) => Array(c.weight).fill(c.base) as string[]);
+
+function instOf(account: number, base: string) {
+  return account === 1 ? `${base}-USDT-SWAP` : `${base === "PEPE" ? "1000PEPE" : base}USDT`;
+}
+
+function round(v: number, d = 2) {
+  const m = 10 ** d;
+  return Math.round(v * m) / m;
+}
+
+// ---------------------------------------------------------------- trades
+export const TRIPS: TripRow[] = [];
+{
+  let t = START + 6 * H;
+  let lastWin = false;
+  let seq = 0;
+  while (t < NOW - 6 * H) {
+    t += (6 + rnd() * 46) * H;
+    if (t >= NOW - 6 * H) break;
+    const account = rnd() < 0.55 ? 1 : 2;
+    const base = pick(weighted);
+    const dir: "long" | "short" = rnd() < 0.7 ? "long" : "short";
+    // Holding time: mostly hours, sometimes days.
+    const holdH = Math.min(24 * 9, Math.exp(gauss() * 1.3 + 1.4));
+    const opened = t;
+    const closed = Math.min(NOW - H, opened + holdH * H);
+    const entry = priceAt(base, opened);
+    const lev = pick([3, 5, 5, 10, 10, 20]);
+    const winRush = lastWin && rnd() < 0.35;
+    let notional = (1500 + rnd() * 9000) * (winRush ? 1.8 : 1);
+    // Outcome: a small edge in most trades, a fat left tail from the ones that broke rules.
+    const crowded = rnd() < 0.1;
+    const pastLimit = rnd() < 0.05;
+    let move = 0.0075 * gauss() + 0.005;
+    // Trades opened against your own rules do worse on average.
+    if (crowded || pastLimit || winRush) move -= 0.007;
+    const longHold = holdH > 48;
+    const addLoser = rnd() < 0.22;
+    const bigLoss = rnd() < (longHold ? 0.24 : 0.025) + (addLoser ? 0.1 : 0);
+    if (bigLoss) move = -(0.02 + rnd() * 0.04);
+    const liquidated = bigLoss && lev >= 20 && rnd() < 0.5;
+    if (liquidated) move = -0.9 / lev;
+    if (addLoser) notional *= 1.6;
+    const exit = entry * (1 + (dir === "long" ? move : -move));
+    const gross = notional * move;
+    const fee = -notional * 0.0004 * 2 * (addLoser ? 1.5 : 1);
+    const funding = round(-notional * 0.0001 * (holdH / 8) * (rnd() < 0.7 ? 1 : -1), 2);
+    const net = round(gross + fee + funding, 2);
+    const rules: string[] = [];
+    if (net < -50) rules.push("loss_cap");
+    if (longHold) rules.push("long_hold");
+    if (addLoser && move < 0) rules.push("add_loser");
+    if (crowded) rules.push("crowded");
+    if (winRush) rules.push("win_rush");
+    if (pastLimit) rules.push("daily_limit");
+    if (liquidated) rules.push("liquidation");
+    const orders = 2 + Math.floor(rnd() * 5) + (addLoser ? 3 : 0);
+    const adds = Math.max(0, orders - 2);
+    TRIPS.push({
+      account_id: account,
+      key: `demo-${++seq}`,
+      inst: instOf(account, base),
+      base,
+      dir,
+      opened_ms: Math.round(opened),
+      closed_ms: Math.round(closed),
+      entry_px: entry,
+      exit_px: exit,
+      max_qty: notional / entry,
+      notional: round(notional, 0),
+      gross: round(gross, 2),
+      fee: round(fee, 2),
+      funding,
+      net,
+      liquidated,
+      carried: false,
+      leverage: lev,
+      adds,
+      adds_loser: addLoser && move < 0 ? Math.max(1, adds - 1) : 0,
+      orders,
+      taker_share: round(0.4 + rnd() * 0.5, 2),
+      rules,
+    });
+    lastWin = net > 0;
+  }
+  TRIPS.sort((a, b) => b.closed_ms - a.closed_ms);
+  for (const a of ACCOUNTS) a.trades = TRIPS.filter((x) => x.account_id === a.id).length;
+}
+
+// ---------------------------------------------------------------- dashboard
+function summarize(rows: TripRow[]): Summary {
+  const wins = rows.filter((r) => r.net > 0);
+  const losses = rows.filter((r) => r.net <= 0);
+  const sum = (xs: TripRow[], f: (r: TripRow) => number) => xs.reduce((s, r) => s + f(r), 0);
+  const won = sum(wins, (r) => r.net);
+  const lost = -sum(losses, (r) => r.net);
+  const net = sum(rows, (r) => r.net);
+  return {
+    n: rows.length,
+    wins: wins.length,
+    win_rate: rows.length ? wins.length / rows.length : 0,
+    net: round(net),
+    gross: round(sum(rows, (r) => r.gross)),
+    fee: round(sum(rows, (r) => r.fee)),
+    funding: round(sum(rows, (r) => r.funding)),
+    avg_win: wins.length ? round(won / wins.length) : 0,
+    avg_loss: losses.length ? round(-lost / losses.length) : 0,
+    profit_factor: lost > 0 ? round(won / lost) : null,
+    expectancy: rows.length ? round(net / rows.length) : 0,
+  };
+}
+const group = (rows: TripRow[], keyOf: (r: TripRow) => string): Group[] => {
+  const m = new Map<string, TripRow[]>();
+  for (const r of rows) m.set(keyOf(r), [...(m.get(keyOf(r)) ?? []), r]);
+  return [...m.entries()].map(([key, rs]) => ({ key, ...summarize(rs) }));
+};
+const HOLD = ["<30m", "30m-2h", "2h-12h", "12h-48h", ">48h"];
+const holdKey = (r: TripRow) => {
+  const h = (r.closed_ms - r.opened_ms) / H;
+  return h < 0.5 ? HOLD[0] : h < 2 ? HOLD[1] : h < 12 ? HOLD[2] : h < 48 ? HOLD[3] : HOLD[4];
+};
+const ym = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
+export function filterTrips(q: URLSearchParams): TripRow[] {
+  const account = q.get("account");
+  const from = q.get("from");
+  return TRIPS.filter((r) => (!account || r.account_id === Number(account)) && (!from || r.closed_ms >= Number(from)));
+}
+
+export function dashboard(rows: TripRow[]): Dashboard {
+  const asc = [...rows].sort((a, b) => a.closed_ms - b.closed_ms);
+  let eq = 0;
+  let peak = 0;
+  let dd = 0;
+  const equity: [number, number][] = asc.map((r) => {
+    eq += r.net;
+    peak = Math.max(peak, eq);
+    dd = Math.max(dd, peak - eq);
+    return [r.closed_ms, round(eq)];
+  });
+  const losers = [...rows].sort((a, b) => a.net - b.net).filter((r) => r.net < 0);
+  const top = losers.slice(0, 10);
+  const totalLost = -losers.reduce((s, r) => s + r.net, 0);
+  const topLost = -top.reduce((s, r) => s + r.net, 0);
+  const topKeys = new Set(top.map((r) => r.key));
+  const ruleIds = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
+  const yearly = group(asc, (r) => String(new Date(r.closed_ms).getUTCFullYear()));
+  return {
+    summary: summarize(rows),
+    first_ms: asc[0]?.opened_ms ?? null,
+    last_ms: asc[asc.length - 1]?.closed_ms ?? null,
+    top_k: top.length,
+    without_top: summarize(rows.filter((r) => !topKeys.has(r.key))),
+    top_loss_share: totalLost ? round(topLost / totalLost, 4) : 0,
+    equity,
+    max_drawdown: round(dd),
+    monthly: group(asc, (r) => ym(r.closed_ms)),
+    yearly,
+    hold: HOLD.map((k) => ({ key: k, ...summarize(rows.filter((r) => holdKey(r) === k)) })),
+    instruments: group(rows, (r) => r.base).sort((a, b) => a.net - b.net),
+    directions: ["long", "short"].map((k) => ({ key: k, ...summarize(rows.filter((r) => r.dir === k)) })),
+    rules: ruleIds.map((rule) => {
+      const rs = rows.filter((r) => r.rules.includes(rule));
+      return { rule, n: rs.length, net: round(rs.reduce((s, r) => s + r.net, 0)) };
+    }),
+    clean: summarize(rows.filter((r) => r.rules.length === 0)),
+    broken: summarize(rows.filter((r) => r.rules.length > 0)),
+    taker_share: 0.63,
+    top_losses: top,
+  };
+}
+
+// ---------------------------------------------------------------- one trade: fills and candles
+export function fillsOf(trip: TripRow): FillView[] {
+  const n = Math.max(2, trip.orders ?? 2);
+  const out: FillView[] = [];
+  const opens = n - 1;
+  for (let i = 0; i < opens; i++) {
+    const ts = trip.opened_ms + ((trip.closed_ms - trip.opened_ms) * 0.6 * i) / Math.max(1, opens);
+    const px = i === 0 ? trip.entry_px : priceAt(trip.base, ts);
+    const qty = trip.max_qty / opens;
+    out.push({ ts, time: new Date(ts).toISOString().slice(0, 16).replace("T", " "), side: trip.dir === "long" ? "buy" : "sell", pos_side: trip.dir, px, qty, fee_usd: -(px * qty * 0.0005), realized_usd: 0, maker: i > 0 });
+  }
+  out.push({ ts: trip.closed_ms, time: new Date(trip.closed_ms).toISOString().slice(0, 16).replace("T", " "), side: trip.dir === "long" ? "sell" : "buy", pos_side: trip.dir, px: trip.exit_px, qty: trip.max_qty, fee_usd: trip.fee / 2, realized_usd: trip.gross, maker: false });
+  return out;
+}
+
+/** Candles around a trade: a bridge from the path through entry and exit, with plausible wicks. */
+export function candles(base: string, inst: string, from: number, to: number, entry: number, exit: number) {
+  const span = Math.max(60_000, to - from);
+  const bars = [60_000, 180_000, 300_000, 900_000, 1_800_000, H, 2 * H, 4 * H, 6 * H, 12 * H, DAY];
+  const total = (span * 100) / 45;
+  const bar = bars.find((b) => total / b <= 220) ?? DAY;
+  const pad = Math.max((total - span) / 2, bar * 20);
+  const start = Math.floor((from - pad) / bar) * bar;
+  const end = Math.min(to + pad, NOW);
+  const r = mulberry32(Math.floor(from / 1000) ^ base.length);
+  const rows: [number, number, number, number, number, number][] = [];
+  let px = priceAt(base, start);
+  for (let ts = start; ts <= end; ts += bar) {
+    // Pull towards the entry before the trade, towards the exit during it, free afterwards.
+    const target = ts < from ? entry : ts < to ? entry + ((exit - entry) * (ts - from)) / span : priceAt(base, ts);
+    const step = (target - px) * (ts < to ? 0.18 : 0.04) + px * 0.0035 * (Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()));
+    const open = px;
+    const close = px + step;
+    const high = Math.max(open, close) * (1 + 0.0025 * r());
+    const low = Math.min(open, close) * (1 - 0.0025 * r());
+    rows.push([ts, open, high, low, close, 100 + 900 * r()]);
+    px = close;
+  }
+  return { source: "demo", inst, bar_ms: bar, rows };
+}
+
+// ---------------------------------------------------------------- live
+export function liveView(): LiveView {
+  const ts = Date.now();
+  const btc = priceAt("BTC", NOW);
+  const sol = priceAt("SOL", NOW);
+  return {
+    ts,
+    day_start: ts - 9 * H,
+    day_pnl: { "1": 42.6, "2": -71.3 },
+    daily_limit: 150,
+    max_loss: 50,
+    trips: [
+      { key: "live-1", account: 1, inst: "BTC-USDT-SWAP", base: "BTC", dir: "long", opened_ms: ts - 5.2 * H, entry: btc * 0.994, mark: btc, qty: 0.08, upl: round(btc * 0.08 * 0.006), notional: round(btc * 0.08), stop_frac: 1, stop_loss: 38 },
+      { key: "live-2", account: 2, inst: "SOLUSDT", base: "SOL", dir: "short", opened_ms: ts - 26 * H, entry: sol * 0.985, mark: sol, qty: 30, upl: round(-sol * 30 * 0.015), notional: round(sol * 30), stop_frac: 0, stop_loss: 0 },
+    ],
+    orders: [
+      { account: 1, inst: "BTC-USDT-SWAP", side: "sell", dir: "long", px: round(btc * 0.988, 1), qty: 0.08, kind: "stop", reduce_only: true, id: "o1" },
+      { account: 1, inst: "BTC-USDT-SWAP", side: "sell", dir: "long", px: round(btc * 1.02, 1), qty: 0.04, kind: "limit", reduce_only: true, id: "o2" },
+      { account: 2, inst: "SOLUSDT", side: "sell", dir: "short", px: round(sol * 1.01, 2), qty: 15, kind: "limit", reduce_only: false, id: "o3" },
+    ],
+    failed: {},
+    streams: { "1": true, "2": true },
+  };
+}
+
+export const ALERTS: AlertRow[] = [
+  { id: 6, ts: NOW - 0.4 * H, rule: "no_stop", text: "SOL short on Binance futures has no stop loss (opened 26 h ago).", advice: "You held this short through two higher highs. Put the stop above yesterday's high (about 1.5% away), or cut half now." },
+  { id: 5, ts: NOW - 3 * H, rule: "add_loser", text: "Added to a losing SOL short: average entry moved 0.6% against you.", advice: null },
+  { id: 4, ts: NOW - 21 * H, rule: "win_rush", text: "New BTC long 2.1× the usual size, 12 minutes after a winning trade.", advice: "Your trades right after a win have lost money on average. Size back to normal before the next entry." },
+  { id: 3, ts: NOW - 2.2 * DAY, rule: "long_hold", text: "ETH long held for 49 h (limit 48 h).", advice: null },
+  { id: 2, ts: NOW - 4 * DAY, rule: "loss_cap", text: "Closed DOGE long lost 84 (limit 50).", advice: null },
+  { id: 1, ts: NOW - 6 * DAY, rule: "daily_limit", text: "Daily loss limit reached (−152 of 150). New trades today break the rule.", advice: null },
+];

@@ -1,0 +1,247 @@
+// The demo build has no server: every request to /api/... is answered here, in the browser, from
+// the made-up history in data.ts. Changes (saving rules, adding a channel) live until the page
+// reloads; anything that would reach an exchange or a message service is answered with a short note.
+import type { AiView, Channel, RuleSettings } from "../api";
+import spec from "../../../docs/custom-rules.md?raw";
+import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
+
+const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
+
+let rules: RuleSettings = {
+  tz_offset_min: -new Date().getTimezoneOffset(),
+  alert_lang: "en",
+  push_orders: false,
+  daily_report: true,
+  report_at: "23:55",
+  max_loss_usd: 50,
+  max_open_risk_mult: 3,
+  max_hold_hours: 48,
+  cooldown_after_win_min: 30,
+  daily_loss_limit_usd: 150,
+  max_same_direction: 3,
+  watchlist: [],
+  no_stop_grace_min: 5,
+  remind_min: 60,
+  enabled: { no_stop: true, risk_cap: true, open_risk: true, add_loser: true, long_hold: true, crowded: true, win_rush: true, daily_limit: true, loss_cap: true, liquidation: true, off_list: false },
+};
+let channels: Channel[] = [
+  { id: 1, kind: "telegram", label: "My phone (Telegram)", enabled: true },
+  { id: 2, kind: "email", label: "Daily report email", enabled: true },
+];
+let customRules = [
+  {
+    id: 1,
+    name: "No new trades on weekends",
+    source: `// Alert when a position is opened on Saturday or Sunday (exchange time).\nexport default {\n  name: "No new trades on weekends",\n  description: "Weekend liquidity is thin; I lose more there.",\n  check(ctx) {\n    const out = [];\n    for (const p of ctx.positions) {\n      const day = new Date(p.opened_ms).getUTCDay();\n      if (day === 0 || day === 6) out.push({ key: p.key, text: \`\${p.base} opened on a weekend\` });\n    }\n    return out;\n  },\n};\n`,
+    enabled: true,
+    last_error: null as string | null,
+    last_run_at: NOW - 60_000,
+    failures: 0,
+    updated_at: NOW - 9 * 86_400_000,
+  },
+  {
+    id: 2,
+    name: "Stop moved further away",
+    source: `export default {\n  name: "Stop moved further away",\n  check(ctx) {\n    return ctx.positions.filter((p) => p.stop_frac < ctx.previous?.stop_frac).map((p) => ({ key: p.key, text: p.base + ": stop moved away" }));\n  },\n};\n`,
+    enabled: false,
+    last_error: "TypeError: cannot read properties of undefined (reading 'stop_frac')",
+    last_run_at: NOW - 3 * 86_400_000,
+    failures: 3,
+    updated_at: NOW - 3 * 86_400_000,
+  },
+];
+let ai: AiView = {
+  settings: {
+    enabled: true,
+    preset: "deepseek",
+    protocol: "openai",
+    base_url: "https://api.deepseek.com",
+    model: "deepseek-chat",
+    max_tokens: 1200,
+    features: { ask: true, trade_review: true, daily_note: true, weekly_review: false, alert_advice: true },
+    weekly_day: 0,
+    daily_limit: 50,
+    alert_hourly_limit: 6,
+    timeout_s: 60,
+  },
+  key_set: true,
+  key_origin: "https://api.deepseek.com",
+  usage: { today_requests: 4, last_30_days: [{ feature: "ask", requests: 31, input_tokens: 61200, output_tokens: 14800 }, { feature: "trade_review", requests: 12, input_tokens: 20100, output_tokens: 5300 }] },
+};
+
+class Refused extends Error {}
+
+function tripByQuery(q: URLSearchParams) {
+  return TRIPS.find((t) => t.account_id === Number(q.get("account")) && t.key === q.get("key")) ?? TRIPS[0];
+}
+
+function askAnswer(question: string) {
+  const d = dashboard(TRIPS);
+  const s = d.summary;
+  const worst = d.rules.slice().sort((a, b) => a.net - b.net)[0];
+  return [
+    `Looking at all ${s.n} closed trades: net **${s.net.toFixed(0)}**, win rate ${(s.win_rate * 100).toFixed(1)}%.`,
+    "",
+    `- The costliest rule break is **${worst.rule.replace("_", " ")}**: ${worst.n} trades, ${worst.net.toFixed(0)} together.`,
+    `- Trades that broke no rule made **${d.clean.net.toFixed(0)}**; the ones that broke at least one lost **${d.broken.net.toFixed(0)}**.`,
+    `- Your 10 largest losses are ${(d.top_loss_share * 100).toFixed(0)}% of everything you lost.`,
+    "",
+    question.toLowerCase().includes("btc")
+      ? "On BTC specifically, the losing trades were mostly held past 48 hours. Closing at the time limit would have saved most of it."
+      : "If you keep one habit, make it the hard stop at the per-trade limit: it alone would have cut the worst month in half.",
+    "",
+    "_This is a canned answer in the demo; your own SealPilot asks the model you configure, with your real history._",
+  ].join("\n");
+}
+
+async function route(method: string, path: string, q: URLSearchParams, body: unknown): Promise<unknown> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const key = `${method} ${path}`;
+  switch (key) {
+    case "GET /session":
+      return { setup_needed: false, logged_in: true };
+    case "POST /login":
+    case "POST /setup":
+    case "POST /logout":
+      return {};
+    case "GET /accounts":
+      return ACCOUNTS;
+    case "GET /dashboard":
+      return dashboard(filterTrips(q));
+    case "GET /trips":
+      return filterTrips(q);
+    case "GET /candles": {
+      const t = TRIPS.find((x) => x.account_id === Number(q.get("account")) && x.inst === q.get("inst") && x.opened_ms === Number(q.get("from")));
+      return candles(q.get("base") ?? "BTC", q.get("inst") ?? "", Number(q.get("from")), Number(q.get("to")), t?.entry_px ?? 0, t?.exit_px ?? 0);
+    }
+    case "GET /trade/fills":
+      return { fills: fillsOf(tripByQuery(q)) };
+    case "GET /live":
+      return liveView();
+    case "GET /alerts":
+      return q.get("before") ? [] : ALERTS;
+    case "GET /settings/rules":
+      return rules;
+    case "PUT /settings/rules":
+      rules = { ...rules, ...(b as Partial<RuleSettings>) };
+      return rules;
+    case "GET /report":
+    case "POST /report":
+      return {
+        text: "SealPilot daily report\nRealized today: −28.70 (limit −150)\nTrades closed: 3 (2 broke a rule)\nOpen: BTC long, SOL short (no stop)\n\nRule breaks today: no stop on SOL short; added to a losing SOL short.",
+        delivered: 0,
+      };
+    case "GET /channels":
+      return channels;
+    case "POST /channels":
+      channels = [...channels, { id: channels.length + 10, kind: ((b.config as { kind?: Channel["kind"] })?.kind ?? "telegram") as Channel["kind"], label: String(b.label ?? "New channel"), enabled: true }];
+      return {};
+    case "POST /channels/telegram-lookup":
+      throw new Refused(DEMO_NOTE);
+    case "GET /push":
+      return [];
+    case "GET /push/key":
+    case "POST /push":
+      throw new Refused(DEMO_NOTE);
+    case "GET /custom-rules":
+      return customRules;
+    case "GET /custom-rules/spec":
+      return spec;
+    case "POST /custom-rules/test":
+      return {
+        name: "No new trades on weekends",
+        description: "Weekend liquidity is thin; I lose more there.",
+        now: [],
+        now_logs: [],
+        now_error: null,
+        days: 90,
+        runs: 2160,
+        trades: 118,
+        total_alerts: 14,
+        alerts: [
+          { ts: NOW - 6 * 86_400_000, text: "ETH opened on a weekend", key: "a" },
+          { ts: NOW - 13 * 86_400_000, text: "SOL opened on a weekend", key: "b" },
+          { ts: NOW - 20 * 86_400_000, text: "BTC opened on a weekend", key: "c" },
+        ],
+      };
+    case "POST /custom-rules": {
+      const r = { ...customRules[0], id: customRules.length + 10, name: String(b.name ?? "New rule"), source: String(b.source ?? ""), enabled: false, last_error: null, failures: 0, updated_at: Date.now() };
+      customRules = [...customRules, r];
+      return r;
+    }
+    case "GET /ai/settings":
+      return ai;
+    case "PUT /ai/settings":
+      ai = { ...ai, settings: { ...ai.settings, ...(b as Partial<AiView["settings"]>) } };
+      return ai;
+    case "POST /ai/ask":
+      return { text: askAnswer(String((b.messages as { content: string }[] | undefined)?.at(-1)?.content ?? b.question ?? "")), tools_used: ["dashboard", "trips"], usage: { input: 2100, output: 260 }, requests: 2, truncated: false };
+    case "GET /ai/review":
+    case "POST /ai/review": {
+      const t = method === "GET" ? tripByQuery(q) : TRIPS.find((x) => x.account_id === Number(b.account) && x.key === b.key) ?? TRIPS[0];
+      return {
+        text:
+          t.net < 0
+            ? `**What happened.** ${t.dir === "long" ? "Long" : "Short"} ${t.base}, ${t.orders ?? 2} orders, closed at ${t.net.toFixed(2)}.\n\n**Rules.** ${t.rules.length ? t.rules.join(", ").replaceAll("_", " ") : "None broken"}.\n\n**Next time.** Decide the stop before the entry and do not add while the trade is under water.`
+            : `**What happened.** ${t.dir === "long" ? "Long" : "Short"} ${t.base} closed at +${t.net.toFixed(2)}.\n\n**Keep.** Size stayed normal and the exit came at your planned level.`,
+        model: "deepseek-chat (demo)",
+        created_at: NOW - 3_600_000,
+      };
+    }
+    case "POST /ai/test":
+      return { reply: "OK (demo)", ms: 420 };
+    case "POST /ai/models":
+      return { models: ["deepseek-chat", "deepseek-reasoner"] };
+    case "POST /ai/weekly":
+      return { title: "Week in review (demo)", text: askAnswer("week"), delivered: 0 };
+    case "GET /mcp":
+      return { enabled: false, token_set: false, token_created_at: null, calls_30_days: 0, last_used_at: null };
+  }
+  // Writes on one item: accept the ones that only change this page, refuse the rest politely.
+  if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {
+    const id = Number(path.split("/")[2]);
+    channels = method === "DELETE" ? channels.filter((c) => c.id !== id) : channels.map((c) => (c.id === id ? { ...c, ...(b as Partial<Channel>) } : c));
+    return {};
+  }
+  if (/^PUT \/custom-rules\/\d+$/.test(key)) {
+    const id = Number(path.split("/")[2]);
+    customRules = customRules.map((r) => (r.id === id ? { ...r, ...(b as object), updated_at: Date.now() } : r));
+    return customRules.find((r) => r.id === id);
+  }
+  if (/^DELETE \/custom-rules\/\d+$/.test(key)) {
+    const id = Number(path.split("/")[2]);
+    customRules = customRules.filter((r) => r.id !== id);
+    return {};
+  }
+  if (method !== "GET") throw new Refused(DEMO_NOTE);
+  console.warn("demo: no mock for", key);
+  return {};
+}
+
+/** Answer /api/... requests in the browser. Installed once, before the app starts. */
+export function installDemo() {
+  const real = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, window.location.href);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return real(input, init);
+    const method = (init?.method ?? "GET").toUpperCase();
+    let body: unknown;
+    if (typeof init?.body === "string") {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = undefined;
+      }
+    }
+    // A short delay, so loading states show as they would against a server.
+    await new Promise((r) => setTimeout(r, 120));
+    try {
+      const data = await route(method, url.pathname.slice(4), url.searchParams, body);
+      const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
+      return new Response(text, { status: 200, headers: { "content-type": typeof data === "string" ? "text/markdown" : "application/json" } });
+    } catch (e) {
+      const msg = e instanceof Refused ? e.message : String(e);
+      return new Response(JSON.stringify({ error: msg }), { status: e instanceof Refused ? 409 : 500, headers: { "content-type": "application/json" } });
+    }
+  };
+}
