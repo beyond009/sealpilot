@@ -11,6 +11,8 @@ English · [简体中文](README.zh-CN.md)
 <!-- After publishing the Railway template (docs/railway.md), replace TEMPLATE_CODE below with its code. -->
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TEMPLATE_CODE?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
 &nbsp;
+[![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
+&nbsp;
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -74,7 +76,7 @@ read-only either way).
 ### Docker on your own server
 
 ```bash
-git clone <repository-url> sealpilot && cd sealpilot
+git clone https://github.com/beyond009/sealpilot.git && cd sealpilot
 docker compose up -d --build
 docker compose logs sealpilot | grep "setup token"
 ```

@@ -11,6 +11,8 @@
 <!-- 发布 Railway 模板后（见 docs/railway.md），把下面的 TEMPLATE_CODE 换成模板代码。 -->
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TEMPLATE_CODE?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
 &nbsp;
+[![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
+&nbsp;
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -71,7 +73,7 @@ IP 时才绑定；否则 IP 白名单留空（Key 依然是只读的）。
 ### 自己的服务器（Docker）
 
 ```bash
-git clone <repository-url> sealpilot && cd sealpilot
+git clone https://github.com/beyond009/sealpilot.git && cd sealpilot
 docker compose up -d --build
 docker compose logs sealpilot | grep "setup token"
 ```
