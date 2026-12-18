@@ -1,0 +1,29 @@
+name: release
+# Builds the single-file Linux binary (web UI embedded). Run by hand, or by pushing a tag like v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: web
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p sealpilot
+      - run: |
+          mkdir -p out
+          cp target/release/sealpilot out/
+          strip out/sealpilot
+          (cd out && sha256sum sealpilot > sealpilot.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealpilot-linux-x86_64
+          path: out/
+          retention-days: 30
