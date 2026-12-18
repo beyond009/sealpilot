@@ -74,7 +74,8 @@ pub(crate) const RULE_GLOSSARY: &str = "Rule names: no_stop = no stop order soon
 open_risk = all stops together risk too much; add_loser = added to a losing position; long_hold = held longer than the limit; \
 crowded = too many positions in one direction; win_rush = new trade too soon after a winning close; \
 daily_limit = traded after the daily loss limit; loss_cap = closed loss above the per-trade limit; \
-liquidation = liquidated or close to it; off_list = instrument not on the watchlist.";
+liquidation = liquidated or close to it; off_list = instrument not on the watchlist; \
+custom = a rule the user wrote themselves, the alert text says what it checks.";
 
 /// Exchange and kind of each account, never its label.
 pub(crate) async fn accounts_json(s: &AppState) -> Value {
