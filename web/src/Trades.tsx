@@ -82,8 +82,11 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               </th>
               <th className="r">{t("size")}</th>
               <th className="r">{t("adds")}</th>
-              <th className="r">{t("fees")}</th>
-              <th className="r">{t("funding")}</th>
+              <th className="r">
+                {t("fees")}
+                <br />
+                <span className="sub">{t("funding")}</span>
+              </th>
               {head("net", t("net"))}
               <th>{t("rule")}</th>
             </tr>
@@ -94,7 +97,10 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               return (
               <Fragment key={id}>
               <tr className={open === id ? "trip-row open" : "trip-row"} onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}>
-                <td className="nowrap">{dateTime(r.closed_ms)}</td>
+                <td className="nowrap stacked">
+                  {dateTime(r.closed_ms).slice(0, 10)}
+                  <span className="sub">{dateTime(r.closed_ms).slice(11)}</span>
+                </td>
                 <td className="nowrap" title={r.inst}>
                   {r.base} <span className="muted small">{label(r.account_id)}</span>
                 </td>
@@ -107,12 +113,15 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                   {holdText(r.closed_ms - r.opened_ms, lang)}
                 </td>
                 <td className="r nowrap">
-                  {r.entry_px.toPrecision(5)} → {r.exit_px.toPrecision(5)}
+                  {r.entry_px.toPrecision(5)}
+                  <span className="sub">→ {r.exit_px.toPrecision(5)}</span>
                 </td>
                 <td className="r">{money(r.notional).replace("+", "")}</td>
                 <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>
-                <td className="r">{money(r.fee)}</td>
-                <td className="r">{money(r.funding)}</td>
+                <td className="r nowrap">
+                  {money(r.fee)}
+                  <span className="sub">{money(r.funding)}</span>
+                </td>
                 <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
                 <td className="rules-cell">
                   {r.liquidated && <span className="chip warn">{t("liquidated")}</span>}
@@ -127,7 +136,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               </tr>
               {open === id && (
                 <tr className="detail-row">
-                  <td colSpan={11}>
+                  <td colSpan={10}>
                     <TradeDetail
                       account={r.account_id}
                       tradeKey={r.key}
