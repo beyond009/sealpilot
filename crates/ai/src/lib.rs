@@ -1,7 +1,7 @@
 //! Chat with a language model over one of three wire protocols, with read-only tools the caller provides.
 //!
-//! - OpenAI Chat Completions: OpenAI, DeepSeek, Qwen (DashScope), Kimi, GLM, SiliconFlow, OpenRouter,
-//!   Ollama, LM Studio, vLLM and most gateways.
+//! - OpenAI Chat Completions: OpenAI, DeepSeek, Qwen (DashScope), Kimi, GLM, SiliconFlow, OpenRouter, Grok
+//!   and most gateways.
 //! - Anthropic Messages: Claude, and the Anthropic-compatible endpoints some other vendors offer.
 //! - Google Gemini `generateContent`.
 //!
@@ -25,7 +25,7 @@ pub enum Protocol {
     Gemini,
 }
 
-/// Where and how to reach the model. `api_key` may be empty for local servers such as Ollama.
+/// Where and how to reach the model.
 #[derive(Clone)]
 pub struct Config {
     pub protocol: Protocol,

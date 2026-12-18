@@ -713,6 +713,7 @@ mod tests {
 
     #[tokio::test]
     async fn ai_settings_key_and_ask() {
+        crate::ai::ALLOW_LOCAL.store(true, std::sync::atomic::Ordering::Relaxed);
         let (app, state, _d) = app().await;
         let (_, _, cookie) = call(
             &app,

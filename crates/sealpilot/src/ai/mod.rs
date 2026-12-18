@@ -111,7 +111,7 @@ impl AiSettings {
     pub fn problems(&self) -> Vec<&'static str> {
         let mut p = Vec::new();
         if origin(&self.base_url).is_none() {
-            p.push("base_url must be an http:// or https:// address");
+            p.push(BAD_URL);
         }
         if self.model.trim().is_empty() {
             p.push("model is required");
@@ -129,9 +129,66 @@ impl AiSettings {
     }
 }
 
-/// `scheme://host[:port]` of an http(s) URL.
+const BAD_URL: &str = "base_url must be an https:// address of a model service on the internet";
+
+/// Local and private addresses are refused: no local models, and the server never calls into its own network.
+#[cfg(test)]
+pub static ALLOW_LOCAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn allow_local() -> bool {
+    #[cfg(test)]
+    return ALLOW_LOCAL.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(test))]
+    false
+}
+
+fn public_host(u: &reqwest::Url) -> bool {
+    use std::net::IpAddr;
+    let Some(h) = u.host_str() else { return false };
+    let h = h.trim_start_matches('[').trim_end_matches(']');
+    let Ok(ip) = h.parse::<IpAddr>() else {
+        let d = h.trim_end_matches('.').to_ascii_lowercase();
+        return !(d == "localhost"
+            || d.ends_with(".localhost")
+            || d.ends_with(".local")
+            || d.ends_with(".internal")
+            || !d.contains('.'));
+    };
+    let ip = match ip {
+        IpAddr::V6(a) => a.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+        v4 => v4,
+    };
+    match ip {
+        IpAddr::V4(a) => {
+            let o = a.octets();
+            !(a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || o[0] == 0
+                || (o[0] == 100 && (64..128).contains(&o[1])))
+        }
+        IpAddr::V6(a) => {
+            let first = a.segments()[0];
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80)
+        }
+    }
+}
+
+/// `https://host[:port]` of the model service's URL, or None when it is not a public https address.
 fn origin(url: &str) -> Option<String> {
+    origin_with(url, allow_local())
+}
+
+fn origin_with(url: &str, allow_local: bool) -> Option<String> {
     let u = reqwest::Url::parse(url.trim()).ok()?;
+    if !allow_local && (u.scheme() != "https" || !public_host(&u)) {
+        return None;
+    }
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
         return None;
     }
@@ -169,7 +226,7 @@ async fn stored_key(s: &AppState) -> Option<StoredKey> {
 /// The key to use with `base_url`: the stored one only if it was entered for the same address.
 async fn key_for(s: &AppState, base_url: &str) -> Result<String, String> {
     let Some(k) = stored_key(s).await else {
-        return Ok(String::new());
+        return Err("no API key saved: enter the key in AI settings".into());
     };
     if origin(base_url).as_deref() != Some(k.origin.as_str()) {
         return Err("the saved API key belongs to another address: enter the key again".into());
@@ -197,6 +254,9 @@ pub async fn ready(s: &AppState, f: Feature) -> Result<(AiSettings, Config), Str
     let set = load(s).await;
     if !set.on(f) {
         return Err("this AI feature is turned off".into());
+    }
+    if origin(&set.base_url).is_none() {
+        return Err(BAD_URL.into());
     }
     let key = key_for(s, &set.base_url).await?;
     let cfg = config(&set, key);
@@ -389,7 +449,7 @@ pub async fn put_settings(
                 if k.origin != origin && b.settings.enabled {
                     return Err(ApiError::new(
                         StatusCode::BAD_REQUEST,
-                        "the address changed: enter the API key for the new address (or leave it empty for a local server)",
+                        "the address changed: enter the API key for the new address",
                     ));
                 }
             }
@@ -447,9 +507,7 @@ pub async fn models(
     Json(b): Json<PutSettings>,
 ) -> Result<Json<Value>, ApiError> {
     if origin(&b.settings.base_url).is_none() {
-        return Err(invalid(vec![
-            "base_url must be an http:// or https:// address",
-        ]));
+        return Err(invalid(vec![BAD_URL]));
     }
     let key = match b.api_key.as_deref().map(str::trim) {
         Some(k) if !k.is_empty() => k.to_string(),
@@ -486,13 +544,27 @@ mod tests {
     #[test]
     fn origins() {
         assert_eq!(
-            origin("https://api.deepseek.com/v1/").as_deref(),
+            origin_with("https://api.deepseek.com/v1/", false).as_deref(),
             Some("https://api.deepseek.com")
         );
-        assert_eq!(
-            origin("http://127.0.0.1:11434/v1").as_deref(),
-            Some("http://127.0.0.1:11434")
-        );
-        assert_eq!(origin("api.openai.com"), None);
+        assert_eq!(origin_with("api.openai.com", false), None);
+        for local in [
+            "http://api.openai.com/v1",
+            "https://127.0.0.1:11434/v1",
+            "https://localhost/v1",
+            "https://ollama.local/v1",
+            "https://10.0.0.5/v1",
+            "https://192.168.1.2/v1",
+            "https://172.20.0.1/v1",
+            "https://169.254.169.254/",
+            "https://100.100.1.1/",
+            "https://[::1]/v1",
+            "https://[fd00::1]/v1",
+            "https://[::ffff:127.0.0.1]/v1",
+            "https://intranet/v1",
+        ] {
+            assert_eq!(origin_with(local, false), None, "{local}");
+        }
+        assert!(origin_with("https://8.8.8.8/v1", false).is_some());
     }
 }

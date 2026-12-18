@@ -4,7 +4,7 @@ import { dateTime, money } from "./format";
 import { useLang, useT } from "./i18n";
 import { Markdown } from "./md";
 
-type Preset = { id: string; name: string; protocol: AiProtocol; base_url: string; model: string; keyUrl?: string; local?: boolean };
+type Preset = { id: string; name: string; protocol: AiProtocol; base_url: string; model: string; keyUrl?: string };
 
 /** Starting points only: every field stays editable, and "List models" asks the service for its current names. */
 export const PRESETS: Preset[] = [
@@ -19,8 +19,6 @@ export const PRESETS: Preset[] = [
   { id: "grok", name: "Grok (xAI)", protocol: "openai", base_url: "https://api.x.ai/v1", model: "", keyUrl: "https://console.x.ai/" },
   { id: "gemini", name: "Google Gemini", protocol: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta", model: "", keyUrl: "https://aistudio.google.com/apikey" },
   { id: "openrouter", name: "OpenRouter", protocol: "openai", base_url: "https://openrouter.ai/api/v1", model: "", keyUrl: "https://openrouter.ai/keys" },
-  { id: "ollama", name: "Ollama", protocol: "openai", base_url: "http://127.0.0.1:11434/v1", model: "", local: true },
-  { id: "lmstudio", name: "LM Studio", protocol: "openai", base_url: "http://127.0.0.1:1234/v1", model: "", local: true },
   { id: "custom", name: "", protocol: "openai", base_url: "", model: "" },
 ];
 
@@ -273,7 +271,7 @@ function Settings({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => voi
           <select value={preset.id} onChange={(e) => pick(e.target.value)}>
             {PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.id === "custom" ? t("aiCustom") : p.local ? `${p.name} (${t("aiLocal")})` : p.name}
+                {p.id === "custom" ? t("aiCustom") : p.name}
               </option>
             ))}
           </select>
@@ -300,7 +298,7 @@ function Settings({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => voi
               setKey(e.target.value);
               setRemoveKey(false);
             }}
-            placeholder={keyState === "saved" ? t("aiKeySaved") : preset.local ? t("aiKeyOptional") : ""}
+            placeholder={keyState === "saved" ? t("aiKeySaved") : ""}
             autoComplete="new-password"
           />
           <small className="muted">
