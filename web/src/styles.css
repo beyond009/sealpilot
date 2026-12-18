@@ -527,3 +527,12 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
   .side-row button.nav-item span { display: none; }
   .side-brand { padding: 0 6px 0 0; }
 }
+
+/* Live */
+.finding .limit-meter { max-width: 30em; margin-top: 4px; height: 6px; }
+.finding .updated { display: inline-flex; align-items: center; gap: 8px; }
+.fact .fact-sub { margin: 2px 0 0; font-size: 12.5px; font-weight: 500; font-stretch: 100%; color: var(--muted); }
+.fact .fact-sub.stream-on::before, .fact .fact-sub.stream-off::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.fact .fact-sub.stream-on::before { background: var(--ok); }
+.fact .fact-sub.stream-off::before { background: var(--warn); }
+.log .alert-icon { background: none; width: auto; height: auto; padding-top: 4px; }

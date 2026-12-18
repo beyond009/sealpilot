@@ -3,6 +3,8 @@ import { api, errorText, type Account, type AlertRow, type Channel, type LiveVie
 import { dateTime, holdText, money, pct, tone } from "./format";
 import { useLang, useT } from "./i18n";
 import { IconBell } from "./icons";
+import { rich } from "./rich";
+import { FlagGlyph } from "./RuleFlag";
 
 const REFRESH_MS = 10_000;
 
@@ -34,7 +36,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const now = Date.now();
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
   return (
-    <section>
+    <section className="log">
       {destinations === 0 && (
         <p className="banner">
           <IconBell />
@@ -44,36 +46,37 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </button>
         </p>
       )}
-      <p className="updated">
-        <span className="pulse" aria-hidden="true" />
-        {t("liveUpdated", { t: dateTime(v.ts) })}
-      </p>
-      <div className="kpis">
-        <div className="kpi hero">
-          <div className="kpi-label">{t("todayRealized")}</div>
-          <div className={`kpi-value ${tone(total)}`}>{money(total)}</div>
-          <div className="kpi-sub">{t("ofLimit", { v: money(-v.daily_limit) })}</div>
-          {v.daily_limit > 0 && (
-            <div className="limit-meter" aria-hidden="true">
-              <i style={{ width: `${Math.min(100, (Math.max(0, -total) / v.daily_limit) * 100)}%` }} />
-            </div>
-          )}
-        </div>
+      <header className="finding">
+        <h1>
+          {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}>{money(total)}</b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
+          {v.trips.length > 0 ? rich(t("find_live_pos"), { n: <b className="fig">{String(v.trips.length)}</b> }) : t("find_live_flat")}
+        </h1>
+        {v.daily_limit > 0 && (
+          <div className="limit-meter" aria-hidden="true">
+            <i style={{ width: `${Math.min(100, (Math.max(0, -total) / v.daily_limit) * 100)}%` }} />
+          </div>
+        )}
+        <p className="finding-sub updated">
+          <span className="pulse" aria-hidden="true" />
+          {t("liveUpdated", { t: dateTime(v.ts) })}
+        </p>
+      </header>
+      <dl className="facts">
         {accounts
           .filter((a) => a.id in v.streams)
           .map((a) => (
-            <div className="kpi" key={a.id}>
-              <div className="kpi-label">{a.label}</div>
-              <div className={`kpi-value ${tone(v.day_pnl[a.id] ?? 0)}`}>{v.failed[a.id] ? "—" : money(v.day_pnl[a.id] ?? 0)}</div>
-              <div className={`kpi-sub ${v.failed[a.id] ? "error" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
-                {v.failed[a.id] ? `${t("readFailed")}: ${v.failed[a.id]}` : v.streams[a.id] ? `● ${t("streamOn")}` : `○ ${t("streamOff")}`}
-              </div>
+            <div className="fact" key={a.id}>
+              <dt>{a.label}</dt>
+              <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : money(v.day_pnl[a.id] ?? 0)}</dd>
+              <dd className={`fact-sub ${v.failed[a.id] ? "error" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
+                {v.failed[a.id] ? `${t("readFailed")}: ${v.failed[a.id]}` : v.streams[a.id] ? t("streamOn") : t("streamOff")}
+              </dd>
             </div>
           ))}
-      </div>
+      </dl>
 
-      <div className="card scroll">
-        <h3>{t("openPositions")}</h3>
+      <div className="log-sec scroll-x">
+        <h2>{t("openPositions")}</h2>
         {v.trips.length === 0 ? (
           <p className="muted">{t("noPositions")}</p>
         ) : (
@@ -116,8 +119,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         )}
       </div>
 
-      <div className="card scroll">
-        <h3>{t("openOrders")}</h3>
+      <div className="log-sec scroll-x">
+        <h2>{t("openOrders")}</h2>
         {v.orders.length === 0 ? (
           <p className="muted">{t("noOrders")}</p>
         ) : (
@@ -151,8 +154,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         )}
       </div>
 
-      <div className="card">
-        <h3>{t("recentAlerts")}</h3>
+      <div className="log-sec">
+        <h2>{t("recentAlerts")}</h2>
         {alerts.length === 0 ? (
           <p className="muted">{t("noAlerts")}</p>
         ) : (
@@ -160,7 +163,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
             {alerts.map((a) => (
               <li key={a.id}>
                 <span className="alert-icon">
-                  <IconBell />
+                  <FlagGlyph size={14} />
                 </span>
                 <div>
                   <p>{a.text}</p>

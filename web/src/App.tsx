@@ -131,8 +131,8 @@ const GROUPS = [
   ["setup", "navGroupSetup"],
 ] as const;
 // Pages that carry no heading of their own get one from the shell.
-// Dashboard and Trades open with their own finding as the title; Live still gets one from the shell.
-const PAGE_SUB: Partial<Record<Page, string>> = { live: "sub_live" };
+// Live, Dashboard and Trades open with their own finding as the title.
+const PAGE_SUB: Partial<Record<Page, string>> = {};
 const pageFromHash = (): Page => {
   const h = window.location.hash.slice(1);
   return PAGES.some((p) => p.id === h) ? (h as Page) : "live";
