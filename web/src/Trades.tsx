@@ -2,6 +2,8 @@ import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { api, errorText, type Account, type TripRow } from "./api";
 import { ViewFilters, viewQuery, type View } from "./Dashboard";
 import { dateTime, holdText, money, tone } from "./format";
+import { rich } from "./rich";
+import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { TradeDetail, useAiView } from "./Ai";
 
@@ -52,9 +54,19 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     </th>
   );
   const total = shown.reduce((s, r) => s + r.net, 0);
+  const broken = shown.filter((r) => r.rules.length > 0);
+  const brokenNet = broken.reduce((s, r) => s + r.net, 0);
   return (
-    <section>
+    <section className="log">
       <ViewFilters view={view} setView={setView} accounts={accounts} />
+      <header className="finding">
+        <h1>
+          {rich(t("find_trades"), { n: <b className="fig">{String(shown.length)}</b>, net: <b className={`fig ${tone(total)}`}>{money(total)}</b> })}{" "}
+          {broken.length > 0 &&
+            rich(t("find_trades_broken"), { b: <b className="fig">{String(broken.length)}</b>, bnet: <b className={`fig ${tone(brokenNet)}`}>{money(brokenNet)}</b> })}
+        </h1>
+        <p className="finding-sub">{t("clickForChart")}</p>
+      </header>
       <div className="filters">
         <input placeholder={t("search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={rule} onChange={(e) => setRule(e.target.value)}>
@@ -67,7 +79,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
-        <span className="count">{t("rows", { n: shown.length, net: money(total) })}</span>
+        
       </div>
       <div className="card scroll table-card">
         <table>
@@ -124,13 +136,11 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                 </td>
                 <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
                 <td className="rules-cell">
-                  {r.liquidated && <span className="chip warn">{t("liquidated")}</span>}
+                  {r.liquidated && <RuleFlag strong>{t("liquidated")}</RuleFlag>}
                   {r.rules
                     .filter((x) => x !== "liquidation")
                     .map((x) => (
-                      <span key={x} className="chip">
-                        {t(`h_${x}`)}
-                      </span>
+                      <RuleFlag key={x}>{t(`h_${x}`)}</RuleFlag>
                     ))}
                 </td>
               </tr>

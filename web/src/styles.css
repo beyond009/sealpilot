@@ -3,47 +3,53 @@
    Token names are shared with channels.css: keep them stable. */
 :root {
   color-scheme: light dark;
-  --bg: #f3f5f9;
-  --side: #ffffff;
-  --card: #ffffff;
-  --card-2: #f5f7fa;
-  --text: #0f1724;
-  --muted: #5d6a7c;
-  --faint: #8a96a6;
-  --line: #e4e8ee;
-  --accent: #2463eb;
-  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
-  --danger: #c93a32;
-  --ok: #17803a;
-  --warn: #a06200;
-  --pos: #2463eb;
-  --neg: #dc3d43;
+  /* Chart paper by day, night sea by night. */
+  --bg: #eef2f1;
+  --side: #e5ebea;
+  --card: #f8faf9;
+  --card-2: #e6eceb;
+  --text: #0e1b24;
+  --muted: #4e6170;
+  --faint: #7d8e99;
+  --line: #cfd9da;
+  --accent: #1f6fb8;
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+  --danger: #c0392f;
+  --ok: #1f7a4d;
+  --warn: #9a6a00;
+  /* Profit and loss: sounding blue up, signal red down. */
+  --pos: #1f6fb8;
+  --neg: #c9423a;
   --series-1: var(--pos);
-  --radius: 14px;
-  --radius-sm: 9px;
-  --shadow: 0 1px 2px rgb(15 23 36 / 0.04), 0 2px 8px rgb(15 23 36 / 0.05);
-  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
-  font: 14.5px/1.55 Inter, "SF Pro Text", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-feature-settings: "cv11", "ss01";
+  /* Signal-flag yellow: used for one thing only, a broken rule. */
+  --flag: #e8c547;
+  --flag-ink: #0e1b24;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --shadow: none;
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
+  --cond: 72%;
+  font: 15px/1.55 "Archivo Variable", "Archivo", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-stretch: 100%;
   -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0a0f16;
-    --side: #0c121a;
-    --card: #111923;
-    --card-2: #17212d;
-    --text: #e7edf4;
-    --muted: #8d9bad;
-    --faint: #66758a;
-    --line: #1d2834;
-    --accent: #5aa2ff;
-    --danger: #f2706b;
-    --ok: #4fd07a;
-    --warn: #e0a83a;
-    --pos: #4d9dff;
-    --neg: #f0646a;
-    --shadow: 0 1px 0 rgb(255 255 255 / 0.02) inset, 0 6px 20px rgb(0 0 0 / 0.22);
+    --bg: #0e1b24;
+    --side: #0a151c;
+    --card: #15262f;
+    --card-2: #1b303a;
+    --text: #dce6e8;
+    --muted: #8fa3ad;
+    --faint: #62798a;
+    --line: #22394a;
+    --accent: #5ea3e6;
+    --danger: #ec6a60;
+    --ok: #5cc98d;
+    --warn: #e3b341;
+    --pos: #4f9ae4;
+    --neg: #e8605a;
+    --flag-ink: #0a151c;
   }
 }
 
@@ -435,3 +441,56 @@ th .sub { font-size: 11.5px; font-weight: 500; }
 .ex-logo[data-ex="bybit"] { border: 0; }
 .ex-logo[data-ex="gate"] { background: #fff; }
 .ex-logo[data-ex="hyperliquid"] { background: #072723; border-color: #072723; }
+
+/* =================== Night-watch log =================== */
+h1, h2, h3 { font-stretch: var(--cond); }
+h1 { font-size: 30px; font-weight: 700; }
+h2 { font-size: 18px; font-weight: 650; }
+.r, td, .fig, .facts dd, .kpi-value { font-variant-numeric: tabular-nums; }
+
+/* The page opens with its finding, written as a sentence; figures are set condensed and large. */
+.finding { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 4px; }
+.finding h1 { max-width: 30em; font-size: clamp(21px, 2.2vw, 28px); font-weight: 450; font-stretch: 96%; line-height: 1.38; letter-spacing: -0.005em; }
+.fig { font-stretch: 66%; font-weight: 750; font-size: 1.42em; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; }
+.finding-sub { color: var(--muted); font-size: 14px; }
+
+/* The log line: a few facts in a row, no boxes. */
+.facts { display: flex; flex-wrap: wrap; gap: 14px 44px; margin: 0; padding: 14px 0 2px; }
+.fact { min-width: 0; }
+.fact dt { font-size: 13px; color: var(--muted); }
+.fact dd { margin: 2px 0 0; font-size: 26px; font-weight: 700; font-stretch: var(--cond); line-height: 1.15; white-space: nowrap; }
+
+/* Sections of the log: a rule above, no card. */
+.log { gap: 22px !important; }
+.log-sec { display: flex; flex-direction: column; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line); min-width: 0; }
+.log-sec > h2, .sec-head h2 { font-size: 18px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sec-intro { color: var(--muted); font-size: 14px; margin-top: -4px; }
+.log .two { gap: 22px 48px; }
+.log .two > .log-sec { margin: 0; }
+.log-sec.plot .chart { margin: 0 -4px; }
+.log table th { border-bottom-color: var(--line); color: var(--faint); font-weight: 600; }
+.log table td { border-bottom-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.log .table-card { background: none; border: 0; box-shadow: none; padding: 0 !important; border-top: 1px solid var(--line); border-radius: 0; }
+.log .table-card thead th { background: var(--bg); }
+.log .trip-row.open td { background: var(--accent-soft); }
+.log .trade-chart { background: var(--card); }
+
+/* A broken rule: a signal flag and its name. */
+.rule-flag { display: inline-flex; align-items: center; gap: 7px; margin: 2px 14px 2px 0; font-size: 13px; color: var(--text); white-space: nowrap; }
+.rule-flag .flag-glyph { flex: none; border-radius: 1.5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--flag-ink) 35%, transparent); }
+.flag-glyph .flag-a { fill: var(--flag); }
+.flag-glyph .flag-b { fill: var(--flag-ink); }
+.rule-flag.strong { font-weight: 650; color: var(--neg); }
+td.flags, .table-card .rules-cell { line-height: 1.7; }
+.table-card .rules-cell .rule-flag { white-space: normal; }
+
+/* Sidebar: the ship's log spine. */
+.side { background: var(--side); }
+.side-brand strong { font-stretch: var(--cond); font-size: 19px; font-weight: 700; }
+button.nav-item { font-weight: 500; }
+button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+.page-head h1 { font-size: 30px; }
+
+/* Controls take the quieter look of the log. */
+.seg button.on { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }

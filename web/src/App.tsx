@@ -125,7 +125,8 @@ const PAGES: { id: Page; label: string; icon: () => React.ReactElement }[] = [
   { id: "channels", label: "navChannels", icon: IconChannels },
 ];
 // Pages that carry no heading of their own get one from the shell.
-const PAGE_SUB: Partial<Record<Page, string>> = { live: "sub_live", dashboard: "sub_dashboard", trades: "sub_trades" };
+// Dashboard and Trades open with their own finding as the title; Live still gets one from the shell.
+const PAGE_SUB: Partial<Record<Page, string>> = { live: "sub_live" };
 const pageFromHash = (): Page => {
   const h = window.location.hash.slice(1);
   return PAGES.some((p) => p.id === h) ? (h as Page) : "live";

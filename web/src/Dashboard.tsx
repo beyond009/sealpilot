@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, errorText, type Account, type Dashboard as Dash, type Group, type Summary } from "./api";
 import { EquityChart, MonthlyBars } from "./charts";
 import { holdText, money, num, pct, shortDate, tone, tzOffset } from "./format";
-import { IconInsight } from "./icons";
+import { rich } from "./rich";
+import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 
 export type View = { account: number | null; days: number | null };
@@ -37,12 +38,17 @@ export function viewQuery(v: View): string {
   return q.toString();
 }
 
-function Kpi({ label, value, sub, cls = "" }: { label: string; value: string; sub?: import("react").ReactNode; cls?: string }) {
+/** A figure inside a headline sentence: condensed, large, coloured by sign when it is money. */
+function Fig({ children, cls = "" }: { children: string; cls?: string }) {
+  return <b className={`fig ${cls}`}>{children}</b>;
+}
+
+/** One fact on the log line under the headline. */
+function Fact({ label, value, cls = "" }: { label: string; value: string; cls?: string }) {
   return (
-    <div className="kpi">
-      <div className="kpi-label">{label}</div>
-      <div className={`kpi-value ${cls}`}>{value}</div>
-      {sub && <div className="kpi-sub">{sub}</div>}
+    <div className="fact">
+      <dt>{label}</dt>
+      <dd className={cls}>{value}</dd>
     </div>
   );
 }
@@ -71,31 +77,31 @@ function SummaryCells({ s }: { s: Summary }) {
 function GroupTable({ title, rows, keyLabel, labelOf }: { title: string; rows: Group[]; keyLabel: string; labelOf?: (k: string) => string }) {
   const t = useT();
   return (
-    <div className="card">
-      <h3>{title}</h3>
+    <section className="log-sec">
+      <h2>{title}</h2>
       <div className="scroll-x">
-      <table>
-        <thead>
-          <tr>
-            <th>{keyLabel}</th>
-            <th className="r">{t("trades")}</th>
-            <th className="r">{t("winRate")}</th>
-            <th className="r">{t("avgWin")}</th>
-            <th className="r">{t("avgLoss")}</th>
-            <th className="r">{t("net")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((g) => (
-            <tr key={g.key}>
-              <td className="nowrap">{labelOf ? labelOf(g.key) : g.key}</td>
-              <SummaryCells s={g} />
+        <table>
+          <thead>
+            <tr>
+              <th>{keyLabel}</th>
+              <th className="r">{t("trades")}</th>
+              <th className="r">{t("winRate")}</th>
+              <th className="r">{t("avgWin")}</th>
+              <th className="r">{t("avgLoss")}</th>
+              <th className="r">{t("net")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((g) => (
+              <tr key={g.key}>
+                <td className="nowrap">{labelOf ? labelOf(g.key) : g.key}</td>
+                <SummaryCells s={g} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -114,44 +120,46 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
   if (!d) return null;
   const s = d.summary;
   const ruleMax = Math.max(1, ...d.rules.map((r) => Math.abs(r.net)), Math.abs(d.clean.net), Math.abs(d.broken.net));
+  const top = d.top_losses.length > 0 && d.top_loss_share > 0;
   return (
-    <section>
+    <section className="log">
       <ViewFilters view={view} setView={setView} accounts={accounts} />
       {s.n === 0 ? (
         <div className="empty">{t("noTrades")}</div>
       ) : (
         <>
-          <div className="kpis">
-            <div className="kpi hero">
-              <div className="kpi-label">{t("kNet")}</div>
-              <div className={`kpi-value ${tone(s.net)}`}>{money(s.net)}</div>
-              {d.first_ms && d.last_ms ? (
-                <div className="kpi-sub">
-                  <span className="nowrap">{shortDate(d.first_ms)} –</span> <span className="nowrap">{shortDate(d.last_ms)}</span>
-                </div>
-              ) : null}
-            </div>
-            <Kpi label={t("kTrades")} value={String(s.n)} />
-            <Kpi label={t("kWin")} value={pct(s.win_rate)} />
-            <Kpi label={t("kAvg")} value={`${money(s.avg_win)} / ${money(s.avg_loss)}`} />
-            <Kpi label={t("kPf")} value={num(s.profit_factor)} cls={s.profit_factor !== null && s.profit_factor < 1 ? "neg" : ""} />
-            <Kpi label={t("kDd")} value={money(-d.max_drawdown)} cls="neg" />
-          </div>
-          {d.top_losses.length > 0 && d.top_loss_share > 0 && (
-            <div className="insight">
-              <IconInsight />
-              <p>{t("headline", { k: d.top_losses.length, net: money(d.without_top.net), pf: num(d.without_top.profit_factor), share: pct(d.top_loss_share) })}</p>
-            </div>
-          )}
-          <div className="card">
-            <div className="card-head">
-              <h3>{t("equity")}</h3>
-            </div>
+          <header className="finding">
+            <h1>
+              {rich(t("find_dash"), { n: <Fig>{String(s.n)}</Fig>, net: <Fig cls={tone(s.net)}>{money(s.net)}</Fig> })}{" "}
+              {top &&
+                rich(t("find_dash_top"), {
+                  k: <Fig>{String(d.top_losses.length)}</Fig>,
+                  share: <Fig cls="neg">{pct(d.top_loss_share)}</Fig>,
+                  without: <Fig cls={tone(d.without_top.net)}>{money(d.without_top.net)}</Fig>,
+                  pf: <Fig>{num(d.without_top.profit_factor)}</Fig>,
+                })}
+            </h1>
+            {d.first_ms && d.last_ms ? (
+              <p className="finding-sub">
+                {shortDate(d.first_ms)} – {shortDate(d.last_ms)}
+              </p>
+            ) : null}
+          </header>
+          <dl className="facts">
+            <Fact label={t("kWin")} value={pct(s.win_rate)} />
+            <Fact label={t("kAvg")} value={`${money(s.avg_win)} / ${money(s.avg_loss)}`} />
+            <Fact label={t("kPf")} value={num(s.profit_factor)} cls={s.profit_factor !== null && s.profit_factor < 1 ? "neg" : ""} />
+            <Fact label={t("kDd")} value={money(-d.max_drawdown)} cls="neg" />
+          </dl>
+
+          <section className="log-sec plot">
+            <h2>{t("equity")}</h2>
             <EquityChart points={d.equity} label={t("equity")} />
-          </div>
-          <div className="card">
-            <div className="card-head">
-              <h3>{t("monthly")}</h3>
+          </section>
+
+          <section className="log-sec plot">
+            <div className="sec-head">
+              <h2>{t("monthly")}</h2>
               <button className="link" onClick={() => setTable(!table)}>
                 {t("showTable")}
               </button>
@@ -170,7 +178,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                     <tr key={m.key}>
                       <td>{m.key}</td>
                       <td className="r">{m.n}</td>
-                      <td className="r">{money(m.net)}</td>
+                      <td className={`r ${tone(m.net)}`}>{money(m.net)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -178,11 +186,12 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
             ) : (
               <MonthlyBars groups={d.monthly} netLabel={t("net")} tradesLabel={t("trades")} />
             )}
-          </div>
-          <div className="card">
-            <h3>{t("ruleCost")}</h3>
-            <p className="muted small">{t("ruleCostIntro")}</p>
-            <table>
+          </section>
+
+          <section className="log-sec">
+            <h2>{t("ruleCost")}</h2>
+            <p className="sec-intro">{t("ruleCostIntro")}</p>
+            <table className="rule-cost">
               <thead>
                 <tr>
                   <th>{t("rule")}</th>
@@ -196,7 +205,9 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                   .filter((r) => r.n > 0)
                   .map((r) => (
                     <tr key={r.rule}>
-                      <td>{t(`h_${r.rule}`)}</td>
+                      <td>
+                        <RuleFlag>{t(`h_${r.rule}`)}</RuleFlag>
+                      </td>
                       <td className="r">{r.n}</td>
                       <td className={`r ${tone(r.net)}`}>{money(r.net)}</td>
                       <td className="bar-col">
@@ -222,62 +233,65 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </section>
+
           <div className="two">
             <GroupTable title={t("holdTitle")} rows={d.hold} keyLabel={t("bucket")} />
             <GroupTable title={t("dirTitle")} rows={d.directions} keyLabel={t("dir")} labelOf={(k) => t(k)} />
           </div>
           <div className="two">
-            <GroupTable title={`${t("instTitle")} · ${t("worst")}`} rows={d.instruments.slice(0, 8)} keyLabel={t("inst")} />
-            <GroupTable title={`${t("instTitle")} · ${t("best")}`} rows={[...d.instruments].reverse().slice(0, 8)} keyLabel={t("inst")} />
+            <GroupTable title={t("instWorst")} rows={d.instruments.slice(0, 8)} keyLabel={t("inst")} />
+            <GroupTable title={t("instBest")} rows={[...d.instruments].reverse().slice(0, 8)} keyLabel={t("inst")} />
           </div>
-          <div className="card">
-            <h3>{t("topLosses")}</h3>
+
+          <section className="log-sec">
+            <h2>{t("topLosses")}</h2>
             <div className="scroll-x">
-            <table>
-              <thead>
-                <tr>
-                  <th>{t("opened")}</th>
-                  <th>{t("inst")}</th>
-                  <th>{t("dir")}</th>
-                  <th className="r">{t("hold")}</th>
-                  <th className="r">{t("adds")}</th>
-                  <th className="r">{t("net")}</th>
-                  <th>{t("rule")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.top_losses.map((r) => (
-                  <tr key={`${r.account_id}-${r.key}`}>
-                    <td className="nowrap">{shortDate(r.opened_ms)}</td>
-                    <td className="nowrap">
-                      {r.base} <span className="muted small">{label(r.account_id)}</span>
-                    </td>
-                    <td>{t(r.dir)}</td>
-                    <td className="r nowrap">{holdText(r.closed_ms - r.opened_ms, lang)}</td>
-                    <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>
-                    <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
-                    <td>
-                      {r.rules.map((x) => (
-                        <span key={x} className="chip">
-                          {t(`h_${x}`)}
-                        </span>
-                      ))}
-                    </td>
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("opened")}</th>
+                    <th>{t("inst")}</th>
+                    <th>{t("dir")}</th>
+                    <th className="r">{t("hold")}</th>
+                    <th className="r">{t("adds")}</th>
+                    <th className="r">{t("net")}</th>
+                    <th>{t("rule")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {d.top_losses.map((r) => (
+                    <tr key={`${r.account_id}-${r.key}`}>
+                      <td className="nowrap">{shortDate(r.opened_ms)}</td>
+                      <td className="nowrap">
+                        {r.base} <span className="muted small">{label(r.account_id)}</span>
+                      </td>
+                      <td>
+                        <span className={`dir-pill dir-${r.dir}`}>{t(r.dir)}</span>
+                      </td>
+                      <td className="r nowrap">{holdText(r.closed_ms - r.opened_ms, lang)}</td>
+                      <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>
+                      <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
+                      <td className="flags">
+                        {r.rules.map((x) => (
+                          <RuleFlag key={x}>{t(`h_${x}`)}</RuleFlag>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-          <div className="card">
-            <h3>{t("costs")}</h3>
-            <div className="mini-stats">
-              <Kpi label={t("fees")} value={money(s.fee)} cls={tone(s.fee)} />
-              <Kpi label={t("funding")} value={money(s.funding)} cls={tone(s.funding)} />
-              <Kpi label={t("takerShare")} value={pct(d.taker_share)} />
-            </div>
-          </div>
+          </section>
+
+          <section className="log-sec">
+            <h2>{t("costs")}</h2>
+            <dl className="facts">
+              <Fact label={t("fees")} value={money(s.fee)} cls={tone(s.fee)} />
+              <Fact label={t("funding")} value={money(s.funding)} cls={tone(s.funding)} />
+              <Fact label={t("takerShare")} value={pct(d.taker_share)} />
+            </dl>
+          </section>
         </>
       )}
     </section>
