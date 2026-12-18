@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type Account, type Dashboard as Dash, type Group, type Summary } from "./api";
 import { EquityChart, MonthlyBars } from "./charts";
-import { holdText, money, num, pct, shortDate, tzOffset } from "./format";
+import { holdText, money, num, pct, shortDate, tone, tzOffset } from "./format";
+import { IconInsight } from "./icons";
 import { useLang, useT } from "./i18n";
 
 export type View = { account: number | null; days: number | null };
@@ -36,13 +37,22 @@ export function viewQuery(v: View): string {
   return q.toString();
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub?: import("react").ReactNode }) {
+function Kpi({ label, value, sub, cls = "" }: { label: string; value: string; sub?: import("react").ReactNode; cls?: string }) {
   return (
-    <div className="tile">
-      <div className="tile-label">{label}</div>
-      <div className="tile-value">{value}</div>
-      {sub && <div className="tile-sub">{sub}</div>}
+    <div className="kpi">
+      <div className="kpi-label">{label}</div>
+      <div className={`kpi-value ${cls}`}>{value}</div>
+      {sub && <div className="kpi-sub">{sub}</div>}
     </div>
+  );
+}
+
+/** A thin bar in a table cell, its length relative to the largest value in the column. */
+function NetBar({ v, max }: { v: number; max: number }) {
+  return (
+    <span className="netbar" aria-hidden="true">
+      <i className={tone(v)} style={{ width: `${max ? Math.max(2, (Math.abs(v) / max) * 100) : 0}%` }} />
+    </span>
   );
 }
 
@@ -53,7 +63,7 @@ function SummaryCells({ s }: { s: Summary }) {
       <td className="r">{s.n ? pct(s.win_rate) : "—"}</td>
       <td className="r">{s.n ? money(s.avg_win) : "—"}</td>
       <td className="r">{s.n ? money(s.avg_loss) : "—"}</td>
-      <td className="r strong">{money(s.net)}</td>
+      <td className={`r strong ${tone(s.net)}`}>{money(s.net)}</td>
     </>
   );
 }
@@ -63,6 +73,7 @@ function GroupTable({ title, rows, keyLabel, labelOf }: { title: string; rows: G
   return (
     <div className="card">
       <h3>{title}</h3>
+      <div className="scroll-x">
       <table>
         <thead>
           <tr>
@@ -83,6 +94,7 @@ function GroupTable({ title, rows, keyLabel, labelOf }: { title: string; rows: G
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
@@ -101,32 +113,44 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
   if (err) return <p className="error">{err}</p>;
   if (!d) return null;
   const s = d.summary;
+  const ruleMax = Math.max(1, ...d.rules.map((r) => Math.abs(r.net)), Math.abs(d.clean.net), Math.abs(d.broken.net));
   return (
     <section>
       <ViewFilters view={view} setView={setView} accounts={accounts} />
       {s.n === 0 ? (
-        <p className="muted">{t("noTrades")}</p>
+        <div className="empty">{t("noTrades")}</div>
       ) : (
         <>
-          <div className="tiles">
-            <Tile label={t("kNet")} value={money(s.net)} sub={d.first_ms && d.last_ms ? <><span className="nowrap">{shortDate(d.first_ms)} –</span> <span className="nowrap">{shortDate(d.last_ms)}</span></> : undefined} />
-            <Tile label={t("kTrades")} value={String(s.n)} />
-            <Tile label={t("kWin")} value={pct(s.win_rate)} />
-            <Tile label={t("kAvg")} value={`${money(s.avg_win)} / ${money(s.avg_loss)}`} />
-            <Tile label={t("kPf")} value={num(s.profit_factor)} />
-            <Tile label={t("kDd")} value={money(-d.max_drawdown)} />
+          <div className="kpis">
+            <div className="kpi hero">
+              <div className="kpi-label">{t("kNet")}</div>
+              <div className={`kpi-value ${tone(s.net)}`}>{money(s.net)}</div>
+              {d.first_ms && d.last_ms ? (
+                <div className="kpi-sub">
+                  <span className="nowrap">{shortDate(d.first_ms)} –</span> <span className="nowrap">{shortDate(d.last_ms)}</span>
+                </div>
+              ) : null}
+            </div>
+            <Kpi label={t("kTrades")} value={String(s.n)} />
+            <Kpi label={t("kWin")} value={pct(s.win_rate)} />
+            <Kpi label={t("kAvg")} value={`${money(s.avg_win)} / ${money(s.avg_loss)}`} />
+            <Kpi label={t("kPf")} value={num(s.profit_factor)} cls={s.profit_factor !== null && s.profit_factor < 1 ? "neg" : ""} />
+            <Kpi label={t("kDd")} value={money(-d.max_drawdown)} cls="neg" />
           </div>
           {d.top_losses.length > 0 && d.top_loss_share > 0 && (
-            <p className="headline">
-              {t("headline", { k: d.top_losses.length, net: money(d.without_top.net), pf: num(d.without_top.profit_factor), share: pct(d.top_loss_share) })}
-            </p>
+            <div className="insight">
+              <IconInsight />
+              <p>{t("headline", { k: d.top_losses.length, net: money(d.without_top.net), pf: num(d.without_top.profit_factor), share: pct(d.top_loss_share) })}</p>
+            </div>
           )}
           <div className="card">
-            <h3>{t("equity")}</h3>
+            <div className="card-head">
+              <h3>{t("equity")}</h3>
+            </div>
             <EquityChart points={d.equity} label={t("equity")} />
           </div>
           <div className="card">
-            <div className="row-between">
+            <div className="card-head">
               <h3>{t("monthly")}</h3>
               <button className="link" onClick={() => setTable(!table)}>
                 {t("showTable")}
@@ -164,6 +188,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                   <th>{t("rule")}</th>
                   <th className="r">{t("trades")}</th>
                   <th className="r">{t("net")}</th>
+                  <th className="bar-col" />
                 </tr>
               </thead>
               <tbody>
@@ -173,18 +198,27 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                     <tr key={r.rule}>
                       <td>{t(`h_${r.rule}`)}</td>
                       <td className="r">{r.n}</td>
-                      <td className="r">{money(r.net)}</td>
+                      <td className={`r ${tone(r.net)}`}>{money(r.net)}</td>
+                      <td className="bar-col">
+                        <NetBar v={r.net} max={ruleMax} />
+                      </td>
                     </tr>
                   ))}
                 <tr className="sep">
                   <td>{t("clean")}</td>
                   <td className="r">{d.clean.n}</td>
-                  <td className="r strong">{money(d.clean.net)}</td>
+                  <td className={`r strong ${tone(d.clean.net)}`}>{money(d.clean.net)}</td>
+                  <td className="bar-col">
+                    <NetBar v={d.clean.net} max={ruleMax} />
+                  </td>
                 </tr>
                 <tr>
                   <td>{t("broken")}</td>
                   <td className="r">{d.broken.n}</td>
-                  <td className="r strong">{money(d.broken.net)}</td>
+                  <td className={`r strong ${tone(d.broken.net)}`}>{money(d.broken.net)}</td>
+                  <td className="bar-col">
+                    <NetBar v={d.broken.net} max={ruleMax} />
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -199,6 +233,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
           </div>
           <div className="card">
             <h3>{t("topLosses")}</h3>
+            <div className="scroll-x">
             <table>
               <thead>
                 <tr>
@@ -221,7 +256,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                     <td>{t(r.dir)}</td>
                     <td className="r nowrap">{holdText(r.closed_ms - r.opened_ms, lang)}</td>
                     <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>
-                    <td className="r strong">{money(r.net)}</td>
+                    <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
                     <td>
                       {r.rules.map((x) => (
                         <span key={x} className="chip">
@@ -233,12 +268,15 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
           <div className="card">
             <h3>{t("costs")}</h3>
-            <p>
-              {t("fees")} {money(s.fee)} · {t("funding")} {money(s.funding)} · {t("takerShare")} {pct(d.taker_share)}
-            </p>
+            <div className="mini-stats">
+              <Kpi label={t("fees")} value={money(s.fee)} cls={tone(s.fee)} />
+              <Kpi label={t("funding")} value={money(s.funding)} cls={tone(s.funding)} />
+              <Kpi label={t("takerShare")} value={pct(d.taker_share)} />
+            </div>
           </div>
         </>
       )}

@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { api, errorText, type Account, type TripRow } from "./api";
 import { ViewFilters, viewQuery, type View } from "./Dashboard";
-import { dateTime, holdText, money } from "./format";
+import { dateTime, holdText, money, tone } from "./format";
 import { useLang, useT } from "./i18n";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
 type SortKey = "closed_ms" | "net" | "hold";
 
+// The chart engine loads the first time a trade is opened, not with the page.
+const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
 const PAGE = 100;
 
 export function Trades({ accounts }: { accounts: Account[] }) {
@@ -20,6 +22,8 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "closed_ms", desc: true });
   // A long history renders a page at a time; any filter or sort change starts again at the top.
   const [limit, setLimit] = useState(PAGE);
+  // The trade whose chart is open (account and key), one at a time.
+  const [open, setOpen] = useState<string | null>(null);
   useEffect(() => setLimit(PAGE), [view, search, rule, sort]);
   useEffect(() => {
     api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
@@ -60,9 +64,9 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
-        <span className="muted">{t("rows", { n: shown.length, net: money(total) })}</span>
+        <span className="count">{t("rows", { n: shown.length, net: money(total) })}</span>
       </div>
-      <div className="card scroll">
+      <div className="card scroll table-card">
         <table>
           <thead>
             <tr>
@@ -82,14 +86,17 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </tr>
           </thead>
           <tbody>
-            {shown.slice(0, limit).map((r) => (
-              <tr key={`${r.account_id}-${r.key}`}>
+            {shown.slice(0, limit).map((r) => {
+              const id = `${r.account_id}-${r.key}`;
+              return (
+              <Fragment key={id}>
+              <tr className={open === id ? "trip-row open" : "trip-row"} onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}>
                 <td className="nowrap">{dateTime(r.closed_ms)}</td>
                 <td className="nowrap" title={r.inst}>
                   {r.base} <span className="muted small">{label(r.account_id)}</span>
                 </td>
                 <td className="nowrap">
-                  {t(r.dir)}
+                  <span className={`dir-pill dir-${r.dir}`}>{t(r.dir)}</span>
                   {r.leverage ? <span className="muted small"> {r.leverage}×</span> : null}
                 </td>
                 <td className="r nowrap" title={r.carried ? t("carried") : undefined}>
@@ -103,7 +110,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                 <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>
                 <td className="r">{money(r.fee)}</td>
                 <td className="r">{money(r.funding)}</td>
-                <td className="r strong">{money(r.net)}</td>
+                <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
                 <td className="rules-cell">
                   {r.liquidated && <span className="chip warn">{t("liquidated")}</span>}
                   {r.rules
@@ -115,7 +122,18 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                     ))}
                 </td>
               </tr>
-            ))}
+              {open === id && (
+                <tr className="detail-row">
+                  <td colSpan={11}>
+                    <Suspense fallback={<p className="muted small">…</p>}>
+                      <TradeChart trip={r} />
+                    </Suspense>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+              );
+            })}
           </tbody>
         </table>
         {shown.length > limit ? (

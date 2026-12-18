@@ -220,3 +220,30 @@ pub async fn report_send(
     let n = crate::monitor::deliver(&s, "SealPilot", &text).await;
     Ok(Json(json!({"delivered": n, "text": text})))
 }
+
+#[derive(Deserialize)]
+pub struct CandleQuery {
+    account: i64,
+    inst: String,
+    base: String,
+    from: i64,
+    to: i64,
+}
+
+/// Public candles around a trade (market data only, no keys), for the trade chart.
+pub async fn candles(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Query(q): Query<CandleQuery>,
+) -> Result<Json<sealpilot_exchange::candles::Candles>, ApiError> {
+    let venue: Option<String> = sqlx::query_scalar("SELECT exchange FROM accounts WHERE id = ?")
+        .bind(q.account)
+        .fetch_optional(&s.db)
+        .await?;
+    let venue = venue.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such account"))?;
+    s.exchange
+        .trade_candles(&venue, &q.inst, &q.base, q.from, q.to, crate::now_ms())
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))
+}

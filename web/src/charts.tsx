@@ -1,6 +1,6 @@
 // Two small SVG charts: the equity curve (one series) and monthly results (bars either side of zero).
 // Profit and loss are a polarity: blue above zero, red below (a diverging pair, not red/green).
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { money, shortDate } from "./format";
 
 const W = 880;
@@ -31,10 +31,11 @@ function Tooltip({ tip }: { tip: Tip }) {
 }
 
 export function EquityChart({ points, label }: { points: [number, number][]; label: string }) {
-  const H = 240;
+  const H = 260;
   const pad = { l: 64, r: 12, t: 12, b: 26 };
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const uid = useId().replace(/:/g, "");
   if (points.length < 2) return null;
   const xs = points.map((p) => p[0]);
   const ys = [0, ...points.map((p) => p[1])];
@@ -75,7 +76,34 @@ export function EquityChart({ points, label }: { points: [number, number][]; lab
             {new Date(t).getFullYear()}
           </text>
         ))}
-        <path d={d} className="line" />
+        {/* Area between the curve and zero: blue where the account is up, red where it is down. */}
+        <defs>
+          <clipPath id={`${uid}up`}>
+            <rect x={0} y={0} width={W} height={sy(0)} />
+          </clipPath>
+          <clipPath id={`${uid}dn`}>
+            <rect x={0} y={sy(0)} width={W} height={H} />
+          </clipPath>
+          <linearGradient id={`${uid}gu`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" className="area-pos" stopOpacity={0.32} />
+            <stop offset="1" className="area-pos" stopOpacity={0.02} />
+          </linearGradient>
+          <linearGradient id={`${uid}gd`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" className="area-neg" stopOpacity={0.02} />
+            <stop offset="1" className="area-neg" stopOpacity={0.32} />
+          </linearGradient>
+        </defs>
+        {(() => {
+          const area = `${d}L${sx(x1).toFixed(1)},${sy(0).toFixed(1)}L${sx(x0).toFixed(1)},${sy(0).toFixed(1)}Z`;
+          return (
+            <>
+              <path d={area} fill={`url(#${uid}gu)`} clipPath={`url(#${uid}up)`} />
+              <path d={area} fill={`url(#${uid}gd)`} clipPath={`url(#${uid}dn)`} />
+              <path d={d} className="line line-pos" clipPath={`url(#${uid}up)`} />
+              <path d={d} className="line line-neg" clipPath={`url(#${uid}dn)`} />
+            </>
+          );
+        })()}
         {hp && (
           <g>
             <line x1={sx(hp[0])} x2={sx(hp[0])} y1={pad.t} y2={H - pad.b} className="crosshair" />

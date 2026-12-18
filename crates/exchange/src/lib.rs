@@ -1,6 +1,7 @@
 //! Read-only exchange clients. Only GET endpoints (plus Binance's listen-key, which grants no trading) exist here.
 
 pub mod bybit;
+pub mod candles;
 pub mod files;
 pub mod gate;
 pub mod history;

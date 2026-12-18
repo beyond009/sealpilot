@@ -119,6 +119,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/dashboard", get(history_api::dashboard))
         .route("/trips", get(history_api::trips))
+        .route("/candles", get(history_api::candles))
         .route("/live", get(history_api::live))
         .route("/alerts", get(history_api::alerts))
         .route("/push/key", get(push::public_key))

@@ -36,7 +36,7 @@ pub(crate) fn int(v: &Value, k: &str) -> i64 {
     }
 }
 
-async fn pause(ms: u64) {
+pub(crate) async fn pause(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
 

@@ -6,6 +6,7 @@ import { Live } from "./Live";
 import { Trades } from "./Trades";
 import { dateTime, tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
+import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconTrades } from "./icons";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -32,11 +33,12 @@ export function App() {
   );
 }
 
-function LangSwitch() {
+function LangSwitch({ className = "link" }: { className?: string }) {
   const { lang, setLang } = useLangCtx();
   return (
-    <button className="link" onClick={() => setLang(lang === "zh" ? "en" : "zh")}>
-      {lang === "zh" ? "English" : "中文"}
+    <button className={className} onClick={() => setLang(lang === "zh" ? "en" : "zh")}>
+      {className !== "link" && <IconLanguage />}
+      <span>{lang === "zh" ? "English" : "中文"}</span>
     </button>
   );
 }
@@ -67,9 +69,20 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   };
   return (
     <main className="gate">
-      <img className="gate-logo" src="/logo.svg" alt="" width={56} height={56} />
-      <h1>{t("appName")}</h1>
-      <p className="muted">{t("tagline")}</p>
+      <aside className="gate-brand">
+        <div className="gate-mark">
+          <img src="/logo.svg" alt="" width={44} height={44} />
+          <strong>{t("appName")}</strong>
+        </div>
+        <h1>{t("tagline")}</h1>
+        <ul>
+          {(["gate1", "gate2", "gate3"] as const).map((k) => (
+            <li key={k}>{t(k)}</li>
+          ))}
+        </ul>
+        <img className="gate-watermark" src="/logo.svg" alt="" />
+      </aside>
+      <div className="gate-form">
       <form className="card" onSubmit={submit}>
         <h2>{mode === "setup" ? t("setupTitle") : t("loginTitle")}</h2>
         {mode === "setup" && (
@@ -93,46 +106,87 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
         <button disabled={busy}>{mode === "setup" ? t("create") : t("login")}</button>
       </form>
       <LangSwitch />
+      </div>
     </main>
   );
 }
 
 type Page = "live" | "dashboard" | "trades" | "accounts" | "rules" | "channels";
-const PAGES: Page[] = ["live", "dashboard", "trades", "accounts", "rules", "channels"];
-const PAGE_LABEL: Record<Page, string> = { live: "navLive", dashboard: "navDashboard", trades: "navTrades", accounts: "navAccounts", rules: "navRules", channels: "navChannels" };
+const PAGES: { id: Page; label: string; icon: () => React.ReactElement }[] = [
+  { id: "live", label: "navLive", icon: IconLive },
+  { id: "dashboard", label: "navDashboard", icon: IconDashboard },
+  { id: "trades", label: "navTrades", icon: IconTrades },
+  { id: "accounts", label: "navAccounts", icon: IconAccounts },
+  { id: "rules", label: "navRules", icon: IconRules },
+  { id: "channels", label: "navChannels", icon: IconChannels },
+];
+// Pages that carry no heading of their own get one from the shell.
+const PAGE_SUB: Partial<Record<Page, string>> = { live: "sub_live", dashboard: "sub_dashboard", trades: "sub_trades" };
+const pageFromHash = (): Page => {
+  const h = window.location.hash.slice(1);
+  return PAGES.some((p) => p.id === h) ? (h as Page) : "live";
+};
 
 function Shell({ onLogout }: { onLogout: () => void }) {
   const t = useT();
-  const [page, setPage] = useState<Page>("live");
+  const [page, setPageState] = useState<Page>(pageFromHash);
+  // The page lives in the address (#trades), so a reload or a bookmark comes back to it.
+  const setPage = (p: Page) => {
+    if (window.location.hash !== `#${p}`) window.history.pushState(null, "", `#${p}`);
+    setPageState(p);
+  };
+  useEffect(() => {
+    const back = () => setPageState(pageFromHash());
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   useEffect(() => {
     api<Account[]>("GET", "/accounts").then((l) => {
       setAccounts(l);
-      if (l.length === 0) setPage("accounts");
+      if (l.length === 0) setPageState("accounts");
     }, () => setAccounts([]));
   }, [page]);
   const logout = async () => {
     await api("POST", "/logout").catch(() => {});
     onLogout();
   };
+  const current = PAGES.find((p) => p.id === page)!;
+  const sub = PAGE_SUB[page];
   return (
-    <div className="shell">
-      <header>
-        <strong className="brand"><img src="/favicon.svg" alt="" width={26} height={26} />{t("appName")}</strong>
-        <nav>
-          {PAGES.map((p) => (
-            <button key={p} className={page === p ? "tab active" : "tab"} onClick={() => setPage(p)}>
-              {t(PAGE_LABEL[p])}
+    <div className="app">
+      <aside className="side">
+        <div className="side-brand">
+          <img src="/favicon.svg" alt="" width={30} height={30} />
+          <strong>{t("appName")}</strong>
+        </div>
+        <nav aria-label={t("appName")}>
+          {PAGES.map(({ id, label, icon: Icon }) => (
+            <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
+              <Icon />
+              <span>{t(label)}</span>
             </button>
           ))}
         </nav>
-        <span className="spacer" />
-        <LangSwitch />
-        <button className="link" onClick={logout}>
-          {t("logout")}
-        </button>
-      </header>
-      <main className={page === "trades" ? "wide-main" : undefined}>
+        <a className="promo" href="https://sealhelm.top" target="_blank" rel="noopener">
+          <strong>{t("sealhelmPromo")} ↗</strong>
+          <span>{t("sealhelmPromoSub")}</span>
+        </a>
+        <div className="side-foot">
+          <LangSwitch className="nav-item" />
+          <button className="nav-item" onClick={logout}>
+            <IconLogout />
+            <span>{t("logout")}</span>
+          </button>
+        </div>
+      </aside>
+      <main className={page === "trades" ? "page page-wide" : "page"}>
+        {sub && (
+          <header className="page-head">
+            <h1>{t(current.label)}</h1>
+            <p>{t(sub)}</p>
+          </header>
+        )}
         {accounts === null ? null : page === "live" ? (
           <Live accounts={accounts} onSetupAlerts={() => setPage("channels")} />
         ) : page === "dashboard" ? (
@@ -393,72 +447,82 @@ function Rules() {
     <section>
       <h2>{t("rulesTitle")}</h2>
       <p className="muted">{t("rulesIntro")}</p>
-      <form className="card" onSubmit={save}>
-        <div className="checks">
-          {RULE_KEYS.map((k) => (
-            <label key={k} className="check">
-              <input type="checkbox" checked={!!r.enabled[k]} onChange={(e) => setR({ ...r, enabled: { ...r.enabled, [k]: e.target.checked } })} />
-              {t(`r_${k}`)}
-            </label>
-          ))}
+      <form className="stack" onSubmit={save}>
+        <div className="card">
+          <div className="toggles">
+            {RULE_KEYS.map((k) => (
+              <label key={k} className="toggle-row">
+                <span>{t(`r_${k}`)}</span>
+                <input type="checkbox" className="switch" checked={!!r.enabled[k]} onChange={(e) => setR({ ...r, enabled: { ...r.enabled, [k]: e.target.checked } })} />
+              </label>
+            ))}
+          </div>
         </div>
-        <div className="grid">
-          {NUM_FIELDS.map((k) => (
-            <label key={k}>
-              {t(`f_${k}`)}
-              <input type="number" step="any" min="0" value={r[k] as number} onChange={(e) => setR({ ...r, [k]: Number(e.target.value) })} />
+        <div className="card">
+          <div className="grid">
+            {NUM_FIELDS.map((k) => (
+              <label key={k}>
+                {t(`f_${k}`)}
+                <input type="number" step="any" min="0" value={r[k] as number} onChange={(e) => setR({ ...r, [k]: Number(e.target.value) })} />
+              </label>
+            ))}
+            <label className="wide">
+              {t("f_watchlist")}
+              <input value={watch} onChange={(e) => setWatch(e.target.value)} />
             </label>
-          ))}
-          <label className="wide">
-            {t("f_watchlist")}
-            <input value={watch} onChange={(e) => setWatch(e.target.value)} />
-          </label>
+          </div>
         </div>
-        <h3>{t("monitorTitle")}</h3>
-        <div className="grid">
-          <label>
-            {t("f_tz")}
-            <select value={r.tz_offset_min} onChange={(e) => setR({ ...r, tz_offset_min: Number(e.target.value) })}>
-              {TZ_OPTIONS.map((m) => (
-                <option key={m} value={m}>
-                  {tzName(m)}
-                </option>
-              ))}
-            </select>
+        <div className="card">
+          <h3>{t("monitorTitle")}</h3>
+          <div className="grid">
+            <label>
+              {t("f_tz")}
+              <select value={r.tz_offset_min} onChange={(e) => setR({ ...r, tz_offset_min: Number(e.target.value) })}>
+                {TZ_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    {tzName(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("f_alert_lang")}
+              <select value={r.alert_lang} onChange={(e) => setR({ ...r, alert_lang: e.target.value as "en" | "zh" })}>
+                <option value="en">English</option>
+                <option value="zh">中文</option>
+              </select>
+            </label>
+            {browserTz !== r.tz_offset_min && (
+              <button type="button" className="link" onClick={() => setR({ ...r, tz_offset_min: browserTz })}>
+                {t("useBrowserTz", { tz: tzName(browserTz) })}
+              </button>
+            )}
+          </div>
+          <label className="toggle-row">
+            <span>{t("f_push_orders")}</span>
+            <input type="checkbox" className="switch" checked={r.push_orders} onChange={(e) => setR({ ...r, push_orders: e.target.checked })} />
           </label>
-          <label>
-            {t("f_alert_lang")}
-            <select value={r.alert_lang} onChange={(e) => setR({ ...r, alert_lang: e.target.value as "en" | "zh" })}>
-              <option value="en">English</option>
-              <option value="zh">中文</option>
-            </select>
-          </label>
-          {browserTz !== r.tz_offset_min && (
-            <button type="button" className="link" onClick={() => setR({ ...r, tz_offset_min: browserTz })}>
-              {t("useBrowserTz", { tz: tzName(browserTz) })}
+          <div className="toggle-row">
+            <label className="inline">
+              <span>{t("f_daily_report")}</span>
+              <input type="time" value={r.report_at} onChange={(e) => setR({ ...r, report_at: e.target.value })} disabled={!r.daily_report} />
+            </label>
+            <input type="checkbox" className="switch" aria-label={t("f_daily_report")} checked={r.daily_report} onChange={(e) => setR({ ...r, daily_report: e.target.checked })} />
+          </div>
+          <div className="inline">
+            <button type="button" className="secondary" onClick={preview}>
+              {t("previewReport")}
             </button>
-          )}
+            <button type="button" className="secondary" onClick={sendReport}>
+              {t("sendReport")}
+            </button>
+          </div>
+          {report && <pre className="report">{report}</pre>}
         </div>
-        <label className="check">
-          <input type="checkbox" checked={r.push_orders} onChange={(e) => setR({ ...r, push_orders: e.target.checked })} />
-          {t("f_push_orders")}
-        </label>
-        <div className="inline">
-          <label className="check">
-            <input type="checkbox" checked={r.daily_report} onChange={(e) => setR({ ...r, daily_report: e.target.checked })} />
-            {t("f_daily_report")}
-          </label>
-          <input type="time" value={r.report_at} onChange={(e) => setR({ ...r, report_at: e.target.value })} disabled={!r.daily_report} />
-          <button type="button" className="link" onClick={preview}>
-            {t("previewReport")}
-          </button>
-          <button type="button" className="link" onClick={sendReport}>
-            {t("sendReport")}
-          </button>
+        <div className="savebar">
+          {msg ? <span className={msgOk ? "ok" : "error"}>{msg}</span> : <span />}
+          <button>{t("save")}</button>
         </div>
-        {report && <pre className="report">{report}</pre>}
-        {msg && <p className={msgOk ? "ok" : "error"}>{msg}</p>}
-        <button>{t("save")}</button>
       </form>
     </section>
   );

@@ -34,3 +34,8 @@ export function holdText(ms: number, lang: "en" | "zh"): string {
 export function tzOffset(): number {
   return -new Date().getTimezoneOffset();
 }
+
+/** Class for a profit or loss figure: "pos" above zero, "neg" below (blue / red in the stylesheet). */
+export function tone(v: number): string {
+  return v > 0 ? "pos" : v < 0 ? "neg" : "";
+}
