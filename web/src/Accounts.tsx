@@ -4,6 +4,14 @@ import { api, errorText, type Account } from "./api";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
 
+const EXCHANGES = [
+  ["okx", "OKX"],
+  ["binance", "Binance"],
+  ["bybit", "Bybit"],
+  ["gate", "Gate"],
+  ["hyperliquid", "Hyperliquid"],
+] as const;
+
 export function Accounts() {
   const t = useT();
   const [list, setList] = useState<Account[]>([]);
@@ -49,25 +57,26 @@ export function Accounts() {
       <h2>{t("accountsTitle")}</h2>
       <p className="muted">{t("accountsIntro")}</p>
       {list.length === 0 ? (
-        <p className="muted">{t("noAccounts")}</p>
+        <div className="empty">{t("noAccounts")}</div>
       ) : (
-        <ul className="rows">
+        <ul className="acct-grid">
           {list.map((a) => (
             <AccountRow key={a.id} a={a} reload={load} remove={() => remove(a.id)} />
           ))}
         </ul>
       )}
-      <form className="card grid" onSubmit={add} autoComplete="off">
-        <label>
-          {t("exchange")}
-          <select value={form.exchange} onChange={set("exchange")}>
-            <option value="okx">OKX</option>
-            <option value="binance">Binance</option>
-            <option value="bybit">Bybit</option>
-            <option value="gate">Gate</option>
-            <option value="hyperliquid">Hyperliquid</option>
-          </select>
-        </label>
+      <form className="card add-account" onSubmit={add} autoComplete="off">
+        <h3>{t("addAccount")}</h3>
+        <div className="ex-pick" role="radiogroup" aria-label={t("exchange")}>
+          {EXCHANGES.map(([id, name]) => (
+            <button key={id} type="button" role="radio" aria-checked={form.exchange === id} className={form.exchange === id ? "on" : ""}
+              onClick={() => setForm({ ...form, exchange: id })}>
+              <span className="acct-mono" data-ex={id}>{name[0]}</span>
+              {name}
+            </button>
+          ))}
+        </div>
+        <div className="grid">
         <label>
           {t("label")}
           <input value={form.label} onChange={set("label")} maxLength={40} required />
@@ -95,8 +104,9 @@ export function Accounts() {
             <input type="password" value={form.passphrase} onChange={set("passphrase")} required autoComplete="off" />
           </label>
         )}
-        <p className="muted small wide">{t(`keyHow_${form.exchange}`)}</p>
-        {error && <p className="error wide">{error}</p>}
+        </div>
+        <p className="muted small">{t(`keyHow_${form.exchange}`)}</p>
+        {error && <p className="error">{error}</p>}
         <button disabled={busy}>{busy ? t("checking") : t("add")}</button>
       </form>
     </section>
@@ -136,42 +146,48 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
     });
   };
   const syncable = binance || ["okx", "bybit", "gate", "hyperliquid"].includes(a.account_kind);
+  const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
-    <li className="account">
-      <div className="account-main">
-        <span>
-          <strong>{a.label}</strong> · {t(`kind_${a.account_kind}`)}
-          {a.ip_restricted === false && <span className="warn"> · {t("ipNotBound")}</span>}
-          {a.ip_restricted === true && <span className="muted"> · {t("ipBound")}</span>}
-        </span>
-        <span className="muted small">
-          {t("tradesCount", { n: a.trades })} · {t("lastSync")} {a.last_sync_at ? dateTime(a.last_sync_at) : t("never")}
-        </span>
-        {a.sync_error && (
-          <span className="error small">
-            {t("syncError")}: {a.sync_error}
-          </span>
-        )}
-        {err && <span className="error small">{err}</span>}
-        {msg && <span className="ok small">{msg}</span>}
+    <li className="acct-card">
+      <div className="acct-head">
+        <span className="acct-mono" data-ex={a.exchange}>{a.label.slice(0, 1).toUpperCase()}</span>
+        <div className="acct-title">
+          <strong>{a.label}</strong>
+          <span className="muted small">{t(`kind_${a.account_kind}`)}</span>
+        </div>
+        {(status === "syncing" || status === "failed") && <span className={`pill pill-${status}`}>{status === "syncing" ? t("syncing") : t("syncError")}</span>}
       </div>
-      <div className="account-actions">
+      <div className="acct-stats">
+        <span>
+          <b>{a.trades}</b> {t("tradesCount", { n: "" }).trim()}
+        </span>
+        <span>
+          · {t("lastSync")} {a.last_sync_at ? dateTime(a.last_sync_at) : t("never")}
+        </span>
+        {a.ip_restricted === false && <span className="pill pill-warn">{t("ipNotBound")}</span>}
+        {a.ip_restricted === true && <span className="pill pill-muted">{t("ipBound")}</span>}
+      </div>
+      {a.sync_error && <p className="error small">{a.sync_error}</p>}
+      {err && <p className="error small">{err}</p>}
+      {msg && <p className="ok small">{msg}</p>}
+      <div className="acct-actions">
         {syncable && (
-          <button className="link" onClick={sync} disabled={a.syncing}>
+          <button className="secondary" onClick={sync} disabled={a.syncing}>
             {a.syncing ? t("syncing") : t("syncNow")}
           </button>
         )}
         {binance && (
           <>
-            <button className="link" onClick={history} disabled={a.history_running}>
+            <button className="secondary" onClick={history} disabled={a.history_running}>
               {a.history_running ? t("historyRunning") : t("fullHistory")}
             </button>
-            <label className="link-file" title={t("importHint")}>
+            <label className="link-file secondary-like" title={t("importHint")}>
               {t("importFiles")}
               <input type="file" accept=".zip,.csv" multiple onChange={upload} hidden />
             </label>
           </>
         )}
+        <span className="spacer" />
         <button className="link danger" onClick={remove}>
           {t("remove")}
         </button>
