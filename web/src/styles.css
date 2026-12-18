@@ -589,3 +589,7 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
   .facts { gap: 12px 28px; }
   .fact dd { font-size: 22px; }
 }
+
+/* Public demo: one quiet line above the page. */
+.demo-bar { margin: -12px 0 4px; padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13.5px; color: var(--text);
+  background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }

@@ -226,6 +226,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </div>
       </aside>
       <main className={page === "trades" ? "page page-wide" : "page"}>
+        {import.meta.env.VITE_DEMO === "1" && <p className="demo-bar">{t("demoBar")}</p>}
         {sub && (
           <header className="page-head">
             <h1>{t(current.label)}</h1>
