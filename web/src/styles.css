@@ -99,3 +99,6 @@ tr.sep td { border-top: 2px solid var(--line); }
 .card.scroll table { width: 100%; }
 .card.scroll td, .card.scroll th { padding-left: 6px; padding-right: 6px; }
 .rules-cell { min-width: 220px; max-width: 300px; }
+.section-gap { margin-top: 32px; }
+.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+pre.report { margin: 0; white-space: pre-wrap; font: inherit; font-size: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }

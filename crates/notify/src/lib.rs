@@ -34,6 +34,15 @@ pub enum ChannelConfig {
     Pushplus {
         token: String,
     },
+    /// Email over SMTP. Port 465 uses TLS from the start, any other port STARTTLS.
+    Email {
+        smtp_host: String,
+        smtp_port: String,
+        username: String,
+        password: String,
+        from: String,
+        to: String,
+    },
 }
 
 impl std::fmt::Debug for ChannelConfig {
@@ -50,6 +59,7 @@ impl ChannelConfig {
             Self::Wecom { .. } => "wecom",
             Self::Serverchan { .. } => "serverchan",
             Self::Pushplus { .. } => "pushplus",
+            Self::Email { .. } => "email",
         }
     }
 }
@@ -78,6 +88,20 @@ impl HttpChannel {
 impl Channel for HttpChannel {
     async fn send(&self, title: &str, text: &str) -> Result<(), NotifyError> {
         use serde_json::json;
+        if let ChannelConfig::Email {
+            smtp_host,
+            smtp_port,
+            username,
+            password,
+            from,
+            to,
+        } = &self.cfg
+        {
+            return send_email(
+                smtp_host, smtp_port, username, password, from, to, title, text,
+            )
+            .await;
+        }
         let body = if title.is_empty() {
             text.to_string()
         } else {
@@ -96,6 +120,7 @@ impl Channel for HttpChannel {
                 .http
                 .post(format!("https://sctapi.ftqq.com/{send_key}.send"))
                 .form(&[("title", truncate(if title.is_empty() { text } else { title }, 32)), ("desp", truncate(text, 4000))]),
+            ChannelConfig::Email { .. } => unreachable!("handled above"),
             ChannelConfig::Pushplus { token } => self.http.post("https://www.pushplus.plus/send").json(
                 &json!({"token": token, "title": truncate(if title.is_empty() { "SealPilot" } else { title }, 100), "content": truncate(text, 4000), "template": "txt"}),
             ),
@@ -132,6 +157,136 @@ impl Channel for HttpChannel {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn send_email(
+    host: &str,
+    port: &str,
+    user: &str,
+    pass: &str,
+    from: &str,
+    to: &str,
+    title: &str,
+    text: &str,
+) -> Result<(), NotifyError> {
+    use lettre::message::header::ContentType;
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+    let port: u16 = port
+        .trim()
+        .parse()
+        .map_err(|_| NotifyError::Refused("the SMTP port must be a number".into()))?;
+    let bad = |what: &str| NotifyError::Refused(format!("invalid {what} address"));
+    let msg = Message::builder()
+        .from(from.trim().parse().map_err(|_| bad("from"))?)
+        .to(to.trim().parse().map_err(|_| bad("to"))?)
+        .subject(truncate(
+            if title.is_empty() { "SealPilot" } else { title },
+            120,
+        ))
+        .header(ContentType::TEXT_PLAIN)
+        .body(text.to_string())
+        .map_err(|e| NotifyError::Refused(e.to_string()))?;
+    let builder = if port == 465 {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(host.trim())
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host.trim())
+    }
+    .map_err(|e| NotifyError::Network(e.to_string()))?;
+    let mailer = builder
+        .port(port)
+        .credentials(Credentials::new(user.trim().to_string(), pass.to_string()))
+        .timeout(Some(std::time::Duration::from_secs(20)))
+        .build();
+    // SMTP errors carry the server's reply, never the password.
+    mailer
+        .send(msg)
+        .await
+        .map(|_| ())
+        .map_err(|e| NotifyError::Refused(e.to_string()))
+}
+
+/// A browser's push subscription, as `PushSubscription.toJSON()` gives it.
+pub type PushSubscription = serde_json::Value;
+
+/// Whether a failed push means the subscription is gone for good (the browser unsubscribed).
+#[derive(Debug)]
+pub enum PushError {
+    Gone,
+    Other(NotifyError),
+}
+
+/// The VAPID key pair identifying this server to push services.
+pub struct Vapid(web_push_native::jwt_simple::algorithms::ES256KeyPair);
+
+impl Vapid {
+    pub fn generate() -> Self {
+        Self(web_push_native::jwt_simple::algorithms::ES256KeyPair::generate())
+    }
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        web_push_native::jwt_simple::algorithms::ES256KeyPair::from_bytes(b)
+            .ok()
+            .map(Self)
+    }
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.to_bytes()
+    }
+    /// The public key in the form `pushManager.subscribe({applicationServerKey})` expects (base64url).
+    pub fn public_key(&self) -> String {
+        use base64ct::{Base64UrlUnpadded, Encoding};
+        Base64UrlUnpadded::encode_string(&{
+            use web_push_native::jwt_simple::prelude::ECDSAP256PublicKeyLike;
+            self.0.public_key().public_key().to_bytes_uncompressed()
+        })
+    }
+}
+
+/// The encrypted, VAPID-signed HTTP request for one push message.
+pub fn push_request(
+    vapid: &Vapid,
+    contact: &str,
+    sub: &PushSubscription,
+    title: &str,
+    text: &str,
+) -> Result<http::Request<Vec<u8>>, NotifyError> {
+    use web_push_native::WebPushBuilder;
+    let builder: WebPushBuilder = serde_json::from_value(sub.clone())
+        .map_err(|e| NotifyError::Refused(format!("bad subscription: {e}")))?;
+    let body = serde_json::json!({"title": title, "body": truncate(text, 3000)}).to_string();
+    builder
+        .with_valid_duration(std::time::Duration::from_secs(12 * 3600))
+        .with_vapid(&vapid.0, contact)
+        .build(body)
+        .map_err(|e| NotifyError::Refused(e.to_string()))
+}
+
+/// Send one encrypted push message to a browser subscription.
+pub async fn web_push(
+    http: &reqwest::Client,
+    vapid: &Vapid,
+    contact: &str,
+    sub: &PushSubscription,
+    title: &str,
+    text: &str,
+) -> Result<(), PushError> {
+    let req = push_request(vapid, contact, sub, title, text).map_err(PushError::Other)?;
+    let (parts, body) = req.into_parts();
+    let mut r = http.post(parts.uri.to_string()).body(body);
+    for (k, v) in parts.headers.iter() {
+        r = r.header(k.as_str(), v.as_bytes());
+    }
+    let resp = r
+        .send()
+        .await
+        .map_err(|e| PushError::Other(NotifyError::Network(e.without_url().to_string())))?;
+    match resp.status().as_u16() {
+        200..=299 => Ok(()),
+        404 | 410 => Err(PushError::Gone),
+        s => Err(PushError::Other(NotifyError::Refused(format!(
+            "push service answered HTTP {s}"
+        )))),
+    }
+}
+
 fn truncate(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
 }
@@ -146,6 +301,66 @@ mod tests {
             serde_json::from_str(r#"{"kind":"telegram","bot_token":"t","chat_id":"1"}"#).unwrap();
         assert_eq!(c.kind(), "telegram");
         assert_eq!(format!("{c:?}"), "ChannelConfig::telegram { .. }");
+    }
+
+    #[test]
+    fn vapid_key_round_trip() {
+        let k = Vapid::generate();
+        let again = Vapid::from_bytes(&k.to_bytes()).unwrap();
+        assert_eq!(k.public_key(), again.public_key());
+        // 65-byte uncompressed P-256 point, base64url without padding.
+        assert_eq!(k.public_key().len(), 87);
+    }
+
+    #[test]
+    fn push_request_decrypts_with_the_browser_key() {
+        use base64ct::{Base64UrlUnpadded, Encoding};
+        use web_push_native::p256;
+        use web_push_native::p256::elliptic_curve::sec1::ToSec1Point;
+        // What a browser holds, and the subscription JSON it hands over.
+        let ua_secret = p256::SecretKey::from_bytes(&[7u8; 32].into()).unwrap();
+        let auth: [u8; 16] = *b"0123456789abcdef";
+        let sub = serde_json::json!({
+            "endpoint": "https://push.example.net/send/abc",
+            "expirationTime": null,
+            "keys": {
+                "p256dh": Base64UrlUnpadded::encode_string(&ua_secret.public_key().to_sec1_point(false).to_bytes()),
+                "auth": Base64UrlUnpadded::encode_string(&auth),
+            }
+        });
+        let k = Vapid::generate();
+        let req = push_request(
+            &k,
+            "mailto:noreply@sealpilot.invalid",
+            &sub,
+            "SealPilot",
+            "交易提醒",
+        )
+        .unwrap();
+        assert_eq!(req.uri().to_string(), "https://push.example.net/send/abc");
+        assert_eq!(req.headers()["content-encoding"], "aes128gcm");
+        let authz = req.headers()["authorization"].to_str().unwrap();
+        assert!(
+            authz.starts_with("vapid t=") && authz.contains(&format!("k={}", k.public_key())),
+            "{authz}"
+        );
+        let plain = web_push_native::decrypt(req.into_body(), &ua_secret, &auth).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+        assert_eq!(v["body"], "交易提醒");
+    }
+
+    #[tokio::test]
+    async fn email_rejects_bad_input_before_connecting() {
+        let c = HttpChannel::new(ChannelConfig::Email {
+            smtp_host: "smtp.invalid".into(),
+            smtp_port: "abc".into(),
+            username: "u".into(),
+            password: "p".into(),
+            from: "a@b.c".into(),
+            to: "d@e.f".into(),
+        });
+        let e = c.send("t", "x").await.unwrap_err();
+        assert!(e.to_string().contains("port"), "{e}");
     }
 
     #[test]

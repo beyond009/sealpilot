@@ -189,3 +189,34 @@ pub async fn alerts(
         .map(|(id, ts, rule, text)| json!({"id": id, "ts": ts, "rule": rule, "text": text}))
         .collect::<Vec<_>>())))
 }
+
+/// Today's report so far, as it would be sent.
+pub async fn report_preview(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<Value>, ApiError> {
+    let rules = load_rules(&s).await?;
+    let text = crate::monitor::build_report(&s, &rules, crate::now_ms())
+        .await
+        .map_err(|e| {
+            tracing::error!("report: {e:#}");
+            ApiError::internal()
+        })?;
+    Ok(Json(json!({"text": text})))
+}
+
+/// Send today's report now (it is still sent at the usual time).
+pub async fn report_send(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<Value>, ApiError> {
+    let rules = load_rules(&s).await?;
+    let text = crate::monitor::build_report(&s, &rules, crate::now_ms())
+        .await
+        .map_err(|e| {
+            tracing::error!("report: {e:#}");
+            ApiError::internal()
+        })?;
+    let n = crate::monitor::deliver(&s, "SealPilot", &text).await;
+    Ok(Json(json!({"delivered": n, "text": text})))
+}

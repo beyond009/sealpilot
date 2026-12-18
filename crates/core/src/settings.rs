@@ -27,6 +27,9 @@ pub struct RuleSettings {
     pub alert_lang: String,
     /// Also push every new, filled and cancelled order (not only rule alerts).
     pub push_orders: bool,
+    /// Send a daily report at `report_at` (HH:MM, local to `tz_offset_min`).
+    pub daily_report: bool,
+    pub report_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,11 +82,20 @@ impl Default for RuleSettings {
             tz_offset_min: 0,
             alert_lang: "en".into(),
             push_orders: false,
+            daily_report: true,
+            report_at: "23:55".into(),
         }
     }
 }
 
 impl RuleSettings {
+    /// Minutes after local midnight of the daily report.
+    pub fn report_minute(&self) -> Option<i64> {
+        let (h, m) = self.report_at.trim().split_once(':')?;
+        let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+        ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+    }
+
     /// Reasons the settings cannot be used, for the settings form.
     pub fn problems(&self) -> Vec<&'static str> {
         // NaN fails every check: `above` is false for it.
@@ -118,6 +130,9 @@ impl RuleSettings {
         if !(-14 * 60..=14 * 60).contains(&self.tz_offset_min) {
             p.push("tz_offset_min must be within ±14 hours");
         }
+        if self.report_minute().is_none() {
+            p.push("report_at must be a time like 23:55");
+        }
         if !matches!(self.alert_lang.as_str(), "en" | "zh") {
             p.push("alert_lang must be en or zh");
         }
@@ -140,6 +155,17 @@ mod tests {
         assert_eq!(s.max_loss_usd, 80.0);
         assert_eq!(s.max_same_direction, 3);
         assert!(s.enabled.no_stop);
+    }
+
+    #[test]
+    fn report_time() {
+        let mut s = RuleSettings::default();
+        assert_eq!(s.report_minute(), Some(23 * 60 + 55));
+        s.report_at = "8:05".into();
+        assert_eq!(s.report_minute(), Some(485));
+        s.report_at = "24:00".into();
+        assert!(s.report_minute().is_none());
+        assert_eq!(s.problems(), vec!["report_at must be a time like 23:55"]);
     }
 
     #[test]

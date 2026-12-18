@@ -1,7 +1,8 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { api, errorText, CHANNEL_FIELDS, type Account, type Channel, type ChannelKind, type RuleSettings, type Session } from "./api";
+import { api, errorText, CHANNEL_FIELDS, PLAIN_FIELDS, type Account, type Channel, type ChannelKind, type RuleSettings, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Live } from "./Live";
+import { enablePush, pushSupported, type PushDevice } from "./push";
 import { Trades } from "./Trades";
 import { dateTime, tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
@@ -334,7 +335,13 @@ function Rules() {
   const t = useT();
   const [r, setR] = useState<RuleSettings | null>(null);
   const [watch, setWatch] = useState("");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsgText] = useState("");
+  const [msgOk, setMsgOk] = useState(false);
+  const setMsg = (m: string, ok = false) => {
+    setMsgText(m);
+    setMsgOk(ok);
+  };
+  const [report, setReport] = useState("");
   useEffect(() => {
     api<RuleSettings>("GET", "/settings/rules").then((v) => {
       setR(v);
@@ -342,6 +349,15 @@ function Rules() {
     }, (e) => setMsg(errorText(e)));
   }, []);
   if (!r) return msg ? <p className="error">{msg}</p> : null;
+  const preview = () => api<{ text: string }>("GET", "/report").then((v) => setReport(v.text), (e) => setMsg(errorText(e)));
+  const sendReport = () =>
+    api<{ text: string; delivered: number }>("POST", "/report").then(
+      (v) => {
+        setReport(v.text);
+        setMsg(t("reportSent", { n: v.delivered }), true);
+      },
+      (e) => setMsg(errorText(e)),
+    );
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg("");
@@ -349,7 +365,7 @@ function Rules() {
       const watchlist = watch.split(/[,\s，]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
       const v = await api<RuleSettings>("PUT", "/settings/rules", { ...r, watchlist });
       setR(v);
-      setMsg(t("saved"));
+      setMsg(t("saved"), true);
     } catch (err) {
       setMsg(errorText(err));
     }
@@ -408,7 +424,21 @@ function Rules() {
           <input type="checkbox" checked={r.push_orders} onChange={(e) => setR({ ...r, push_orders: e.target.checked })} />
           {t("f_push_orders")}
         </label>
-        {msg && <p className={msg === t("saved") ? "ok" : "error"}>{msg}</p>}
+        <div className="inline">
+          <label className="check">
+            <input type="checkbox" checked={r.daily_report} onChange={(e) => setR({ ...r, daily_report: e.target.checked })} />
+            {t("f_daily_report")}
+          </label>
+          <input type="time" value={r.report_at} onChange={(e) => setR({ ...r, report_at: e.target.value })} disabled={!r.daily_report} />
+          <button type="button" className="link" onClick={preview}>
+            {t("previewReport")}
+          </button>
+          <button type="button" className="link" onClick={sendReport}>
+            {t("sendReport")}
+          </button>
+        </div>
+        {report && <pre className="report">{report}</pre>}
+        {msg && <p className={msgOk ? "ok" : "error"}>{msg}</p>}
         <button>{t("save")}</button>
       </form>
     </section>
@@ -497,7 +527,7 @@ function Channels() {
           <label key={f}>
             {t(`fld_${f}`)}
             <input
-              type={f === "chat_id" ? "text" : "password"}
+              type={PLAIN_FIELDS.has(f) ? "text" : "password"}
               value={fields[f] ?? ""}
               onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
               required
@@ -507,6 +537,71 @@ function Channels() {
         ))}
         <button>{t("add")}</button>
       </form>
+      <Devices />
     </section>
+  );
+}
+
+function Devices() {
+  const t = useT();
+  const [list, setList] = useState<PushDevice[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api<PushDevice[]>("GET", "/push").then(setList, () => {}), []);
+  useEffect(() => void load(), [load]);
+  const enable = async () => {
+    setMsg("");
+    setBusy(true);
+    try {
+      await enablePush();
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error && e.message === "permission" ? t("pushDenied") : errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const test = async (id: number) => {
+    setMsg("");
+    await api("POST", `/push/${id}/test`).then(() => setMsg(t("testSent")), (e) => setMsg(errorText(e)));
+  };
+  const remove = async (id: number) => {
+    await api("DELETE", `/push/${id}`).catch((e) => setMsg(errorText(e)));
+    await load();
+  };
+  return (
+    <>
+      <h2 className="section-gap">{t("devicesTitle")}</h2>
+      <p className="muted">{t("devicesIntro")}</p>
+      {list.length === 0 ? (
+        <p className="muted">{t("noDevices")}</p>
+      ) : (
+        <ul className="rows">
+          {list.map((d) => (
+            <li key={d.id}>
+              <span>
+                <strong>{d.label || "—"}</strong> <span className="muted small">{dateTime(d.created_at)}</span>
+              </span>
+              <span>
+                <button className="link" onClick={() => test(d.id)}>
+                  {t("test")}
+                </button>
+                <button className="link danger" onClick={() => remove(d.id)}>
+                  {t("remove")}
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {msg && <p className={msg === t("testSent") ? "ok" : "error"}>{msg}</p>}
+      {pushSupported() ? (
+        <button onClick={enable} disabled={busy}>
+          {t("enableHere")}
+        </button>
+      ) : (
+        <p className="muted">{t("pushUnsupported")}</p>
+      )}
+    </>
   );
 }

@@ -40,6 +40,8 @@ export type RuleSettings = {
   tz_offset_min: number;
   alert_lang: "en" | "zh";
   push_orders: boolean;
+  daily_report: boolean;
+  report_at: string;
   max_loss_usd: number;
   max_open_risk_mult: number;
   max_hold_hours: number;
@@ -52,7 +54,7 @@ export type RuleSettings = {
   enabled: Record<string, boolean>;
 };
 
-export type ChannelKind = "telegram" | "discord" | "wecom" | "serverchan" | "pushplus";
+export type ChannelKind = "telegram" | "discord" | "wecom" | "serverchan" | "pushplus" | "email";
 export type Channel = { id: number; kind: ChannelKind; label: string; enabled: boolean };
 
 /** Fields each channel kind needs, in the order the form shows them. */
@@ -62,7 +64,11 @@ export const CHANNEL_FIELDS: Record<ChannelKind, string[]> = {
   wecom: ["webhook_url"],
   serverchan: ["send_key"],
   pushplus: ["token"],
+  email: ["smtp_host", "smtp_port", "username", "password", "from", "to"],
 };
+
+/** Channel fields that are not secret, shown as plain text. */
+export const PLAIN_FIELDS = new Set(["chat_id", "smtp_host", "smtp_port", "username", "from", "to"]);
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {

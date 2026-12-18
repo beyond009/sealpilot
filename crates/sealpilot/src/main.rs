@@ -6,6 +6,7 @@ mod config;
 mod crypto;
 mod history_api;
 mod monitor;
+mod push;
 mod sync;
 mod web;
 
@@ -34,6 +35,8 @@ pub struct AppState {
     /// Accounts with a Binance history download running.
     pub history_running: std::sync::Mutex<std::collections::HashSet<i64>>,
     pub monitor: monitor::Monitor,
+    /// For browser push requests.
+    pub push_http: reqwest::Client,
 }
 
 pub fn now_ms() -> i64 {
@@ -114,6 +117,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/trips", get(history_api::trips))
         .route("/live", get(history_api::live))
         .route("/alerts", get(history_api::alerts))
+        .route("/push/key", get(push::public_key))
+        .route("/push", get(push::list).post(push::subscribe))
+        .route("/push/{id}", axum::routing::delete(push::remove))
+        .route("/push/{id}/test", post(push::test))
+        .route(
+            "/report",
+            get(history_api::report_preview).post(history_api::report_send),
+        )
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -165,6 +176,7 @@ async fn main() -> anyhow::Result<()> {
         syncing: Default::default(),
         history_running: Default::default(),
         monitor: Default::default(),
+        push_http: Default::default(),
     });
     tokio::spawn(sync::scheduler(state.clone()));
     tokio::spawn(monitor::run(state.clone()));
@@ -208,6 +220,7 @@ mod tests {
             syncing: Default::default(),
             history_running: Default::default(),
             monitor: Default::default(),
+            push_http: Default::default(),
         });
         (router(state.clone()), state, dir)
     }
@@ -466,5 +479,73 @@ mod tests {
         let (_, v, _) = call(&app, "GET", "/api/alerts", json!({}), Some(&c)).await;
         assert_eq!(v[0]["rule"], "daily_limit");
         assert!(v[0]["text"].as_str().unwrap().contains("单日亏损上限"));
+    }
+
+    #[tokio::test]
+    async fn push_devices_and_report() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let (st, v, _) = call(&app, "GET", "/api/push/key", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        let key = v["public_key"].as_str().unwrap().to_string();
+        let (_, v, _) = call(&app, "GET", "/api/push/key", json!({}), Some(&c)).await;
+        assert_eq!(v["public_key"], key.as_str(), "the key is kept");
+        let sub = json!({"endpoint": "https://push.example.net/x", "keys": {"p256dh": "BPq", "auth": "aa"}});
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/push",
+            json!({"subscription": sub, "label": "Firefox"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        // The same browser subscribing again replaces its entry.
+        call(
+            &app,
+            "POST",
+            "/api/push",
+            json!({"subscription": sub, "label": "Firefox"}),
+            Some(&c),
+        )
+        .await;
+        let (_, v, _) = call(&app, "GET", "/api/push", json!({}), Some(&c)).await;
+        assert_eq!(v.as_array().unwrap().len(), 1);
+        assert!(
+            v[0].get("secret").is_none() && !v.to_string().contains("push.example"),
+            "endpoints are not listed"
+        );
+        let stored: String = sqlx::query_scalar("SELECT secret FROM push_subscriptions")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert!(
+            !stored.contains("push.example"),
+            "the subscription is sealed"
+        );
+        let id = v[0]["id"].as_i64().unwrap();
+        let (st, _, _) = call(
+            &app,
+            "DELETE",
+            &format!("/api/push/{id}"),
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, v, _) = call(&app, "GET", "/api/report", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(v["text"]
+            .as_str()
+            .unwrap()
+            .contains("No trades closed today"));
     }
 }

@@ -2,6 +2,7 @@
 
 pub mod history;
 pub mod live;
+pub mod report;
 pub mod settings;
 pub mod stats;
 pub mod trips;

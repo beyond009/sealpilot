@@ -222,10 +222,6 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
 
 /// Store alerts and push them to every enabled channel.
 pub async fn send(state: &AppState, rules: &RuleSettings, alerts: Vec<Alert>) {
-    if alerts.is_empty() {
-        return;
-    }
-    let channels = enabled_channels(state).await;
     for a in alerts {
         let text = render(&a.message, &rules.alert_lang);
         let _ =
@@ -237,12 +233,125 @@ pub async fn send(state: &AppState, rules: &RuleSettings, alerts: Vec<Alert>) {
                 .bind(&text)
                 .execute(&state.db)
                 .await;
-        for (id, ch) in &channels {
-            if let Err(e) = ch.send("SealPilot", &text).await {
-                tracing::warn!("channel {id}: {e}");
-            }
+        deliver(state, "SealPilot", &text).await;
+    }
+}
+
+/// Send one message to every enabled channel and every browser that subscribed. Returns how many accepted it.
+pub async fn deliver(state: &AppState, title: &str, text: &str) -> usize {
+    let mut ok = 0;
+    for (id, ch) in enabled_channels(state).await {
+        match ch.send(title, text).await {
+            Ok(()) => ok += 1,
+            Err(e) => tracing::warn!("channel {id}: {e}"),
         }
     }
+    ok + crate::push::send_to(state, None, title, text).await
+}
+
+/// The daily report for the trading day containing `now`.
+pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64) -> Result<String> {
+    use sealpilot_core::history::tag_rules;
+    use sealpilot_core::report::{daily_report, ReportInput};
+    let day = day_start(now, rules.tz_offset_min);
+    let local = chrono::DateTime::from_timestamp_millis(day + rules.tz_offset_min as i64 * 60_000)
+        .unwrap_or_default();
+    let labels: BTreeMap<i64, String> =
+        sqlx::query_as::<_, (i64, String)>("SELECT id, label FROM accounts ORDER BY id")
+            .fetch_all(&state.db)
+            .await?
+            .into_iter()
+            .collect();
+    let view = state
+        .monitor
+        .view
+        .lock()
+        .expect("view lock")
+        .clone()
+        .filter(|v| v.day_start == day);
+    let day_pnl = match &view {
+        Some(v) => v
+            .streams
+            .keys()
+            .map(|id| {
+                let pnl = if v.failed.contains_key(id) {
+                    None
+                } else {
+                    v.day_pnl.get(id).copied()
+                };
+                (labels.get(id).cloned().unwrap_or_default(), pnl)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let all = sync::load_all_trips(state).await?;
+    let refs: Vec<&sealpilot_core::Trip> = all.iter().map(|(_, t)| t).collect();
+    let tags = tag_rules(&refs, rules, rules.tz_offset_min);
+    let mut closed: Vec<(String, &sealpilot_core::Trip, Vec<&'static str>)> = all
+        .iter()
+        .zip(tags)
+        .filter(|((_, t), _)| t.closed_ms >= day && t.closed_ms < day + sealpilot_core::live::DAY)
+        .map(|((a, t), tg)| (labels.get(a).cloned().unwrap_or_default(), t, tg))
+        .collect();
+    closed.sort_by_key(|(_, t, _)| t.closed_ms);
+    let alerts: BTreeMap<String, usize> = sqlx::query_as::<_, (String, i64)>(
+        "SELECT rule, COUNT(*) FROM alerts WHERE ts >= ? GROUP BY rule",
+    )
+    .bind(day)
+    .fetch_all(&state.db)
+    .await?
+    .into_iter()
+    .map(|(r, n)| (r, n as usize))
+    .collect();
+    let ls = load_state(state).await;
+    let open: Vec<(String, &LiveTrip)> = ls
+        .trips
+        .values()
+        .map(|t| (labels.get(&t.account).cloned().unwrap_or_default(), t))
+        .collect();
+    let input = ReportInput {
+        date: local.format("%Y-%m-%d").to_string(),
+        day_pnl,
+        daily_limit: rules.daily_loss_limit_usd,
+        closed,
+        alerts,
+        open,
+        now_ms: now,
+    };
+    Ok(daily_report(&input, &rules.alert_lang))
+}
+
+/// Send the daily report once per trading day, at the configured time.
+async fn maybe_report(state: &Arc<AppState>) -> Result<()> {
+    let rules = crate::api::load_rules(state)
+        .await
+        .map_err(|_| anyhow::anyhow!("cannot read the rules"))?;
+    let Some(at) = rules.report_minute() else {
+        return Ok(());
+    };
+    if !rules.daily_report {
+        return Ok(());
+    }
+    let now = now_ms();
+    let day = day_start(now, rules.tz_offset_min);
+    if (now - day) / 60_000 < at {
+        return Ok(());
+    }
+    let last: Option<String> =
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'last_report_day'")
+            .fetch_optional(&state.db)
+            .await?;
+    if last.as_deref() == Some(day.to_string().as_str()) {
+        return Ok(());
+    }
+    // Mark first: a failed send is not retried every minute.
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('last_report_day', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .bind(day.to_string())
+        .execute(&state.db)
+        .await?;
+    let text = build_report(state, &rules, now).await?;
+    deliver(state, "SealPilot", &text).await;
+    Ok(())
 }
 
 async fn enabled_channels(state: &AppState) -> Vec<(i64, HttpChannel)> {
@@ -462,6 +571,9 @@ pub async fn run(state: Arc<AppState>) {
         }
         if let Err(e) = check(&state).await {
             tracing::warn!("monitor check failed: {e:#}");
+        }
+        if let Err(e) = maybe_report(&state).await {
+            tracing::warn!("daily report failed: {e:#}");
         }
         tokio::select! {
             _ = tokio::time::sleep(POLL) => {}
