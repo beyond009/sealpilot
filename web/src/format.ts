@@ -39,3 +39,11 @@ export function tzOffset(): number {
 export function tone(v: number): string {
   return v > 0 ? "pos" : v < 0 ? "neg" : "";
 }
+
+/** A price with about `digits` significant figures, never in exponent form (118,074 not 1.1807e+5). */
+export function price(v: number, digits = 5): string {
+  if (!Number.isFinite(v)) return "—";
+  const a = Math.abs(v);
+  const decimals = a === 0 ? 0 : Math.max(0, digits - 1 - Math.floor(Math.log10(a)));
+  return v.toLocaleString("en-US", { minimumFractionDigits: Math.min(decimals, 12), maximumFractionDigits: Math.min(decimals, 12), useGrouping: a >= 10_000 });
+}

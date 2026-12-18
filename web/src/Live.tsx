@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type Account, type AlertRow, type Channel, type LiveView } from "./api";
-import { dateTime, holdText, money, pct, tone } from "./format";
+import { dateTime, holdText, money, pct, tone, price } from "./format";
 import { useLang, useT } from "./i18n";
 import { IconBell } from "./icons";
 import { rich } from "./rich";
@@ -105,8 +105,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     </td>
                     <td><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
                     <td className="r">{money(p.notional).replace("+", "")}</td>
-                    <td className="r">{p.entry.toPrecision(5)}</td>
-                    <td className="r">{p.mark.toPrecision(5)}</td>
+                    <td className="r">{price(p.entry)}</td>
+                    <td className="r">{price(p.mark)}</td>
                     <td className={`r strong ${tone(p.upl)}`}>{money(p.upl)}</td>
                     <td className="r">{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
                     <td className="r">{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
@@ -145,7 +145,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     {o.reduce_only && <span className="muted small"> · {t("reduceOnly")}</span>}
                   </td>
                   <td>{o.kind}</td>
-                  <td className="r">{o.px ? o.px.toPrecision(6) : "—"}</td>
+                  <td className="r">{o.px ? price(o.px, 6) : "—"}</td>
                   <td className="r">{o.qty}</td>
                 </tr>
               ))}

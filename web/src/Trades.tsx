@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { api, errorText, type Account, type TripRow } from "./api";
 import { ViewFilters, viewQuery, type View } from "./Dashboard";
-import { dateTime, holdText, money, tone } from "./format";
+import { dateTime, holdText, money, tone, price } from "./format";
 import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
@@ -125,8 +125,8 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                   {holdText(r.closed_ms - r.opened_ms, lang)}
                 </td>
                 <td className="r nowrap">
-                  {r.entry_px.toPrecision(5)}
-                  <span className="sub">→ {r.exit_px.toPrecision(5)}</span>
+                  {price(r.entry_px)}
+                  <span className="sub">→ {price(r.exit_px)}</span>
                 </td>
                 <td className="r">{money(r.notional).replace("+", "")}</td>
                 <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>

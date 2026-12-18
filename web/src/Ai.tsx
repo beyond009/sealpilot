@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type AiAnswer, type AiFeatures, type AiNote, type AiProtocol, type AiSettings, type AiView, type ChatTurn, type FillView } from "./api";
-import { dateTime, money } from "./format";
+import { dateTime, money, price } from "./format";
 import { useLang, useT } from "./i18n";
 import { Markdown } from "./md";
 
@@ -497,7 +497,7 @@ export function TradeDetail({ account, tradeKey, reviewOn, chart }: { account: n
                     {f.side === "sell" ? t("fillSell") : t("fillBuy")}
                     {f.maker ? <span className="muted small"> {t("fillMaker")}</span> : null}
                   </td>
-                  <td className="r">{f.px.toPrecision(6)}</td>
+                  <td className="r">{price(f.px, 6)}</td>
                   <td className="r">{f.qty}</td>
                   <td className="r">{money(-Math.abs(f.fee_usd))}</td>
                   <td className="r">{f.realized_usd ? money(f.realized_usd) : "—"}</td>
