@@ -1,0 +1,14 @@
+services:
+  sealpilot:
+    build: .
+    restart: unless-stopped
+    # Reachable only from this machine. Put a reverse proxy with HTTPS (Caddy, nginx) or a tunnel in front,
+    # and set SEALPILOT_SECURE_COOKIE=true when it serves HTTPS.
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+      SEALPILOT_SECURE_COOKIE: "false"
+    volumes:
+      - ./data:/app/data          # the SQLite database
+      - ./secrets:/app/secrets    # the master key: back it up separately from data/

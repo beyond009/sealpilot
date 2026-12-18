@@ -1,0 +1,398 @@
+//! SealPilot server: API + embedded web UI + (later) the live monitor, one SQLite file.
+
+mod api;
+mod auth;
+mod config;
+mod crypto;
+mod web;
+
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::SqlitePool;
+use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::Mutex;
+use tower_http::set_header::SetResponseHeaderLayer;
+
+pub struct AppState {
+    pub db: SqlitePool,
+    pub sealer: crypto::Sealer,
+    pub exchange: sealpilot_exchange::Client,
+    pub secure_cookie: bool,
+    /// One-time token required by the first-run setup; None once an admin exists.
+    pub setup_token: Mutex<Option<String>>,
+    pub login_failures: Mutex<Vec<Instant>>,
+}
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// JSON error: {"error": "...", "details": ...}. Messages never contain secrets.
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    message: String,
+    details: Option<Value>,
+}
+
+impl ApiError {
+    pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            details: None,
+        }
+    }
+    pub fn with_details(status: StatusCode, message: impl Into<String>, details: Value) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            details: Some(details),
+        }
+    }
+    pub fn internal() -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(e: sqlx::Error) -> Self {
+        tracing::error!("database: {e}");
+        Self::internal()
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let mut body = json!({"error": self.message});
+        if let Some(d) = self.details {
+            body["details"] = d;
+        }
+        (self.status, Json(body)).into_response()
+    }
+}
+
+pub fn router(state: Arc<AppState>) -> Router {
+    let api = Router::new()
+        .route("/session", get(auth::session_info))
+        .route("/setup", post(auth::setup))
+        .route("/login", post(auth::login))
+        .route("/logout", post(auth::logout))
+        .route("/accounts", get(api::list_accounts).post(api::add_account))
+        .route("/accounts/{id}", delete(api::delete_account))
+        .route("/settings/rules", get(api::get_rules).put(api::put_rules))
+        .route("/channels", get(api::list_channels).post(api::add_channel))
+        .route("/channels/{id}", delete(api::delete_channel))
+        .route("/channels/{id}/test", post(api::test_channel))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ));
+    Router::new()
+        .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
+        .nest("/api", api)
+        .fallback(web::serve)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
+        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")))
+        .layer(SetResponseHeaderLayer::overriding(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")))
+        .with_state(state)
+}
+
+pub async fn open_db(path: &std::path::Path) -> anyhow::Result<SqlitePool> {
+    let opts = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(4)
+        .connect_with(opts)
+        .await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    Ok(pool)
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+    let cfg = config::Config::from_env()?;
+    let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
+    let state = Arc::new(AppState {
+        db,
+        sealer: crypto::Sealer::new(&cfg.master_key),
+        exchange: sealpilot_exchange::Client::new(),
+        secure_cookie: cfg.secure_cookie,
+        setup_token: Mutex::new(None),
+        login_failures: Mutex::new(Vec::new()),
+    });
+    if !auth::user_exists(&state)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?
+    {
+        let token = auth::random_token()[..16].to_string();
+        tracing::warn!("first run: open the web UI and enter this setup token to create the admin password: {token}");
+        *state.setup_token.lock().await = Some(token);
+    }
+    let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
+    tracing::info!("listening on http://{}", cfg.bind);
+    axum::serve(listener, router(state))
+        .with_graceful_shutdown(shutdown())
+        .await?;
+    Ok(())
+}
+
+async fn shutdown() {
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    async fn app() -> (Router, Arc<AppState>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open_db(&dir.path().join("t.db")).await.unwrap();
+        let state = Arc::new(AppState {
+            db,
+            sealer: crypto::Sealer::new(&[1; 32]),
+            exchange: sealpilot_exchange::Client::new(),
+            secure_cookie: false,
+            setup_token: Mutex::new(Some("tok".into())),
+            login_failures: Mutex::new(Vec::new()),
+        });
+        (router(state.clone()), state, dir)
+    }
+
+    async fn call(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        body: Value,
+        cookie: Option<&str>,
+    ) -> (StatusCode, Value, Option<String>) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json");
+        if let Some(c) = cookie {
+            req = req.header("cookie", c);
+        }
+        let res = app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let set_cookie = res
+            .headers()
+            .get("set-cookie")
+            .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string());
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            set_cookie,
+        )
+    }
+
+    #[tokio::test]
+    async fn setup_login_and_guarded_routes() {
+        let (app, _, _d) = app().await;
+        let (st, v, _) = call(&app, "GET", "/api/session", json!({}), None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["setup_needed"], true);
+
+        let (st, _, _) = call(&app, "GET", "/api/accounts", json!({}), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "bad", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "short"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let cookie = cookie.unwrap();
+
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "another long pw"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        let (st, v, _) = call(&app, "GET", "/api/accounts", json!({}), Some(&cookie)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v, json!([]));
+
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"password": "wrong password"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, _, c2) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"password": "long enough pw"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(c2.is_some());
+    }
+
+    #[tokio::test]
+    async fn login_rate_limit() {
+        let (app, _, _d) = app().await;
+        call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        for _ in 0..5 {
+            call(
+                &app,
+                "POST",
+                "/api/login",
+                json!({"password": "nope nope nope"}),
+                None,
+            )
+            .await;
+        }
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/login",
+            json!({"password": "long enough pw"}),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn rules_round_trip_and_validation() {
+        let (app, _, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let (st, v, _) = call(&app, "GET", "/api/settings/rules", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["max_loss_usd"], 50.0);
+        let (st, _, _) = call(
+            &app,
+            "PUT",
+            "/api/settings/rules",
+            json!({"max_loss_usd": 0}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/settings/rules",
+            json!({"max_loss_usd": 80}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["max_loss_usd"], 80.0);
+    }
+
+    #[tokio::test]
+    async fn channel_secret_is_sealed_and_never_listed() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let (st, v, _) = call(&app, "POST", "/api/channels",
+            json!({"label": "phone", "config": {"kind": "telegram", "bot_token": "SECRET-TOKEN", "chat_id": "42"}}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let stored: String = sqlx::query_scalar("SELECT secret FROM channels")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert!(!stored.contains("SECRET-TOKEN"));
+        let (_, v, _) = call(&app, "GET", "/api/channels", json!({}), Some(&c)).await;
+        assert!(!v.to_string().contains("SECRET-TOKEN"));
+        assert_eq!(v[0]["kind"], "telegram");
+    }
+
+    #[tokio::test]
+    async fn security_headers_present() {
+        let (app, _, _d) = app().await;
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(res.headers().get("content-security-policy").is_some());
+        assert_eq!(res.headers().get("x-frame-options").unwrap(), "DENY");
+    }
+}

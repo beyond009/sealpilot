@@ -1,0 +1,124 @@
+//! Settings from the environment. Nothing here is ever logged except paths and the bind address.
+
+use anyhow::{bail, Context, Result};
+use base64::Engine;
+use rand::RngCore;
+use std::path::{Path, PathBuf};
+
+pub struct Config {
+    pub bind: String,
+    pub data_dir: PathBuf,
+    pub master_key: [u8; 32],
+    /// Mark the session cookie Secure (set when the UI is served over HTTPS).
+    pub secure_cookie: bool,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let bind = std::env::var("SEALPILOT_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
+        let data_dir =
+            PathBuf::from(std::env::var("SEALPILOT_DATA_DIR").unwrap_or_else(|_| "data".into()));
+        std::fs::create_dir_all(&data_dir)
+            .with_context(|| format!("create {}", data_dir.display()))?;
+        let master_key = match std::env::var("SEALPILOT_MASTER_KEY") {
+            Ok(v) if !v.trim().is_empty() => {
+                decode_key(v.trim()).context("SEALPILOT_MASTER_KEY")?
+            }
+            _ => {
+                let path = PathBuf::from(
+                    std::env::var("SEALPILOT_MASTER_KEY_FILE")
+                        .unwrap_or_else(|_| "secrets/master.key".into()),
+                );
+                load_or_create_key(&path)?
+            }
+        };
+        let secure_cookie = matches!(
+            std::env::var("SEALPILOT_SECURE_COOKIE").as_deref(),
+            Ok("1" | "true" | "yes")
+        );
+        Ok(Self {
+            bind,
+            data_dir,
+            master_key,
+            secure_cookie,
+        })
+    }
+}
+
+fn decode_key(s: &str) -> Result<[u8; 32]> {
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(s)
+        .context("not base64")?;
+    raw.try_into()
+        .map_err(|_| anyhow::anyhow!("must be 32 bytes, base64-encoded (openssl rand -base64 32)"))
+}
+
+/// Read the master key file, or create one with a random key on first start.
+fn load_or_create_key(path: &Path) -> Result<[u8; 32]> {
+    if path.exists() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(path)?.permissions().mode();
+            if mode & 0o077 != 0 {
+                bail!(
+                    "{} is readable by other users: chmod 600 it",
+                    path.display()
+                );
+            }
+        }
+        return decode_key(std::fs::read_to_string(path)?.trim())
+            .with_context(|| path.display().to_string());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut key = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut key);
+    let text = base64::engine::general_purpose::STANDARD.encode(key);
+    write_private(path, &text)?;
+    tracing::warn!(
+        "created a new master key at {}; back it up separately from the data folder: without it stored API keys cannot be read",
+        path.display()
+    );
+    Ok(key)
+}
+
+fn write_private(path: &Path, text: &str) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        f.write_all(text.as_bytes())?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, text)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_then_reloads_the_same_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("k/master.key");
+        let a = load_or_create_key(&p).unwrap();
+        let b = load_or_create_key(&p).unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn rejects_short_key() {
+        assert!(decode_key("c2hvcnQ=").is_err());
+    }
+}

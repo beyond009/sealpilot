@@ -1,0 +1,271 @@
+//! Accounts, rule settings and notification channels. Stored secrets are never returned.
+
+use crate::auth::Authed;
+use crate::{now_ms, ApiError, AppState};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::Json;
+use sealpilot_core::RuleSettings;
+use sealpilot_exchange::{Credentials, Exchange, ExchangeError};
+use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+// ---------- accounts ----------
+
+/// id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at
+type AccountRow = (i64, String, String, String, Option<i64>, i64, Option<i64>);
+
+pub async fn list_accounts(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<Value>, ApiError> {
+    let rows: Vec<AccountRow> =
+        sqlx::query_as("SELECT id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at FROM accounts ORDER BY id")
+            .fetch_all(&s.db)
+            .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(id, ex, label, kind, ip, created, sync)| json!({
+            "id": id, "exchange": ex, "label": label, "account_kind": kind,
+            "ip_restricted": ip.map(|v| v != 0), "created_at": created, "last_sync_at": sync,
+        }))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+pub struct NewAccount {
+    exchange: String,
+    label: String,
+    key: String,
+    secret: String,
+    #[serde(default)]
+    passphrase: Option<String>,
+}
+
+pub async fn add_account(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<NewAccount>,
+) -> Result<Json<Value>, ApiError> {
+    let ex = Exchange::parse(&b.exchange)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "exchange must be okx or binance"))?;
+    let label = b.label.trim();
+    if label.is_empty() || label.chars().count() > 40 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "label: 1 to 40 characters",
+        ));
+    }
+    let creds = Credentials {
+        key: b.key.trim().to_string(),
+        secret: b.secret.trim().to_string(),
+        passphrase: b
+            .passphrase
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty()),
+    };
+    if creds.key.is_empty() || creds.secret.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "key and secret are required",
+        ));
+    }
+    let check = s
+        .exchange
+        .check_key(ex, &creds)
+        .await
+        .map_err(exchange_error)?;
+    if !check.read_only {
+        return Err(ApiError::with_details(
+            StatusCode::BAD_REQUEST,
+            "only read-only keys are accepted",
+            json!(check.problems),
+        ));
+    }
+    let plain = serde_json::to_vec(&creds).map_err(|_| ApiError::internal())?;
+    let mut tx = s.db.begin().await?;
+    let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, ip_restricted, secret, created_at) VALUES (?, ?, ?, ?, '', ?)")
+        .bind(ex.as_str())
+        .bind(label)
+        .bind(&check.account_kind)
+        .bind(check.ip_restricted.map(i64::from))
+        .bind(now_ms())
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+    let sealed = s
+        .sealer
+        .seal(&format!("account:{id}"), &plain)
+        .map_err(|_| ApiError::internal())?;
+    sqlx::query("UPDATE accounts SET secret = ? WHERE id = ?")
+        .bind(sealed)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({
+        "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
+        "warning": (check.ip_restricted == Some(false)).then_some("bind this key to the server's IP on the exchange"),
+    })))
+}
+
+pub async fn delete_account(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let n = sqlx::query("DELETE FROM accounts WHERE id = ?")
+        .bind(id)
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such account"));
+    }
+    Ok(Json(json!({"ok": true})))
+}
+
+fn exchange_error(e: ExchangeError) -> ApiError {
+    match e {
+        ExchangeError::Restricted => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "the exchange blocks this server's location (HTTP 451); run SealPilot on a server in a supported region",
+        ),
+        ExchangeError::Refused(m) => ApiError::new(StatusCode::BAD_REQUEST, format!("the exchange refused the key: {m}")),
+        other => ApiError::new(StatusCode::BAD_GATEWAY, other.to_string()),
+    }
+}
+
+// ---------- rules ----------
+
+pub async fn load_rules(s: &AppState) -> Result<RuleSettings, ApiError> {
+    let v: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'rules'")
+        .fetch_optional(&s.db)
+        .await?;
+    Ok(v.and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
+}
+
+pub async fn get_rules(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<RuleSettings>, ApiError> {
+    Ok(Json(load_rules(&s).await?))
+}
+
+pub async fn put_rules(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(r): Json<RuleSettings>,
+) -> Result<Json<RuleSettings>, ApiError> {
+    let problems = r.problems();
+    if !problems.is_empty() {
+        return Err(ApiError::with_details(
+            StatusCode::BAD_REQUEST,
+            "invalid settings",
+            json!(problems),
+        ));
+    }
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('rules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .bind(serde_json::to_string(&r).map_err(|_| ApiError::internal())?)
+        .execute(&s.db)
+        .await?;
+    Ok(Json(r))
+}
+
+// ---------- channels ----------
+
+pub async fn list_channels(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<Value>, ApiError> {
+    let rows: Vec<(i64, String, String, i64)> =
+        sqlx::query_as("SELECT id, kind, label, enabled FROM channels ORDER BY id")
+            .fetch_all(&s.db)
+            .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(id, kind, label, enabled)| json!({"id": id, "kind": kind, "label": label, "enabled": enabled != 0}))
+        .collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+pub struct NewChannel {
+    label: String,
+    config: ChannelConfig,
+}
+
+pub async fn add_channel(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<NewChannel>,
+) -> Result<Json<Value>, ApiError> {
+    let label = b.label.trim();
+    if label.is_empty() || label.chars().count() > 40 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "label: 1 to 40 characters",
+        ));
+    }
+    let plain = serde_json::to_vec(&b.config).map_err(|_| ApiError::internal())?;
+    let mut tx = s.db.begin().await?;
+    let id =
+        sqlx::query("INSERT INTO channels (kind, label, secret, created_at) VALUES (?, ?, '', ?)")
+            .bind(b.config.kind())
+            .bind(label)
+            .bind(now_ms())
+            .execute(&mut *tx)
+            .await?
+            .last_insert_rowid();
+    let sealed = s
+        .sealer
+        .seal(&format!("channel:{id}"), &plain)
+        .map_err(|_| ApiError::internal())?;
+    sqlx::query("UPDATE channels SET secret = ? WHERE id = ?")
+        .bind(sealed)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id": id})))
+}
+
+pub async fn test_channel(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let sealed: Option<String> = sqlx::query_scalar("SELECT secret FROM channels WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?;
+    let sealed = sealed.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such channel"))?;
+    let plain = s
+        .sealer
+        .open(&format!("channel:{id}"), &sealed)
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let cfg: ChannelConfig = serde_json::from_slice(&plain).map_err(|_| ApiError::internal())?;
+    HttpChannel::new(cfg)
+        .send("SealPilot", "Test message: this channel works.")
+        .await
+        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+pub async fn delete_channel(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let n = sqlx::query("DELETE FROM channels WHERE id = ?")
+        .bind(id)
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such channel"));
+    }
+    Ok(Json(json!({"ok": true})))
+}

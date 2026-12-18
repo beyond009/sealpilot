@@ -1,0 +1,107 @@
+# SealPilot
+
+A self-hosted trading co-pilot. Connect your exchange accounts with **read-only** API keys and get a dashboard of
+your whole trading history, live rule alerts (no stop, adding to a loser, too many positions, daily loss limit, …)
+and a daily report — on your own server, with your keys never leaving it.
+
+> **Status: early development.** Milestone 1 (accounts, rules, alert channels, login) works.
+> History sync, the dashboard and the live monitor are next. See [DESIGN.md](DESIGN.md).
+
+[中文说明](#中文说明)
+
+## What it does
+
+- **Accounts**: OKX, Binance Portfolio Margin, Binance USDⓈ-M futures. Keys that can trade or withdraw are refused.
+- **Rules**: per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction,
+  pause after a win, required stop, no adding to losers. Each one can be switched off.
+- **Alerts**: Telegram, Discord, WeChat (via a WeCom group robot, ServerChan or PushPlus); email and browser push are planned.
+
+## Run it
+
+Requirements: Docker, and a server in a region your exchanges serve (Binance answers HTTP 451 to US addresses).
+
+```bash
+git clone <this repository> sealpilot && cd sealpilot
+docker compose up -d --build
+docker compose logs sealpilot | grep "setup token"
+```
+
+Open `http://127.0.0.1:8080` (through an SSH tunnel or your reverse proxy), enter the setup token from the log and
+choose the admin password.
+
+- The UI listens on `127.0.0.1` only. To reach it from elsewhere, put a reverse proxy with HTTPS in front
+  (or use `ssh -L 8080:127.0.0.1:8080 your-server`), and set `SEALPILOT_SECURE_COOKIE=true` behind HTTPS.
+- `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
+  **Back up both, separately.** Without the master key, stored keys cannot be read.
+
+### Exchange keys
+
+Create a key with **read permission only** and bind it to your server's IP:
+
+- OKX: API → Create API key → permission "Read" only → IP allowlist.
+- Binance: API Management → Create API → only "Enable Reading" → restrict access to trusted IPs.
+
+### Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `SEALPILOT_BIND` | `127.0.0.1:8080` | Address to listen on (`0.0.0.0:8080` inside Docker). |
+| `SEALPILOT_DATA_DIR` | `data` | Folder of the SQLite database. |
+| `SEALPILOT_MASTER_KEY_FILE` | `secrets/master.key` | Created on first start (mode 600). |
+| `SEALPILOT_MASTER_KEY` | — | Alternative: the key itself, base64 of 32 bytes. |
+| `SEALPILOT_SECURE_COOKIE` | `false` | Set `true` when served over HTTPS. |
+
+## Develop
+
+```bash
+cd web && npm ci && npm run build && cd ..   # the server embeds web/dist
+cargo test && cargo run -p sealpilot
+cd web && npm run dev                        # UI with hot reload, proxies /api to :8080
+```
+
+`scripts/check-leaks.sh` is a pre-commit check against committing secrets. Install it with
+`ln -s ../../scripts/check-leaks.sh .git/hooks/pre-commit`; set `SEALPILOT_DENYLIST` to a file of your own words
+that must never be committed (keep that file outside the repository).
+
+## Security
+
+- Read-only by design: the exchange clients implement read endpoints only, and keys with trade, transfer or
+  withdrawal permission are refused when added.
+- Stored secrets are sealed with AES-256-GCM, bound to their row.
+- One admin account, argon2 password hash, HttpOnly SameSite=Strict session cookie, failed-login limit,
+  strict Content-Security-Policy, no telemetry.
+
+Report security issues privately through the repository's security advisories.
+
+## License
+
+MIT
+
+---
+
+## 中文说明
+
+SealPilot 是一个自己部署的交易副驾驶：用**只读** API Key 连上你的交易所账户，它会在你自己的服务器上：
+
+- 把全部交易历史做成面板：资金曲线、月度盈亏、最大亏损、持仓时长、违反规则的代价；
+- 实时检查你的规则，违规时推送提醒：没挂止损、浮亏加仓、同方向仓位过多、到达单日亏损上限等；
+- 每天发一份日报。
+
+Key 只保存在你自己的服务器上，加密存放；能交易或提币的 Key 会被直接拒绝。
+
+**部署**：准备一台交易所支持地区的服务器（币安不对美国 IP 提供服务），装好 Docker，然后：
+
+```bash
+docker compose up -d --build
+docker compose logs sealpilot | grep "setup token"
+```
+
+用日志里的初始化口令打开 `http://127.0.0.1:8080`（通过 SSH 隧道或反向代理），设置管理员密码，然后：
+
+1. 添加交易所账户：只勾"读取"权限，并在交易所绑定服务器 IP；
+2. 设置规则；
+3. 添加提醒渠道：Telegram、Discord，或通过企业微信群机器人、Server酱、PushPlus 推送到微信。
+
+请分别备份 `data/`（数据库）和 `secrets/master.key`（主密钥）。丢了主密钥，保存的 Key 就读不出来了。
+
+**当前进度**：第一阶段（账户、规则、提醒渠道、登录）已完成；接下来是历史同步、面板和实时监控。

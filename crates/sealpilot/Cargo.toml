@@ -1,0 +1,34 @@
+[package]
+name = "sealpilot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sealpilot-core = { path = "../core" }
+sealpilot-exchange = { path = "../exchange" }
+sealpilot-notify = { path = "../notify" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+base64.workspace = true
+sha2.workspace = true
+hex.workspace = true
+chrono.workspace = true
+axum = "0.8"
+axum-extra = { version = "0.10", features = ["cookie"] }
+tower-http = { version = "0.6", features = ["trace", "set-header"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+aes-gcm = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+rust-embed = "8"
+mime_guess = "2"
+time = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
