@@ -6,7 +6,7 @@ self.addEventListener("push", (event) => {
   } catch {
     if (event.data) data.body = event.data.text();
   }
-  event.waitUntil(self.registration.showNotification(data.title, { body: data.body, tag: undefined, renotify: false }));
+  event.waitUntil(self.registration.showNotification(data.title, { body: data.body, icon: "/icon-192.png", badge: "/icon-192.png", tag: undefined, renotify: false }));
 });
 
 self.addEventListener("notificationclick", (event) => {

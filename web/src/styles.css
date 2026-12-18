@@ -35,6 +35,8 @@ button { font: inherit; cursor: pointer; border: 0; border-radius: 6px; padding:
 button:disabled { opacity: 0.6; cursor: default; }
 button.link { background: none; color: var(--accent); padding: 4px 6px; }
 button.link.danger { color: var(--danger); }
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.gate-logo { display: block; margin: 0 auto 12px; }
 .shell header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
 .shell nav { display: flex; gap: 4px; }
 .tab { background: none; color: var(--muted); }

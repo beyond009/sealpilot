@@ -67,6 +67,7 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   };
   return (
     <main className="gate">
+      <img className="gate-logo" src="/logo.svg" alt="" width={56} height={56} />
       <h1>{t("appName")}</h1>
       <p className="muted">{t("tagline")}</p>
       <form className="card" onSubmit={submit}>
@@ -117,7 +118,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   return (
     <div className="shell">
       <header>
-        <strong>{t("appName")}</strong>
+        <strong className="brand"><img src="/favicon.svg" alt="" width={26} height={26} />{t("appName")}</strong>
         <nav>
           {PAGES.map((p) => (
             <button key={p} className={page === p ? "tab active" : "tab"} onClick={() => setPage(p)}>
