@@ -1,5 +1,5 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { api, errorText, type Account, type TripRow } from "./api";
+import { api, errorText, type Account, type RuleSettings, type TripRow } from "./api";
 import { dateTime, money, num, pct, shortDate, tone } from "./format";
 import { useLang } from "./i18n";
 import { rich } from "./rich";
@@ -9,10 +9,6 @@ import "./trial.css";
 const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
 
 export type TrialSettings = {
-  max_loss_usd: number;
-  max_hold_hours: number;
-  daily_loss_limit_usd: number | null;
-  cooldown_after_win_min: number;
   stop_grace_min: number;
   min_profit_factor: number;
   max_taker_share: number;
@@ -50,7 +46,19 @@ export type Scorecard = {
   violations: Violation[];
   no_fill_details: number;
   verdict: Verdict | null;
+  thresholds: Thresholds;
 };
+/** The rules page's limits the scorecard was worked out with. */
+type Thresholds = {
+  max_loss_usd: number;
+  max_hold_hours: number;
+  daily_loss_limit_usd: number;
+  cooldown_after_win_min: number;
+  tz_offset_min: number;
+  tz_name: string | null;
+  changed_at: number | null;
+};
+type Limits = TrialSettings & Thresholds;
 type Full = { trial: TrialInfo; card: Scorecard | null; trips: TripRow[] };
 type PastRow = { trial: TrialInfo; verdict: Verdict | null; trades: number | null; net: number | null };
 type Overview = { active: Full | null; past: PastRow[]; defaults: TrialSettings };
@@ -109,10 +117,11 @@ const TEXT = {
     target: "Trades (whichever comes first)",
     accounts: "Accounts",
     allAccounts: "All accounts",
-    s_max_loss_usd: "Largest net loss per trade (USD)",
-    s_max_hold_hours: "Longest hold (hours)",
-    s_daily_loss_limit_usd: "Daily loss limit (USD, empty = 3 × per-trade)",
-    s_cooldown_after_win_min: "Cooldown after a win (min)",
+    fromRules: "From the rules page",
+    editOnRules: "Change on the rules page",
+    limits: "per-trade loss {x} · longest hold {h} h · daily loss {d} · cooldown after a win {m} min",
+    dayCut: "days cut at {tz} midnight",
+    rulesChanged: "The rules page's limits or time zone changed on {t}: the whole scorecard is worked out again with the values now set.",
     s_stop_grace_min: "Stop required within (min)",
     s_min_profit_factor: "Profit factor needed",
     s_max_taker_share: "Largest taker share (%)",
@@ -184,10 +193,11 @@ const TEXT = {
     target: "目标笔数（先到者结束）",
     accounts: "统计的账户",
     allAccounts: "全部账户",
-    s_max_loss_usd: "单笔最大净亏损（USD）",
-    s_max_hold_hours: "最长持仓（小时）",
-    s_daily_loss_limit_usd: "单日亏损上限（USD，留空 = 单笔上限 ×3）",
-    s_cooldown_after_win_min: "盈利后冷却期（分钟）",
+    fromRules: "取自规则页",
+    editOnRules: "在规则页修改",
+    limits: "单笔净亏损上限 {x} · 最长持仓 {h} 小时 · 单日亏损上限 {d} · 盈利后冷却 {m} 分钟",
+    dayCut: "单日按 {tz} 切分",
+    rulesChanged: "规则页的阈值或时区在 {t} 改过，整张记分卡已按现在的值重新计算。",
     s_stop_grace_min: "开仓后多久内必须挂止损（分钟）",
     s_min_profit_factor: "盈利因子达标线",
     s_max_taker_share: "吃单占比上限（%）",
@@ -214,11 +224,10 @@ const TEXT = {
 type T = (typeof TEXT)["en"];
 const fill = (s: string, v: Record<string, string | number>) => Object.entries(v).reduce((a, [k, x]) => a.split(`{${k}}`).join(String(x)), s);
 
-function metricName(T: T, id: string, s: TrialSettings): string {
-  const daily = s.daily_loss_limit_usd ?? s.max_loss_usd * 3;
+function metricName(T: T, id: string, s: Limits): string {
   return fill((T as Record<string, string>)[`m_${id}`] ?? id, {
     m: id === "stop_cover" ? s.stop_grace_min : s.cooldown_after_win_min,
-    x: id === "daily_limit" ? `$${daily}` : `$${s.max_loss_usd}`,
+    x: id === "daily_limit" ? `$${plain(s.daily_loss_limit_usd)}` : `$${plain(s.max_loss_usd)}`,
     h: s.max_hold_hours,
   });
 }
@@ -235,6 +244,31 @@ function metricLine(m: Metric): string {
   if (m.id === "profit_factor") return `≥ ${num(m.target, 2)}`;
   if (m.id === "taker_share") return `< ${pct(m.target)}`;
   return "0";
+}
+
+/** 300, 1,500, 0.5: no trailing zeros. */
+const plain = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+function utcText(o: number): string {
+  const sign = o < 0 ? "−" : "+";
+  const a = Math.abs(o);
+  return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
+}
+
+/** "UTC+8 (Asia/Shanghai)": where the trading day is cut. */
+function zoneText(T: T, th: { tz_offset_min: number; tz_name: string | null }): string {
+  const u = utcText(th.tz_offset_min);
+  if (!th.tz_name) return u;
+  return lang(T) === "zh" ? `${u}，${th.tz_name}` : `${u}, ${th.tz_name}`;
+}
+
+function limitsText(T: T, th: { max_loss_usd: number; max_hold_hours: number; daily_loss_limit_usd: number; cooldown_after_win_min: number }): string {
+  return fill(T.limits, {
+    x: `$${plain(th.max_loss_usd)}`,
+    h: plain(th.max_hold_hours),
+    d: `$${plain(th.daily_loss_limit_usd)}`,
+    m: plain(th.cooldown_after_win_min),
+  });
 }
 
 function StatusCell({ T, m, s }: { T: T; m: Metric; s: TrialSettings }) {
@@ -348,11 +382,11 @@ const lang = (T: T) => (T === TEXT.zh ? "zh" : "en");
 
 function Card({ T, full, accounts }: { T: T; full: Full; accounts: Account[] }) {
   const card = full.card;
-  const s = full.trial.settings;
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
   if (!card) return null;
+  const s: Limits = { ...full.trial.settings, ...card.thresholds };
   // One row per trade, newest first, with every rule it broke (or only the chosen one).
   const groupsOf: (Violation & { items: Violation[] })[] = [];
   for (const v of card.violations) {
@@ -432,6 +466,15 @@ function Card({ T, full, accounts }: { T: T; full: Full; accounts: Account[] }) 
           </tbody>
         </table>
         {card.no_fill_details > 0 && <p className="muted small trial-note">{fill(T.noFacts, { n: card.no_fill_details })}</p>}
+        <p className="muted small trial-note">
+          {T.fromRules}
+          {lang(T) === "zh" ? "：" : ": "}
+          {limitsText(T, card.thresholds)} · {fill(T.dayCut, { tz: zoneText(T, card.thresholds) })} ·{" "}
+          <a href="#rules">{T.editOnRules}</a>
+        </p>
+        {card.thresholds.changed_at !== null && card.thresholds.changed_at > card.start_ms && (
+          <p className="small trial-note trial-changed">{fill(T.rulesChanged, { t: dateTime(card.thresholds.changed_at) })}</p>
+        )}
       </div>
       <div className="card">
         <div className="card-head">
@@ -485,17 +528,13 @@ function Card({ T, full, accounts }: { T: T; full: Full; accounts: Account[] }) 
 }
 
 const NUMS: (keyof TrialSettings)[] = [
-  "max_loss_usd",
-  "max_hold_hours",
-  "daily_loss_limit_usd",
-  "cooldown_after_win_min",
   "stop_grace_min",
   "min_profit_factor",
   "max_taker_share",
   "min_trades",
   "equity_floor_usd",
 ];
-const OPTIONAL: (keyof TrialSettings)[] = ["daily_loss_limit_usd", "equity_floor_usd"];
+const OPTIONAL: (keyof TrialSettings)[] = ["equity_floor_usd"];
 
 function dayStart(s: string): number {
   const [y, m, d] = s.split("-").map(Number);
@@ -529,14 +568,14 @@ function SettingsForm({
   );
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rules, setRules] = useState<RuleSettings | null>(null);
+  useEffect(() => {
+    api<RuleSettings>("GET", "/settings/rules").then(setRules, () => setRules(null));
+  }, []);
 
   const settings = (): TrialSettings => {
     const n = (k: keyof TrialSettings) => Number(vals[k]);
     return {
-      max_loss_usd: n("max_loss_usd"),
-      max_hold_hours: n("max_hold_hours"),
-      daily_loss_limit_usd: vals.daily_loss_limit_usd.trim() === "" ? null : n("daily_loss_limit_usd"),
-      cooldown_after_win_min: n("cooldown_after_win_min"),
       stop_grace_min: n("stop_grace_min"),
       min_profit_factor: n("min_profit_factor"),
       max_taker_share: n("max_taker_share") / 100,
@@ -602,6 +641,15 @@ function SettingsForm({
           </label>
         ))}
       </fieldset>
+      {rules && (
+        <div className="trial-rules">
+          <span className="muted">{T.fromRules}</span>
+          <span>
+            {limitsText(T, rules)} · {fill(T.dayCut, { tz: zoneText(T, rules) })}
+          </span>
+          <a href="#rules">{T.editOnRules}</a>
+        </div>
+      )}
       <div className="grid">
         {NUMS.map((k) => (
           <label key={k}>

@@ -9,7 +9,7 @@ import { FlagGlyph } from "./RuleFlag";
 import { Trades } from "./Trades";
 import { Trial } from "./Trial";
 import { AiPage } from "./Ai";
-import { tzOffset } from "./format";
+import { allZones, browserZone } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 
@@ -150,6 +150,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setPageState(p);
   };
   useEffect(() => {
+    // The day is cut in the browser's time zone unless one was set by hand on the rules page.
+    api("PUT", "/settings/tz", { name: browserZone() }).catch(() => {});
+  }, []);
+  useEffect(() => {
     const back = () => setPageState(pageFromHash());
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
@@ -269,16 +273,13 @@ const NUM_FIELDS: (keyof RuleSettings)[] = [
   "remind_min",
 ];
 
-// Every offset in use around the world, in minutes east of UTC.
-const TZ_OPTIONS = [-720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120, -60, 0, 60, 120, 180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630, 660, 720, 765, 780, 840];
-
 function tzName(m: number): string {
   const sign = m < 0 ? "−" : "+";
   const a = Math.abs(m);
   return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
 }
 
-const browserTz = tzOffset();
+const browserTz = browserZone();
 
 function Rules() {
   const t = useT();
@@ -356,10 +357,11 @@ function Rules() {
           <div className="grid">
             <label>
               {t("f_tz")}
-              <select value={r.tz_offset_min} onChange={(e) => setR({ ...r, tz_offset_min: Number(e.target.value) })}>
-                {TZ_OPTIONS.map((m) => (
-                  <option key={m} value={m}>
-                    {tzName(m)}
+              <select value={r.tz_name ?? ""} onChange={(e) => setR({ ...r, tz_name: e.target.value, tz_source: "manual" })}>
+                {!r.tz_name && <option value="">{tzName(r.tz_offset_min)}</option>}
+                {allZones(r.tz_name, browserTz).map((z) => (
+                  <option key={z} value={z}>
+                    {z}
                   </option>
                 ))}
               </select>
@@ -371,11 +373,17 @@ function Rules() {
                 <option value="zh">中文</option>
               </select>
             </label>
-            {browserTz !== r.tz_offset_min && (
-              <button type="button" className="link" onClick={() => setR({ ...r, tz_offset_min: browserTz })}>
-                {t("useBrowserTz", { tz: tzName(browserTz) })}
-              </button>
-            )}
+            <p className="muted small wide tz-now">
+              {t("tzNow", { tz: tzName(r.tz_offset_min), zone: r.tz_name ?? "—", src: t(`tzSrc_${r.tz_source}`) })}
+              {r.tz_source === "manual" && r.tz_name !== browserTz && (
+                <>
+                  {" "}
+                  <button type="button" className="link" onClick={() => setR({ ...r, tz_name: browserTz, tz_source: "browser" })}>
+                    {t("useBrowserTz", { tz: browserTz })}
+                  </button>
+                </>
+              )}
+            </p>
           </div>
           <label className="toggle-row">
             <span>{t("f_push_orders")}</span>

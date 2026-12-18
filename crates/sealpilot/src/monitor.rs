@@ -406,7 +406,11 @@ pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64)
         .map(|t| (labels.get(&t.account).cloned().unwrap_or_default(), t))
         .collect();
     let input = ReportInput {
-        date: local.format("%Y-%m-%d").to_string(),
+        date: format!(
+            "{} ({})",
+            local.format("%Y-%m-%d"),
+            sealpilot_core::settings::utc_label(rules.tz_offset_min)
+        ),
         day_pnl,
         daily_limit: rules.daily_loss_limit_usd,
         closed,

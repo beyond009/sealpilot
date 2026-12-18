@@ -189,12 +189,60 @@ fn exchange_error(e: ExchangeError) -> ApiError {
 
 // ---------- rules ----------
 
-pub async fn load_rules(s: &AppState) -> Result<RuleSettings, ApiError> {
+/// The offset east of UTC, in minutes, of an IANA zone at a moment (daylight saving included).
+pub fn zone_offset(name: &str, at_ms: i64) -> Option<i32> {
+    use chrono::Offset;
+    let tz: chrono_tz::Tz = name.parse().ok()?;
+    let t = chrono::DateTime::from_timestamp_millis(at_ms)?;
+    Some(t.with_timezone(&tz).offset().fix().local_minus_utc() / 60)
+}
+
+async fn stored_rules(s: &AppState) -> Result<RuleSettings, ApiError> {
     let v: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'rules'")
         .fetch_optional(&s.db)
         .await?;
     Ok(v.and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default())
+}
+
+/// The rules, with the offset of a named zone worked out for now.
+pub async fn load_rules(s: &AppState) -> Result<RuleSettings, ApiError> {
+    let mut r = stored_rules(s).await?;
+    if let Some(o) = r.tz_name.as_deref().and_then(|n| zone_offset(n, now_ms())) {
+        r.tz_offset_min = o;
+    }
+    Ok(r)
+}
+
+/// When the limits a trial reads from the rules (and where the day is cut) last changed.
+pub async fn thresholds_changed_at(s: &AppState) -> Option<i64> {
+    let v: String =
+        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'rule_thresholds_changed_at'")
+            .fetch_optional(&s.db)
+            .await
+            .ok()??;
+    v.parse().ok()
+}
+
+/// Save the rules; note the time if a limit the trial scorecard uses, or the day's cut, changed.
+async fn save_rules(s: &AppState, old: &RuleSettings, r: &RuleSettings) -> Result<(), ApiError> {
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('rules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .bind(serde_json::to_string(r).map_err(|_| ApiError::internal())?)
+        .execute(&s.db)
+        .await?;
+    let changed = old.max_loss_usd != r.max_loss_usd
+        || old.max_hold_hours != r.max_hold_hours
+        || old.daily_loss_limit_usd != r.daily_loss_limit_usd
+        || old.cooldown_after_win_min != r.cooldown_after_win_min
+        || old.tz_offset_min != r.tz_offset_min;
+    if changed {
+        sqlx::query("INSERT INTO settings (key, value) VALUES ('rule_thresholds_changed_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+            .bind(now_ms().to_string())
+            .execute(&s.db)
+            .await?;
+    }
+    crate::monitor::kick(s);
+    Ok(())
 }
 
 pub async fn get_rules(
@@ -207,9 +255,15 @@ pub async fn get_rules(
 pub async fn put_rules(
     _: Authed,
     State(s): State<Arc<AppState>>,
-    Json(r): Json<RuleSettings>,
+    Json(mut r): Json<RuleSettings>,
 ) -> Result<Json<RuleSettings>, ApiError> {
-    let problems = r.problems();
+    let mut problems = r.problems();
+    if let Some(n) = r.tz_name.as_deref() {
+        match zone_offset(n, now_ms()) {
+            Some(o) => r.tz_offset_min = o,
+            None => problems.push("tz_name is not a known time zone"),
+        }
+    }
     if !problems.is_empty() {
         return Err(ApiError::with_details(
             StatusCode::BAD_REQUEST,
@@ -217,11 +271,34 @@ pub async fn put_rules(
             json!(problems),
         ));
     }
-    sqlx::query("INSERT INTO settings (key, value) VALUES ('rules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-        .bind(serde_json::to_string(&r).map_err(|_| ApiError::internal())?)
-        .execute(&s.db)
-        .await?;
-    crate::monitor::kick(&s);
+    let old = load_rules(&s).await?;
+    save_rules(&s, &old, &r).await?;
+    Ok(Json(r))
+}
+
+#[derive(Deserialize)]
+pub struct BrowserZone {
+    name: String,
+}
+
+/// The browser's time zone, sent when the app opens. Used unless a zone was set by hand.
+pub async fn put_browser_zone(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(z): Json<BrowserZone>,
+) -> Result<Json<RuleSettings>, ApiError> {
+    let old = load_rules(&s).await?;
+    if old.tz_source == "manual" || old.tz_name.as_deref() == Some(z.name.as_str()) {
+        return Ok(Json(old));
+    }
+    let Some(o) = zone_offset(&z.name, now_ms()) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "unknown time zone"));
+    };
+    let mut r = old.clone();
+    r.tz_name = Some(z.name);
+    r.tz_source = "browser".into();
+    r.tz_offset_min = o;
+    save_rules(&s, &old, &r).await?;
     Ok(Json(r))
 }
 

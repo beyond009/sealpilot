@@ -1,16 +1,13 @@
 // The trial page in the demo: a period that started 30 days before NOW, scored from the made-up trades
 // the way the server does it (counted trades, broken rules, profit factor, taker share).
+import type { RuleSettings } from "../api";
 import { NOW, TRIPS } from "./data";
 
 const DAY = 86_400_000;
 const METRIC_RULES = ["loss_cap", "long_hold", "add_loser", "daily_limit", "win_rush"];
 
-export function demoTrial() {
+export function demoTrial(rules: RuleSettings) {
   const settings = {
-    max_loss_usd: 50,
-    max_hold_hours: 48,
-    daily_loss_limit_usd: null,
-    cooldown_after_win_min: 30,
     stop_grace_min: 5,
     min_profit_factor: 1.3,
     max_taker_share: 0.5,
@@ -57,6 +54,15 @@ export function demoTrial() {
     violations,
     no_fill_details: n - withFacts.length,
     verdict: null,
+    thresholds: {
+      max_loss_usd: rules.max_loss_usd,
+      max_hold_hours: rules.max_hold_hours,
+      daily_loss_limit_usd: rules.daily_loss_limit_usd,
+      cooldown_after_win_min: rules.cooldown_after_win_min,
+      tz_offset_min: rules.tz_offset_min,
+      tz_name: rules.tz_name,
+      changed_at: null,
+    },
   };
   return { active: { trial, card, trips }, past: [], defaults: settings };
 }

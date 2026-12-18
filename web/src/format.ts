@@ -30,6 +30,17 @@ export function holdText(ms: number, lang: "en" | "zh"): string {
   return lang === "zh" ? `${Math.round(ms / 60000)} 分钟` : `${Math.round(ms / 60000)} min`;
 }
 
+/** This browser's IANA time zone, e.g. "Asia/Shanghai". */
+export function browserZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** Every IANA zone the browser knows, the given ones included. */
+export function allZones(...keep: (string | null | undefined)[]): string[] {
+  const known = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+  return [...new Set([...known, "UTC", ...keep.filter((z): z is string => !!z)])].sort();
+}
+
 /** Minutes east of UTC, as the server expects. */
 export function tzOffset(): number {
   return -new Date().getTimezoneOffset();

@@ -236,6 +236,12 @@ pub(crate) async fn report_line(s: &AppState, lang: &str) -> Option<String> {
     } else {
         format!("{days} days left")
     });
+    let tz = sealpilot_core::settings::utc_label(c.thresholds.tz_offset_min);
+    parts.push(if zh {
+        format!("单日按 {tz} 计")
+    } else {
+        format!("days cut at {tz} midnight")
+    });
     Some(parts.join(" · "))
 }
 
@@ -251,7 +257,8 @@ pub async fn card(
         .map_err(|_| ApiError::internal())?;
     let spec = row.spec();
     let cover = stop_cover(s).await;
-    let c = score(&spec, &trips, cover.as_ref(), now, rules.tz_offset_min);
+    let mut c = score(&spec, &trips, cover.as_ref(), now, &rules);
+    c.thresholds.changed_at = crate::api::thresholds_changed_at(s).await;
     let rows = counted(&spec, &trips)
         .into_iter()
         .map(|(a, t)| {

@@ -101,6 +101,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/accounts", get(api::list_accounts).post(api::add_account))
         .route("/accounts/{id}", delete(api::delete_account))
         .route("/settings/rules", get(api::get_rules).put(api::put_rules))
+        .route("/settings/tz", axum::routing::put(api::put_browser_zone))
         .route(
             "/custom-rules",
             get(custom_rules::list).post(custom_rules::create),
@@ -471,7 +472,7 @@ mod tests {
 
     #[tokio::test]
     async fn rules_round_trip_and_validation() {
-        let (app, _, _d) = app().await;
+        let (app, state, _d) = app().await;
         let (_, _, cookie) = call(
             &app,
             "POST",
@@ -503,6 +504,51 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["max_loss_usd"], 80.0);
+
+        // Time zone: UTC until the browser says, the browser's zone until one is set by hand.
+        assert_eq!(v["tz_source"], "default");
+        let (_, v, _) = call(
+            &app,
+            "PUT",
+            "/api/settings/tz",
+            json!({"name": "Asia/Shanghai"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(
+            (
+                v["tz_name"].as_str(),
+                v["tz_source"].as_str(),
+                v["tz_offset_min"].as_i64()
+            ),
+            (Some("Asia/Shanghai"), Some("browser"), Some(480))
+        );
+        let (st, _, _) = call(
+            &app,
+            "PUT",
+            "/api/settings/tz",
+            json!({"name": "Mars/Base"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let mut manual = v.clone();
+        manual["tz_name"] = json!("America/New_York");
+        manual["tz_source"] = json!("manual");
+        let (st, v, _) = call(&app, "PUT", "/api/settings/rules", manual, Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(matches!(v["tz_offset_min"].as_i64(), Some(-300 | -240)));
+        let (_, v, _) = call(
+            &app,
+            "PUT",
+            "/api/settings/tz",
+            json!({"name": "Asia/Shanghai"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v["tz_name"], "America/New_York");
+        // The time zone and the 80 above both count as limit changes for the trial scorecard.
+        assert!(api::thresholds_changed_at(&state).await.is_some());
     }
 
     #[tokio::test]

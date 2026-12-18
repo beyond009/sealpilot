@@ -38,6 +38,10 @@ export type Account = {
 
 export type RuleSettings = {
   tz_offset_min: number;
+  /** IANA zone the day follows; null = the fixed offset. */
+  tz_name: string | null;
+  /** "default": UTC, the browser has not been asked yet; "browser": follows it; "manual": set by hand. */
+  tz_source: "default" | "browser" | "manual";
   alert_lang: "en" | "zh";
   push_orders: boolean;
   daily_report: boolean;

@@ -10,6 +10,8 @@ const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message se
 
 let rules: RuleSettings = {
   tz_offset_min: -new Date().getTimezoneOffset(),
+  tz_name: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  tz_source: "browser",
   alert_lang: "en",
   push_orders: false,
   daily_report: true,
@@ -145,7 +147,9 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "POST /push":
       throw new Refused(DEMO_NOTE);
     case "GET /trial":
-      return demoTrial();
+      return demoTrial(rules);
+    case "PUT /settings/tz":
+      return rules;
     case "GET /custom-rules":
       return customRules;
     case "GET /custom-rules/spec":

@@ -7,17 +7,11 @@ use crate::{Dir, RuleSettings, RuleSwitches, Trip};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Thresholds. The defaults are generic (the built-in rule defaults); the user sets their own.
+/// What the trial judges beyond the rules page. The per-trade loss, holding time, daily loss and
+/// cooldown after a win are the rules page's own (one place to set them), read when scoring.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TrialSettings {
-    /// Largest net loss (fees and funding included) allowed on one trade, USD.
-    pub max_loss_usd: f64,
-    pub max_hold_hours: f64,
-    /// No new position once the day's realized loss reaches this; None = 3 × `max_loss_usd`.
-    pub daily_loss_limit_usd: Option<f64>,
-    /// After a winning trade, no larger position for this long.
-    pub cooldown_after_win_min: f64,
     /// A position must have a full stop within this many minutes of opening.
     pub stop_grace_min: f64,
     /// Profit factor after costs needed to show an edge.
@@ -32,13 +26,8 @@ pub struct TrialSettings {
 
 impl Default for TrialSettings {
     fn default() -> Self {
-        let r = RuleSettings::default();
         Self {
-            max_loss_usd: r.max_loss_usd,
-            max_hold_hours: r.max_hold_hours,
-            daily_loss_limit_usd: None,
-            cooldown_after_win_min: r.cooldown_after_win_min,
-            stop_grace_min: r.no_stop_grace_min,
+            stop_grace_min: RuleSettings::default().no_stop_grace_min,
             min_profit_factor: 1.3,
             max_taker_share: 0.5,
             min_trades: 30,
@@ -48,25 +37,9 @@ impl Default for TrialSettings {
 }
 
 impl TrialSettings {
-    pub fn daily_limit(&self) -> f64 {
-        self.daily_loss_limit_usd.unwrap_or(self.max_loss_usd * 3.0)
-    }
-
     pub fn problems(&self) -> Vec<&'static str> {
         let mut p = Vec::new();
         let pos = |x: f64| x.is_finite() && x > 0.0;
-        if !pos(self.max_loss_usd) {
-            p.push("max_loss_usd");
-        }
-        if !pos(self.max_hold_hours) {
-            p.push("max_hold_hours");
-        }
-        if self.daily_loss_limit_usd.is_some_and(|x| !pos(x)) {
-            p.push("daily_loss_limit_usd");
-        }
-        if !(self.cooldown_after_win_min.is_finite() && self.cooldown_after_win_min >= 0.0) {
-            p.push("cooldown_after_win_min");
-        }
         if !(self.stop_grace_min.is_finite() && self.stop_grace_min >= 0.0) {
             p.push("stop_grace_min");
         }
@@ -84,30 +57,40 @@ impl TrialSettings {
         }
         p
     }
+}
 
-    /// The built-in history checks, with only the ones the scorecard uses switched on.
-    fn rule_settings(&self) -> RuleSettings {
-        RuleSettings {
-            max_loss_usd: self.max_loss_usd,
-            max_hold_hours: self.max_hold_hours,
-            daily_loss_limit_usd: self.daily_limit(),
-            cooldown_after_win_min: self.cooldown_after_win_min,
-            enabled: RuleSwitches {
-                no_stop: false,
-                risk_cap: false,
-                open_risk: false,
-                add_loser: true,
-                long_hold: true,
-                crowded: false,
-                win_rush: true,
-                daily_limit: true,
-                loss_cap: true,
-                liquidation: false,
-                off_list: false,
-            },
-            ..RuleSettings::default()
-        }
+/// The rules page's checks, with only the ones the scorecard uses switched on.
+fn checks(rules: &RuleSettings) -> RuleSettings {
+    RuleSettings {
+        enabled: RuleSwitches {
+            no_stop: false,
+            risk_cap: false,
+            open_risk: false,
+            add_loser: true,
+            long_hold: true,
+            crowded: false,
+            win_rush: true,
+            daily_limit: true,
+            loss_cap: true,
+            liquidation: false,
+            off_list: false,
+        },
+        ..rules.clone()
     }
+}
+
+/// The rules page's limits a scorecard was computed with, shown with it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Thresholds {
+    pub max_loss_usd: f64,
+    pub max_hold_hours: f64,
+    pub daily_loss_limit_usd: f64,
+    pub cooldown_after_win_min: f64,
+    /// The day is cut at local midnight of this offset (minutes east of UTC).
+    pub tz_offset_min: i32,
+    pub tz_name: Option<String>,
+    /// When these were last changed on the rules page (None: not known); the caller fills it in.
+    pub changed_at: Option<i64>,
 }
 
 /// What the user set up.
@@ -213,6 +196,7 @@ pub struct Scorecard {
     /// Trades without fill details (adds and taker share unknown).
     pub no_fill_details: usize,
     pub verdict: Option<Verdict>,
+    pub thresholds: Thresholds,
 }
 
 /// What the monitor saw of one position's stops, recorded when the position closed.
@@ -265,7 +249,7 @@ pub fn score(
     trips: &[(i64, Trip)],
     cover: Option<&StopCover>,
     now: i64,
-    tz_offset_min: i32,
+    rules: &RuleSettings,
 ) -> Scorecard {
     let s = &spec.settings;
     let mine: Vec<&(i64, Trip)> = trips
@@ -275,7 +259,7 @@ pub fn score(
     // The checks look at earlier trades too (the loss of the day, the last win), so they run over
     // all of the accounts' trades; only the counted ones are reported.
     let refs: Vec<&Trip> = mine.iter().map(|(_, t)| t).collect();
-    let tags = tag_rules(&refs, &s.rule_settings(), tz_offset_min);
+    let tags = tag_rules(&refs, &checks(rules), rules.tz_offset_min);
     let tag_of: BTreeMap<(i64, &str), &Vec<&'static str>> = mine
         .iter()
         .zip(&tags)
@@ -435,6 +419,15 @@ pub fn score(
         violations,
         no_fill_details: no_facts,
         verdict,
+        thresholds: Thresholds {
+            max_loss_usd: rules.max_loss_usd,
+            max_hold_hours: rules.max_hold_hours,
+            daily_loss_limit_usd: rules.daily_loss_limit_usd,
+            cooldown_after_win_min: rules.cooldown_after_win_min,
+            tz_offset_min: rules.tz_offset_min,
+            tz_name: rules.tz_name.clone(),
+            changed_at: None,
+        },
     }
 }
 
@@ -522,11 +515,19 @@ mod tests {
             target_trades: target,
             accounts: vec![1],
             settings: TrialSettings {
-                max_loss_usd: 100.0,
-                max_hold_hours: 10.0,
                 min_trades: 3,
                 ..TrialSettings::default()
             },
+        }
+    }
+
+    /// The rules page: $100 per trade, 10 hours, $300 a day, the rest default.
+    fn rules() -> RuleSettings {
+        RuleSettings {
+            max_loss_usd: 100.0,
+            max_hold_hours: 10.0,
+            daily_loss_limit_usd: 300.0,
+            ..RuleSettings::default()
         }
     }
 
@@ -544,7 +545,7 @@ mod tests {
             (1, trip("c", 15, 16, 40.0)),
             (1, trip("d", 17, 18, -200.0)), // past the target of 3
         ];
-        let c = score(&spec(10, 1000, 3), &trips, None, 100 * H, 0);
+        let c = score(&spec(10, 1000, 3), &trips, None, 100 * H, &rules());
         assert_eq!(c.trades, 3);
         assert!(c.finished);
         assert_eq!(c.ended_by, Some("trades"));
@@ -575,7 +576,7 @@ mod tests {
         rush.opened_ms = 32 * H + 60_000;
         let mut all = trips.clone();
         all.push((1, rush));
-        let c = score(&spec(10, 1000, 100), &all, None, 40 * H, 0);
+        let c = score(&spec(10, 1000, 100), &all, None, 40 * H, &rules());
         assert!(!c.finished);
         assert!(c.verdict.is_none());
         let v = |id| metric(&c, id).value.unwrap();
@@ -597,7 +598,7 @@ mod tests {
             (1, trip("l2", 2, 3, -160.0)),
             (1, trip("after", 4, 5, 10.0)),
         ];
-        let c = score(&s, &trips, None, 10 * H, 0);
+        let c = score(&s, &trips, None, 10 * H, &rules());
         assert_eq!(metric(&c, "daily_limit").value, Some(1.0));
         assert_eq!(
             c.violations
@@ -632,7 +633,7 @@ mod tests {
             // Seen only an hour after it opened, never covered: not known.
             rec(17 * H, 18 * H, None),
         ];
-        let c = score(&spec(10, 1000, 100), &trips, Some(&cover), 20 * H, 0);
+        let c = score(&spec(10, 1000, 100), &trips, Some(&cover), 20 * H, &rules());
         let m = metric(&c, "stop_cover");
         assert_eq!(m.sample, 3);
         assert_eq!(m.value, Some(1.0 / 3.0));
@@ -649,7 +650,7 @@ mod tests {
     #[test]
     fn too_few_trades_give_no_profit_factor_verdict() {
         let trips = vec![(1, trip("a", 11, 12, 50.0)), (1, trip("b", 13, 14, -10.0))];
-        let c = score(&spec(10, 20, 100), &trips, None, 30 * H, 0);
+        let c = score(&spec(10, 20, 100), &trips, None, 30 * H, &rules());
         assert_eq!(c.ended_by, Some("date"));
         assert_eq!(metric(&c, "profit_factor").status, Status::Insufficient);
         let v = c.verdict.unwrap();
@@ -671,7 +672,7 @@ mod tests {
             &[(1, a), (1, b), (1, c0)],
             None,
             20 * H,
-            0,
+            &rules(),
         );
         let m = metric(&c, "taker_share");
         assert_eq!(m.value, Some(0.75));
@@ -684,6 +685,5 @@ mod tests {
         let s = TrialSettings::default();
         assert!(s.problems().is_empty());
         assert_eq!(s.equity_floor_usd, None);
-        assert_eq!(s.daily_limit(), s.max_loss_usd * 3.0);
     }
 }

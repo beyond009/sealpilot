@@ -34,3 +34,5 @@
 .trial-pick:hover { color: var(--accent); }
 .trial-metrics tr.picked td { background: var(--accent-soft); }
 .trial-more { align-self: flex-start; }
+.trial-rules { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); font-size: 13.5px; }
+.trial-changed { color: var(--warn); }

@@ -22,7 +22,13 @@ pub struct RuleSettings {
     pub remind_min: f64,
     pub enabled: RuleSwitches,
     /// Minutes east of UTC where the trading day starts (the daily limit and the daily report use it).
+    /// With `tz_name` set the server works it out from that zone for the current moment.
     pub tz_offset_min: i32,
+    /// IANA time zone, e.g. "Asia/Shanghai"; None = the fixed `tz_offset_min`.
+    pub tz_name: Option<String>,
+    /// Where the zone came from: "default" (UTC until the app is first opened), "browser" (taken
+    /// from the browser, follows it) or "manual" (set on the rules page; the browser never replaces it).
+    pub tz_source: String,
     /// Language of alert messages: "en" or "zh".
     pub alert_lang: String,
     /// Also push every new, filled and cancelled order (not only rule alerts).
@@ -80,11 +86,24 @@ impl Default for RuleSettings {
             remind_min: 60.0,
             enabled: RuleSwitches::default(),
             tz_offset_min: 0,
+            tz_name: None,
+            tz_source: "default".into(),
             alert_lang: "en".into(),
             push_orders: false,
             daily_report: true,
             report_at: "23:55".into(),
         }
+    }
+}
+
+/// "UTC+8", "UTC-3:30", "UTC+0".
+pub fn utc_label(offset_min: i32) -> String {
+    let sign = if offset_min < 0 { '-' } else { '+' };
+    let a = offset_min.abs();
+    if a % 60 == 0 {
+        format!("UTC{sign}{}", a / 60)
+    } else {
+        format!("UTC{sign}{}:{:02}", a / 60, a % 60)
     }
 }
 
@@ -129,6 +148,9 @@ impl RuleSettings {
         }
         if !(-14 * 60..=14 * 60).contains(&self.tz_offset_min) {
             p.push("tz_offset_min must be within ±14 hours");
+        }
+        if !matches!(self.tz_source.as_str(), "default" | "browser" | "manual") {
+            p.push("tz_source must be default, browser or manual");
         }
         if self.report_minute().is_none() {
             p.push("report_at must be a time like 23:55");
