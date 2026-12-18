@@ -21,6 +21,12 @@ pub struct RuleSettings {
     /// Repeat an unresolved no-stop alert this often.
     pub remind_min: f64,
     pub enabled: RuleSwitches,
+    /// Minutes east of UTC where the trading day starts (the daily limit and the daily report use it).
+    pub tz_offset_min: i32,
+    /// Language of alert messages: "en" or "zh".
+    pub alert_lang: String,
+    /// Also push every new, filled and cancelled order (not only rule alerts).
+    pub push_orders: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +76,9 @@ impl Default for RuleSettings {
             no_stop_grace_min: 5.0,
             remind_min: 60.0,
             enabled: RuleSwitches::default(),
+            tz_offset_min: 0,
+            alert_lang: "en".into(),
+            push_orders: false,
         }
     }
 }
@@ -105,6 +114,12 @@ impl RuleSettings {
             || !at_least(self.cooldown_after_win_min, 0.0)
         {
             p.push("times must not be negative");
+        }
+        if !(-14 * 60..=14 * 60).contains(&self.tz_offset_min) {
+            p.push("tz_offset_min must be within ±14 hours");
+        }
+        if !matches!(self.alert_lang.as_str(), "en" | "zh") {
+            p.push("alert_lang must be en or zh");
         }
         p
     }

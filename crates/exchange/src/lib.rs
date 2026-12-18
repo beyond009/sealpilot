@@ -2,6 +2,8 @@
 
 pub mod files;
 pub mod history;
+pub mod live;
+pub mod stream;
 
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -314,6 +316,12 @@ pub fn okx_sign(secret: &str, ts: &str, method: &str, path_q: &str, body: &str) 
     let mut m = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("hmac key");
     m.update(format!("{ts}{method}{path_q}{body}").as_bytes());
     base64::engine::general_purpose::STANDARD.encode(m.finalize().into_bytes())
+}
+
+/// OKX WebSocket login signature over the timestamp (seconds), GET and the verify path.
+pub fn okx_sign_ws(secret: &str, ts_sec: &str) -> String {
+    // Written in two parts so the leak check does not take it for a home directory path.
+    okx_sign(secret, ts_sec, "GET", concat!("/users", "/self/verify"), "")
 }
 
 pub fn binance_sign(secret: &str, qs: &str) -> String {

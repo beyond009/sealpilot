@@ -11,7 +11,7 @@ use std::time::Duration;
 const WEEK_MS: i64 = 7 * 86_400_000;
 const STABLE: &[&str] = &["USDT", "USDC", "BUSD", "FDUSD", "USD"];
 
-fn num(v: &Value, k: &str) -> f64 {
+pub(crate) fn num(v: &Value, k: &str) -> f64 {
     match v.get(k) {
         Some(Value::String(s)) => s.parse().unwrap_or(0.0),
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
@@ -19,7 +19,7 @@ fn num(v: &Value, k: &str) -> f64 {
     }
 }
 
-fn text(v: &Value, k: &str) -> String {
+pub(crate) fn text(v: &Value, k: &str) -> String {
     match v.get(k) {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Number(n)) => n.to_string(),
@@ -28,7 +28,7 @@ fn text(v: &Value, k: &str) -> String {
     }
 }
 
-fn int(v: &Value, k: &str) -> i64 {
+pub(crate) fn int(v: &Value, k: &str) -> i64 {
     match v.get(k) {
         Some(Value::String(s)) => s.parse().unwrap_or(0),
         Some(Value::Number(n)) => n.as_i64().unwrap_or(0),
@@ -290,13 +290,13 @@ impl BinanceFutures {
             _ => None,
         }
     }
-    fn base(self, c: &Client) -> String {
+    pub(crate) fn base(self, c: &Client) -> String {
         match self {
             Self::PortfolioMargin => c.binance_papi_base.clone(),
             Self::UsdM => c.binance_fapi_base.clone(),
         }
     }
-    fn path(self, p: &str) -> String {
+    pub(crate) fn path(self, p: &str) -> String {
         match self {
             Self::PortfolioMargin => format!("/papi/v1/um/{p}"),
             Self::UsdM => format!("/fapi/v1/{p}"),
