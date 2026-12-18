@@ -495,37 +495,43 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 /* Controls take the quieter look of the log. */
 .seg button.on { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
 
-/* Sidebar, second pass: grouped, no filled pills; the current page is an accent bar. */
-.app { grid-template-columns: 224px minmax(0, 1fr); }
-.side { padding: 20px 0 16px; gap: 0; border-right: 1px solid var(--line); }
-.side-brand { padding: 0 20px 22px; gap: 10px; }
-.side nav { gap: 18px; }
-.nav-group { display: flex; flex-direction: column; gap: 1px; }
-.nav-group h2 { margin: 0 0 4px; padding: 0 20px; font-size: 12.5px; font-weight: 600; font-stretch: 100%; letter-spacing: 0; color: var(--faint); }
-.side button.nav-item { height: 36px; padding: 0 20px; border-radius: 0; gap: 12px; color: var(--muted); }
-.side button.nav-item svg { width: 17px; height: 17px; }
-.side button.nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
-.side button.nav-item.active { background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+/* Sidebar, third pass: no group headings (groups are separated by space and a short rule),
+   rounded inset items, the current page raised with an accent icon. */
+.app { grid-template-columns: 232px minmax(0, 1fr); }
+.side { padding: 22px 12px 14px; gap: 0; border-right: 1px solid var(--line); background: var(--side); }
+.side-brand { padding: 0 10px 26px; gap: 11px; }
+.side-brand img { border-radius: 9px; }
+.side-brand strong { font-size: 21px; }
+.side nav { gap: 0; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group + .nav-group { margin-top: 12px; padding-top: 12px; position: relative; }
+.nav-group + .nav-group::before { content: ""; position: absolute; top: 0; left: 12px; width: 24px; height: 1px; background: var(--line); }
+.side button.nav-item { height: 40px; padding: 0 12px; gap: 13px; border-radius: 9px; color: var(--muted); font-size: 14.5px; font-weight: 500; }
+.side button.nav-item svg { width: 19px; height: 19px; flex: none; }
+.side button.nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.side button.nav-item.active { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(14 27 36 / 0.06); }
 .side button.nav-item.active svg { color: var(--accent); }
-.side-foot { margin-top: auto; padding: 14px 12px 0; gap: 10px; border-top: 1px solid var(--line); }
-.side-accounts:where(:not(.ch button)) { height: auto; justify-content: flex-start; gap: 10px; padding: 8px; background: none; color: var(--muted); font-weight: 500; font-size: 13px; white-space: normal; text-align: left; }
-.side-accounts:hover:not(:disabled) { filter: none; color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
-.logo-stack { display: inline-flex; }
-.logo-stack .ex-logo { border-radius: 6px; box-shadow: 0 0 0 2px var(--side); }
-.logo-stack .ex-logo + .ex-logo { margin-left: -6px; }
+.side-foot { margin-top: auto; padding: 12px 0 0; gap: 6px; border-top: 0; }
+.side-accounts:where(:not(.ch button)) { height: auto; justify-content: flex-start; gap: 10px; padding: 10px 12px; border-radius: 9px; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--muted); font-weight: 500; font-size: 13px; white-space: normal; text-align: left; }
+.side-accounts:hover:not(:disabled) { filter: none; color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.logo-stack { display: inline-flex; gap: 4px; }
+.logo-stack .ex-logo { border-radius: 6px; box-shadow: none; }
 .side-row { display: flex; gap: 2px; }
-.side-row button.nav-item { flex: 1; height: 34px; padding: 0 8px; gap: 8px; border-radius: var(--radius-sm); font-size: 13.5px; }
+.side-row button.nav-item { flex: 1; height: 36px; padding: 0 10px; gap: 8px; font-size: 13.5px; justify-content: flex-start; }
+.side-row button.nav-item svg { width: 17px; height: 17px; }
 @media (max-width: 900px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .side { padding: 8px 12px; border-right: 0; }
-  .side nav { flex-direction: row; gap: 0; }
-  .nav-group { flex-direction: row; }
-  .nav-group h2, .side-accounts { display: none !important; }
-  .side button.nav-item { height: 36px; padding: 0 10px; border-radius: var(--radius-sm); }
-  .side button.nav-item.active { box-shadow: inset 0 -2px 0 var(--accent); }
-  .side-foot { padding: 0; border: 0; }
-  .side-row button.nav-item span { display: none; }
   .side-brand { padding: 0 6px 0 0; }
+  .side-brand strong { display: none; }
+  .side nav { flex-direction: row; }
+  .nav-group { flex-direction: row; }
+  .nav-group + .nav-group { margin: 0 0 0 6px; padding: 0 0 0 6px; }
+  .nav-group + .nav-group::before { top: 10px; left: 0; width: 1px; height: 16px; }
+  .side-accounts { display: none !important; }
+  .side button.nav-item { height: 36px; padding: 0 10px; }
+  .side-foot { padding: 0; }
+  .side-row button.nav-item span { display: none; }
 }
 
 /* Live */

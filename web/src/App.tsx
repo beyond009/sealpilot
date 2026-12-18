@@ -174,8 +174,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </div>
         <nav aria-label={t("appName")}>
           {GROUPS.map(([g, title]) => (
-            <div className="nav-group" key={g}>
-              <h2>{t(title)}</h2>
+            <div className="nav-group" key={g} role="group" aria-label={t(title)}>
               {PAGES.filter((p) => p.group === g).map(({ id, label, icon: Icon }) => (
                 <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}>
                   <Icon />
