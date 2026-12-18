@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, type Channel, type ChannelKind } from "./api";
+import { api, errorText, type AlertRow, type Channel, type ChannelKind } from "./api";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
 import { enablePush, pushSupported, type PushDevice } from "./push";
@@ -356,35 +356,138 @@ function EmailSetup({ onDone }: { onDone: () => void }) {
   );
 }
 
+type WxWay = "pushplus" | "serverchan" | "wecom";
+const WX_WAYS: WxWay[] = ["pushplus", "serverchan", "wecom"];
+
+/** What a key for each WeChat service looks like, checked before anything is sent. */
+function wxKeyProblem(way: WxWay, v: string): string | null {
+  const x = v.trim();
+  if (!x) return null;
+  if (way === "pushplus") return /^[0-9a-f]{32}$/i.test(x) ? null : "wxBad_pushplus";
+  if (way === "serverchan") {
+    if (/^sctp/i.test(x)) return "wxBad_sctp";
+    return /^SCT\w+$/.test(x) ? null : "wxBad_serverchan";
+  }
+  return /^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[\w-]+$/.test(x) ? null : "wxBad_wecom";
+}
+
+/** A plain hint for the refusals people actually hit, shown under the service's own message. */
+function wxErrorHint(way: WxWay, m: string): string | null {
+  if (way === "pushplus" && /实名|verify|real/i.test(m)) return "wxHint_pp_verify";
+  if (way === "pushplus" && /token/i.test(m)) return "wxBad_pushplus";
+  if (way === "serverchan" && /(超过|上限|limit|quota|次数)/i.test(m)) return "wxHint_sc_quota";
+  if (way === "serverchan" && /(sendkey|key)/i.test(m)) return "wxBad_serverchan";
+  if (way === "wecom" && /(93000|invalid webhook|key)/i.test(m)) return "wxBad_wecom";
+  return null;
+}
+
+/** The busiest day of the last 14, counting the daily report, so the free quotas can be judged. */
+function useBusiestDay(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    api<AlertRow[]>("GET", "/alerts").then((rows) => {
+      const since = Date.now() - 14 * 86_400_000;
+      const days = new Map<string, number>();
+      for (const r of rows) if (r.ts >= since) days.set(new Date(r.ts).toDateString(), (days.get(new Date(r.ts).toDateString()) ?? 0) + 1);
+      setN(Math.max(0, ...days.values()) + 1);
+    }, () => {});
+  }, []);
+  return n;
+}
+
+const WX_FIELD: Record<WxWay, { name: string; placeholder: string }> = {
+  pushplus: { name: "token", placeholder: "32 位字母和数字" },
+  serverchan: { name: "send_key", placeholder: "SCT…" },
+  wecom: { name: "webhook_url", placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" },
+};
+
+const WX_STEPS: Record<WxWay, { steps: string[]; links: { href: string; text: string }[] }> = {
+  pushplus: {
+    steps: ["guide_pp_1", "guide_pp_2", "guide_pp_3", "guide_pp_4"],
+    links: [
+      { href: "https://www.pushplus.plus/", text: "pushplus.plus" },
+      { href: "https://www.pushplus.plus/doc/function/verify.html", text: "wxLink_verify" },
+      { href: "https://www.pushplus.plus/push1.html", text: "wxLink_token" },
+    ],
+  },
+  serverchan: {
+    steps: ["guide_sc_1", "guide_sc_2", "guide_sc_3"],
+    links: [
+      { href: "https://sct.ftqq.com/sendkey", text: "wxLink_sendkey" },
+      { href: "https://sct.ftqq.com/docs/getting-started/sendkey/", text: "wxLink_scdocs" },
+    ],
+  },
+  wecom: { steps: ["guide_wecom_1", "guide_wecom_2", "guide_wecom_3"], links: [] },
+};
+
 function WechatSetup({ onDone }: { onDone: () => void }) {
   const t = useT();
-  const [way, setWay] = useState<"serverchan" | "pushplus" | "wecom" | null>(null);
+  const [way, setWay] = useState<WxWay | null>(null);
+  const [key, setKey] = useState("");
+  const [label, setLabel] = useState("");
+  const busiest = useBusiestDay();
+  const { busy, err, save } = useSave(onDone);
+  const problem = way ? wxKeyProblem(way, key) : null;
+  const hint = way && err ? wxErrorHint(way, err) : null;
+  const quota: Record<WxWay, number> = { pushplus: 200, serverchan: 5, wecom: Infinity };
+  const pick = (w: WxWay) => {
+    setWay(w);
+    setKey("");
+  };
   return (
     <div className="card setup">
-      <div className="seg" role="group">
-        {(["serverchan", "pushplus", "wecom"] as const).map((w) => (
-          <button key={w} className={way === w ? "on" : ""} onClick={() => setWay(w)}>
-            {t(`wx_${w}`)}
+      <p className="muted small">{t("wechatIntro")}</p>
+      <div className="wx-ways">
+        {WX_WAYS.map((w) => (
+          <button key={w} className={`choice ${way === w ? "on" : ""}`} onClick={() => pick(w)} aria-pressed={way === w}>
+            <strong>
+              {t(`wx_${w}`)} {w === "pushplus" && <span className="tag">{t("wxRecommended")}</span>}
+            </strong>
+            <span className="facts">
+              <span>{t(`wxQuota_${w}`)}</span>
+              <span>{t(`wxNeeds_${w}`)}</span>
+              <span>{t(`wxWhere_${w}`)}</span>
+            </span>
+            {busiest !== null && busiest > quota[w] && <span className="warn small">{t("wxOverQuota", { n: busiest })}</span>}
           </button>
         ))}
       </div>
-      {way === null && <p className="muted small">{t("wechatPick")}</p>}
-      {way === "serverchan" && (
+      {way && (
         <>
-          <Steps keys={["guide_sc_1", "guide_sc_2"]} links={[{ href: "https://sct.ftqq.com/sendkey", text: "Server酱 SendKey" }]} />
-          <FieldsForm kind="serverchan" fields={[{ name: "send_key", secret: true, placeholder: "SCT…" }]} onDone={onDone} />
-        </>
-      )}
-      {way === "pushplus" && (
-        <>
-          <Steps keys={["guide_pp_1", "guide_pp_2"]} links={[{ href: "https://www.pushplus.plus/push1.html", text: "PushPlus token" }]} />
-          <FieldsForm kind="pushplus" fields={[{ name: "token", secret: true }]} onDone={onDone} />
-        </>
-      )}
-      {way === "wecom" && (
-        <>
-          <Steps keys={["guide_wecom_1", "guide_wecom_2"]} links={[]} />
-          <FieldsForm kind="wecom" fields={[{ name: "webhook_url", secret: true, placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" }]} onDone={onDone} />
+          <Steps keys={WX_STEPS[way].steps} links={WX_STEPS[way].links.map((l) => ({ ...l, text: l.text.startsWith("wxLink") ? t(l.text) : l.text }))} />
+          <form
+            className="grid"
+            autoComplete="off"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!problem) save(() => saveChannel(way, { [WX_FIELD[way].name]: key }, label));
+            }}
+          >
+            <label>
+              {t(`fld_${WX_FIELD[way].name}`)}
+              <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={way === "pushplus" ? t("wxTokenPh") : WX_FIELD[way].placeholder} required autoComplete="off" spellCheck={false} />
+            </label>
+            <label>
+              {t("labelOptional")}
+              <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder={t(`ch_${way}`)} />
+            </label>
+            {problem && <p className="warn wide">{t(problem)}</p>}
+            {err && (
+              <p className="error wide">
+                {err}
+                {hint && (
+                  <>
+                    <br />
+                    {t(hint)}
+                  </>
+                )}
+              </p>
+            )}
+            <button className="wide" disabled={busy || !!problem || !key.trim()}>
+              {busy ? t("chTesting") : t("chSaveAndTest")}
+            </button>
+            <p className="muted small wide">{t(`wxAfter_${way}`)}</p>
+          </form>
         </>
       )}
     </div>
