@@ -55,6 +55,15 @@ fn opt(x: f64) -> Option<f64> {
 impl Client {
     // ------------------------------------------------------------ OKX
 
+    /// Total equity of the trading account in USD (OKX `totalEq`).
+    pub async fn okx_equity(&self, c: &Credentials) -> Result<f64, ExchangeError> {
+        let data = arr(self.okx_get(c, "/api/v5/account/balance", &[]).await?);
+        data.first()
+            .filter(|b| b.get("totalEq").is_some())
+            .map(|b| num(b, "totalEq"))
+            .ok_or(ExchangeError::Missing("totalEq"))
+    }
+
     pub async fn okx_view(
         &self,
         c: &Credentials,

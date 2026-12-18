@@ -215,9 +215,33 @@ pub struct Scorecard {
     pub verdict: Option<Verdict>,
 }
 
-/// Whether a position had a full stop, keyed by (account, opened_ms): the time it was first fully
-/// covered, or None if it never was. Positions missing from the map were not watched (unknown).
-pub type StopCover = BTreeMap<(i64, i64), Option<i64>>;
+/// What the monitor saw of one position's stops, recorded when the position closed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverRecord {
+    pub account: i64,
+    pub base: String,
+    pub dir: Dir,
+    /// Open time as the exchange reported it on the live position.
+    pub opened_ms: i64,
+    /// When the monitor first saw the position.
+    pub first_seen: i64,
+    /// When stops first covered the whole position; None if they never did.
+    pub first_full_ms: Option<i64>,
+}
+
+/// Every position the monitor watched. A trade with no record here was not watched (unknown).
+pub type StopCover = Vec<CoverRecord>;
+
+/// The live open time and the history's first fill can differ by a little.
+const COVER_MATCH_MS: i64 = 3 * 60_000;
+
+fn cover_of<'a>(cover: &'a StopCover, account: i64, t: &Trip) -> Option<&'a CoverRecord> {
+    cover
+        .iter()
+        .filter(|r| r.account == account && r.base == t.base && r.dir == t.dir)
+        .filter(|r| (r.opened_ms - t.opened_ms).abs() <= COVER_MATCH_MS)
+        .min_by_key(|r| (r.opened_ms - t.opened_ms).abs())
+}
 
 /// The trades a trial counts: of its accounts, opened inside the period (not carried over from
 /// before the start), the first `target_trades` by open time.
@@ -295,14 +319,21 @@ pub fn score(
     let mut covered = 0;
     if let Some(cover) = cover {
         for (a, t) in &chosen {
-            if let Some(first) = cover.get(&(*a, t.opened_ms)) {
-                known += 1;
-                if first.is_some_and(|f| f - t.opened_ms <= grace) {
-                    covered += 1;
-                } else {
-                    *counts.entry("stop_cover").or_insert(0) += 1;
-                    violations.push(violation("stop_cover", *a, t, 1));
-                }
+            let Some(r) = cover_of(cover, *a, t) else {
+                continue;
+            };
+            let opened = r.opened_ms.min(t.opened_ms);
+            let in_time = r.first_full_ms.is_some_and(|f| f - opened <= grace);
+            // First seen after the grace period with no stop by then: the monitor cannot tell.
+            if !in_time && r.first_seen - opened > grace {
+                continue;
+            }
+            known += 1;
+            if in_time {
+                covered += 1;
+            } else {
+                *counts.entry("stop_cover").or_insert(0) += 1;
+                violations.push(violation("stop_cover", *a, t, 1));
             }
         }
     }
@@ -585,10 +616,22 @@ mod tests {
             (1, trip("none", 15, 16, 10.0)),
             (1, trip("unwatched", 17, 18, 10.0)),
         ];
-        let mut cover = StopCover::new();
-        cover.insert((1, 11 * H), Some(11 * H + 60_000));
-        cover.insert((1, 13 * H), Some(13 * H + 10 * 60_000));
-        cover.insert((1, 15 * H), None);
+        let rec = |open: i64, seen: i64, full: Option<i64>| CoverRecord {
+            account: 1,
+            base: "BTC".into(),
+            dir: Dir::Long,
+            opened_ms: open,
+            first_seen: seen,
+            first_full_ms: full,
+        };
+        let cover = vec![
+            // Live open time 30 s after the first fill: still the same trade.
+            rec(11 * H + 30_000, 11 * H + 40_000, Some(11 * H + 60_000)),
+            rec(13 * H, 13 * H + 5_000, Some(13 * H + 10 * 60_000)),
+            rec(15 * H, 15 * H + 5_000, None),
+            // Seen only an hour after it opened, never covered: not known.
+            rec(17 * H, 18 * H, None),
+        ];
         let c = score(&spec(10, 1000, 100), &trips, Some(&cover), 20 * H, 0);
         let m = metric(&c, "stop_cover");
         assert_eq!(m.sample, 3);

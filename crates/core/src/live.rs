@@ -88,6 +88,9 @@ pub struct LiveTrip {
     pub stop_frac: f64,
     pub stop_loss: f64,
     pub closed_ms: Option<i64>,
+    /// When stops first covered the whole position (None: not yet). Kept for the trial scorecard.
+    #[serde(default)]
+    pub first_full_ms: Option<i64>,
 }
 
 impl LiveTrip {
@@ -203,6 +206,12 @@ pub enum Message {
         inst: String,
         mark: f64,
         liq: f64,
+    },
+    /// Account equity at or below the floor set for the trial period.
+    EquityFloor {
+        account: String,
+        equity: f64,
+        floor: f64,
     },
     /// From a rule the user wrote (see docs/custom-rules.md).
     Custom {
@@ -344,6 +353,7 @@ pub fn evaluate(
                 stop_frac: 0.0,
                 stop_loss: 0.0,
                 closed_ms: None,
+                first_full_ms: None,
             }
         });
         if let Some(o) = p.opened_ms {
@@ -354,6 +364,7 @@ pub fn evaluate(
                 t.max_qty = p.qty;
                 t.last_qty = p.qty;
                 t.max_notional = p.notional;
+                t.first_full_ms = None;
             }
         }
         t.entry = p.entry;
@@ -403,6 +414,9 @@ pub fn evaluate(
         );
         t.stop_frac = frac;
         t.stop_loss = loss;
+        if frac >= 0.99 && t.first_full_ms.is_none() {
+            t.first_full_ms = Some(now);
+        }
         total_risk += loss;
         let age = now - t.opened_ms;
         let tid = t.id();
@@ -735,6 +749,25 @@ fn trip_text(t: &TripText, zh: bool) -> String {
 pub fn render(m: &Message, lang: &str) -> String {
     let zh = lang == "zh";
     match m {
+        Message::EquityFloor {
+            account,
+            equity,
+            floor,
+        } => {
+            if zh {
+                format!(
+                    "🛑 {account} 权益 ${} 已到下限 ${}，暂停交易并复盘",
+                    usd(*equity).trim_start_matches('+'),
+                    usd(*floor).trim_start_matches('+')
+                )
+            } else {
+                format!(
+                    "🛑 {account} equity ${} is at the floor ${}: stop trading and review",
+                    usd(*equity).trim_start_matches('+'),
+                    usd(*floor).trim_start_matches('+')
+                )
+            }
+        }
         Message::Custom { rule, text } => {
             if zh {
                 format!("{rule}：{text}")

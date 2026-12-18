@@ -192,6 +192,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     ls.trips.retain(|_, t| names.contains_key(&t.account));
     ls.pending.retain(|t| names.contains_key(&t.account));
     let (mut alerts, closed) = evaluate(&mut ls, &snap, &rules, &names);
+    crate::trial::record_cover(state, &closed).await;
     ls.pending.extend(closed);
     let pending = std::mem::take(&mut ls.pending);
     let mut resync = Vec::new();
@@ -218,6 +219,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         }
     }
     alerts.extend(crate::custom_rules::run_live(state, &snap, &mut ls, &rules).await);
+    alerts.extend(equity_floor(state, &accs, &mut ls, &rules, now).await);
     save_state(state, &ls).await?;
     let streams = {
         let s = state.monitor.streams.lock().expect("streams lock");
@@ -246,12 +248,74 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     Ok(())
 }
 
+/// The trial's equity floor: total equity of its OKX accounts, read at most once a minute. Repeats
+/// every reminder interval while equity stays at or below the floor.
+async fn equity_floor(
+    state: &AppState,
+    accs: &[Acc],
+    ls: &mut LiveState,
+    rules: &RuleSettings,
+    now: i64,
+) -> Vec<Alert> {
+    static LAST: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
+    let Some(spec) = crate::trial::active_spec(state).await else {
+        return Vec::new();
+    };
+    let Some(floor) = spec.settings.equity_floor_usd else {
+        return Vec::new();
+    };
+    {
+        let mut last = LAST.lock().expect("equity check lock");
+        if now - *last < 60_000 {
+            return Vec::new();
+        }
+        *last = now;
+    }
+    let remind = (rules.remind_min * 60_000.0) as i64;
+    let mut out = Vec::new();
+    for a in accs
+        .iter()
+        .filter(|a| a.kind == "okx" && (spec.accounts.is_empty() || spec.accounts.contains(&a.id)))
+    {
+        let equity = match state.exchange.okx_equity(&a.creds).await {
+            Ok(x) => x,
+            Err(e) => {
+                tracing::warn!("reading the equity of account {}: {e}", a.id);
+                continue;
+            }
+        };
+        let key = format!("equity_floor|{}", a.id);
+        if equity > floor {
+            ls.sent.remove(&key);
+            continue;
+        }
+        if ls.sent.get(&key).is_some_and(|t| now - t < remind) {
+            continue;
+        }
+        ls.sent.insert(key.clone(), now);
+        out.push(Alert {
+            rule: "equity_floor".into(),
+            key,
+            ts: now,
+            message: Message::EquityFloor {
+                account: a.label.clone(),
+                equity,
+                floor,
+            },
+        });
+    }
+    out
+}
+
 /// Store alerts and push them to every enabled channel.
 /// Store alerts and push them to every enabled channel. With AI alert advice on, advice follows as a second
 /// message: the alert itself is never held up.
 pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert>) {
     for a in alerts {
-        let text = render(&a.message, &rules.alert_lang);
+        let mut text = render(&a.message, &rules.alert_lang);
+        if let Some(n) = crate::trial::nth_violation(state, &a).await {
+            text = crate::trial::with_count(&text, n, &rules.alert_lang);
+        }
         let id =
             sqlx::query("INSERT INTO alerts (ts, rule, key, message, text) VALUES (?, ?, ?, ?, ?)")
                 .bind(a.ts)
@@ -350,7 +414,12 @@ pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64)
         open,
         now_ms: now,
     };
-    Ok(daily_report(&input, &rules.alert_lang))
+    let mut text = daily_report(&input, &rules.alert_lang);
+    if let Some(line) = crate::trial::report_line(state, &rules.alert_lang).await {
+        text.push_str("\n\n");
+        text.push_str(&line);
+    }
+    Ok(text)
 }
 
 /// Send the daily report once per trading day, at the configured time.
