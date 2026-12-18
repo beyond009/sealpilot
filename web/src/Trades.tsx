@@ -7,6 +7,8 @@ import { useLang, useT } from "./i18n";
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
 type SortKey = "closed_ms" | "net" | "hold";
 
+const PAGE = 100;
+
 export function Trades({ accounts }: { accounts: Account[] }) {
   const t = useT();
   const lang = useLang();
@@ -16,6 +18,9 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const [search, setSearch] = useState("");
   const [rule, setRule] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "closed_ms", desc: true });
+  // A long history renders a page at a time; any filter or sort change starts again at the top.
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [view, search, rule, sort]);
   useEffect(() => {
     api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
   }, [view]);
@@ -77,7 +82,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </tr>
           </thead>
           <tbody>
-            {shown.map((r) => (
+            {shown.slice(0, limit).map((r) => (
               <tr key={`${r.account_id}-${r.key}`}>
                 <td className="nowrap">{dateTime(r.closed_ms)}</td>
                 <td className="nowrap" title={r.inst}>
@@ -113,6 +118,13 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             ))}
           </tbody>
         </table>
+        {shown.length > limit ? (
+          <div className="more">
+            <button className="secondary" onClick={() => setLimit(limit + PAGE)}>
+              {t("showMore", { n: Math.min(PAGE, shown.length - limit), left: shown.length - limit })}
+            </button>
+          </div>
+        ) : null}
       </div>
     </section>
   );

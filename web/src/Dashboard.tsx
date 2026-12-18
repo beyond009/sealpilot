@@ -36,7 +36,7 @@ export function viewQuery(v: View): string {
   return q.toString();
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Tile({ label, value, sub }: { label: string; value: string; sub?: import("react").ReactNode }) {
   return (
     <div className="tile">
       <div className="tile-label">{label}</div>
@@ -109,7 +109,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
       ) : (
         <>
           <div className="tiles">
-            <Tile label={t("kNet")} value={money(s.net)} sub={d.first_ms && d.last_ms ? `${shortDate(d.first_ms)} – ${shortDate(d.last_ms)}` : undefined} />
+            <Tile label={t("kNet")} value={money(s.net)} sub={d.first_ms && d.last_ms ? <><span className="nowrap">{shortDate(d.first_ms)} –</span> <span className="nowrap">{shortDate(d.last_ms)}</span></> : undefined} />
             <Tile label={t("kTrades")} value={String(s.n)} />
             <Tile label={t("kWin")} value={pct(s.win_rate)} />
             <Tile label={t("kAvg")} value={`${money(s.avg_win)} / ${money(s.avg_loss)}`} />
