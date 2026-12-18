@@ -1,0 +1,163 @@
+//! Sync controls, history downloads and file imports, dashboard and trade list.
+
+use crate::api::load_rules;
+use crate::auth::Authed;
+use crate::{sync, ApiError, AppState};
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::StatusCode;
+use axum::Json;
+use sealpilot_core::history::tag_rules;
+use sealpilot_core::stats::{dashboard as build_dashboard, trip_row, Dashboard, TripRow};
+use sealpilot_core::Trip;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+async fn account_exists(s: &AppState, id: i64) -> Result<String, ApiError> {
+    let kind: Option<String> = sqlx::query_scalar("SELECT account_kind FROM accounts WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?;
+    kind.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such account"))
+}
+
+pub async fn sync_now(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    account_exists(&s, id).await?;
+    let started = sync::spawn_sync(s.clone(), id);
+    Ok(Json(json!({"started": started})))
+}
+
+pub async fn start_history_download(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let kind = account_exists(&s, id).await?;
+    if !matches!(kind.as_str(), "binance_pm" | "binance_um") {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "history downloads are for Binance futures accounts",
+        ));
+    }
+    let started = sync::spawn_full_history(s.clone(), id);
+    Ok(Json(json!({"started": started})))
+}
+
+/// kind, start_ms, end_ms, status, rows, message, requested_at
+type JobRow = (String, i64, i64, String, Option<i64>, Option<String>, i64);
+
+pub async fn history_jobs(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let rows: Vec<JobRow> = sqlx::query_as(
+        "SELECT kind, start_ms, end_ms, status, rows, message, requested_at FROM history_jobs WHERE account_id = ? ORDER BY id DESC LIMIT 50",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(json!(rows
+        .into_iter()
+        .map(|(kind, start, end, status, rows, message, at)| json!({
+            "kind": kind, "start_ms": start, "end_ms": end, "status": status, "rows": rows, "message": message, "requested_at": at,
+        }))
+        .collect::<Vec<_>>())))
+}
+
+pub async fn import_files(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    mut mp: Multipart,
+) -> Result<Json<Value>, ApiError> {
+    account_exists(&s, id).await?;
+    let mut all = sealpilot_exchange::files::Parsed::default();
+    while let Some(field) = mp
+        .next_field()
+        .await
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?
+    {
+        let name = field.file_name().unwrap_or("upload").to_string();
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+        let p = sealpilot_exchange::files::parse_binance_file(&name, &bytes)
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("{name}: {e}")))?;
+        all.fills.extend(p.fills);
+        all.income.extend(p.income);
+        all.skipped_files.extend(p.skipped_files);
+    }
+    let (fills, income) = sync::import_parsed(&s, id, &all)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    Ok(Json(
+        json!({"new_fills": fills, "new_income": income, "skipped_files": all.skipped_files}),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct ViewQuery {
+    /// Minutes east of UTC (browser's offset, e.g. 480 for UTC+8).
+    #[serde(default)]
+    tz: i32,
+    /// Only this account.
+    account: Option<i64>,
+    /// Closed at or after / before (ms).
+    from: Option<i64>,
+    to: Option<i64>,
+}
+
+async fn selected(s: &AppState, q: &ViewQuery) -> Result<Vec<(i64, Trip)>, ApiError> {
+    let all = sync::load_all_trips(s).await.map_err(|e| {
+        tracing::error!("load trips: {e:#}");
+        ApiError::internal()
+    })?;
+    Ok(all
+        .into_iter()
+        .filter(|(a, t)| {
+            q.account.is_none_or(|x| x == *a)
+                && q.from.is_none_or(|f| t.closed_ms >= f)
+                && q.to.is_none_or(|x| t.closed_ms < x)
+        })
+        .collect())
+}
+
+pub async fn dashboard(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Query(q): Query<ViewQuery>,
+) -> Result<Json<Dashboard>, ApiError> {
+    let rules = load_rules(&s).await?;
+    let trips = selected(&s, &q).await?;
+    let pairs: Vec<(i64, &Trip)> = trips.iter().map(|(a, t)| (*a, t)).collect();
+    Ok(Json(build_dashboard(
+        &pairs,
+        &rules,
+        q.tz.clamp(-14 * 60, 14 * 60),
+        10,
+    )))
+}
+
+pub async fn trips(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Query(q): Query<ViewQuery>,
+) -> Result<Json<Vec<TripRow>>, ApiError> {
+    let rules = load_rules(&s).await?;
+    let trips = selected(&s, &q).await?;
+    let refs: Vec<&Trip> = trips.iter().map(|(_, t)| t).collect();
+    let tags = tag_rules(&refs, &rules, q.tz.clamp(-14 * 60, 14 * 60));
+    let mut rows: Vec<TripRow> = trips
+        .iter()
+        .zip(tags)
+        .map(|((a, t), tg)| trip_row(*a, t, tg))
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.closed_ms));
+    Ok(Json(rows))
+}

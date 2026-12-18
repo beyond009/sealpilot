@@ -1,5 +1,8 @@
 //! Read-only exchange clients. Only GET endpoints (plus Binance's listen-key, which grants no trading) exist here.
 
+pub mod files;
+pub mod history;
+
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};

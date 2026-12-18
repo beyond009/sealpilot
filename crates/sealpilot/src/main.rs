@@ -4,6 +4,8 @@ mod api;
 mod auth;
 mod config;
 mod crypto;
+mod history_api;
+mod sync;
 mod web;
 
 use axum::http::{header, HeaderValue, StatusCode};
@@ -26,6 +28,10 @@ pub struct AppState {
     /// One-time token required by the first-run setup; None once an admin exists.
     pub setup_token: Mutex<Option<String>>,
     pub login_failures: Mutex<Vec<Instant>>,
+    /// Accounts with a sync running.
+    pub syncing: std::sync::Mutex<std::collections::HashSet<i64>>,
+    /// Accounts with a Binance history download running.
+    pub history_running: std::sync::Mutex<std::collections::HashSet<i64>>,
 }
 
 pub fn now_ms() -> i64 {
@@ -89,6 +95,21 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/channels", get(api::list_channels).post(api::add_channel))
         .route("/channels/{id}", delete(api::delete_channel))
         .route("/channels/{id}/test", post(api::test_channel))
+        .route("/accounts/{id}/sync", post(history_api::sync_now))
+        .route(
+            "/accounts/{id}/history-download",
+            post(history_api::start_history_download),
+        )
+        .route(
+            "/accounts/{id}/history-jobs",
+            get(history_api::history_jobs),
+        )
+        .route(
+            "/accounts/{id}/import",
+            post(history_api::import_files).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+        )
+        .route("/dashboard", get(history_api::dashboard))
+        .route("/trips", get(history_api::trips))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -137,7 +158,10 @@ async fn main() -> anyhow::Result<()> {
         secure_cookie: cfg.secure_cookie,
         setup_token: Mutex::new(None),
         login_failures: Mutex::new(Vec::new()),
+        syncing: Default::default(),
+        history_running: Default::default(),
     });
+    tokio::spawn(sync::scheduler(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -175,6 +199,8 @@ mod tests {
             secure_cookie: false,
             setup_token: Mutex::new(Some("tok".into())),
             login_failures: Mutex::new(Vec::new()),
+            syncing: Default::default(),
+            history_running: Default::default(),
         });
         (router(state.clone()), state, dir)
     }

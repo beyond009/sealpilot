@@ -15,22 +15,38 @@ use std::sync::Arc;
 // ---------- accounts ----------
 
 /// id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at
-type AccountRow = (i64, String, String, String, Option<i64>, i64, Option<i64>);
+type AccountRow = (
+    i64,
+    String,
+    String,
+    String,
+    Option<i64>,
+    i64,
+    Option<i64>,
+    Option<String>,
+    i64,
+);
 
 pub async fn list_accounts(
     _: Authed,
     State(s): State<Arc<AppState>>,
 ) -> Result<Json<Value>, ApiError> {
     let rows: Vec<AccountRow> =
-        sqlx::query_as("SELECT id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at FROM accounts ORDER BY id")
+        sqlx::query_as("SELECT id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at, sync_error,
+                (SELECT COUNT(*) FROM trips t WHERE t.account_id = accounts.id) FROM accounts ORDER BY id")
             .fetch_all(&s.db)
             .await?;
     Ok(Json(json!(rows
         .into_iter()
-        .map(|(id, ex, label, kind, ip, created, sync)| json!({
-            "id": id, "exchange": ex, "label": label, "account_kind": kind,
-            "ip_restricted": ip.map(|v| v != 0), "created_at": created, "last_sync_at": sync,
-        }))
+        .map(
+            |(id, ex, label, kind, ip, created, sync, sync_error, trades)| json!({
+                "id": id, "exchange": ex, "label": label, "account_kind": kind,
+                "ip_restricted": ip.map(|v| v != 0), "created_at": created, "last_sync_at": sync,
+                "sync_error": sync_error, "trades": trades,
+                "syncing": s.syncing.lock().expect("sync lock").contains(&id),
+                "history_running": s.history_running.lock().expect("history lock").contains(&id),
+            })
+        )
         .collect::<Vec<_>>())))
 }
 
@@ -105,6 +121,7 @@ pub async fn add_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::sync::spawn_sync(s.clone(), id);
     Ok(Json(json!({
         "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
         "warning": (check.ip_restricted == Some(false)).then_some("bind this key to the server's IP on the exchange"),
