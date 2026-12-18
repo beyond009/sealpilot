@@ -8,6 +8,8 @@ license.workspace = true
 sealpilot-core = { path = "../core" }
 sealpilot-exchange = { path = "../exchange" }
 sealpilot-notify = { path = "../notify" }
+sealpilot-ai = { path = "../ai" }
+async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true
 serde.workspace = true

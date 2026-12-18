@@ -1,5 +1,6 @@
 //! SealPilot server: API + embedded web UI + (later) the live monitor, one SQLite file.
 
+mod ai;
 mod api;
 mod auth;
 mod config;
@@ -126,6 +127,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/push", get(push::list).post(push::subscribe))
         .route("/push/{id}", axum::routing::delete(push::remove))
         .route("/push/{id}/test", post(push::test))
+        .route("/trade/fills", get(history_api::trade_fills))
+        .route("/ai/settings", get(ai::get_settings).put(ai::put_settings))
+        .route("/ai/test", post(ai::test))
+        .route("/ai/ask", post(ai::ask))
+        .route("/ai/review", get(ai::review_get).post(ai::review_post))
+        .route("/ai/weekly", post(ai::weekly))
         .route(
             "/report",
             get(history_api::report_preview).post(history_api::report_send),
@@ -654,5 +661,219 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("No trades closed today"));
+    }
+
+    /// A stand-in model service speaking the OpenAI protocol: the first request gets a tool call,
+    /// later ones an answer. Returns its address and every request body it received.
+    async fn fake_model() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+        let seen: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+        let s2 = seen.clone();
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move |headers: axum::http::HeaderMap, Json(body): Json<Value>| {
+                let seen = s2.clone();
+                async move {
+                    assert_eq!(headers["authorization"], "Bearer sk-test-KEY");
+                    let mut v = seen.lock().unwrap();
+                    v.push(body);
+                    Json(if v.len() == 1 && v[0].get("tools").is_some() {
+                        json!({"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": null,
+                            "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "trade_stats", "arguments": "{\"inst\":\"BTC\",\"group_by\":\"direction\"}"}}]}}],
+                            "usage": {"prompt_tokens": 100, "completion_tokens": 10}})
+                    } else {
+                        json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "BTC longs lost 40."}}],
+                            "usage": {"prompt_tokens": 120, "completion_tokens": 8}})
+                    })
+                }
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        (format!("http://{addr}/v1"), seen)
+    }
+
+    #[tokio::test]
+    async fn ai_settings_key_and_ask() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        // An account with a private label and one losing BTC trade.
+        sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'MY-PRIVATE-LABEL', 'okx', '', 0)")
+            .execute(&state.db).await.unwrap();
+        let trip = sealpilot_core::Trip {
+            key: "k1".into(),
+            inst: "BTC-USDT-SWAP".into(),
+            base: "BTC".into(),
+            dir: sealpilot_core::Dir::Long,
+            opened_ms: 1_700_000_000_000,
+            closed_ms: 1_700_000_600_000,
+            entry_px: 100.0,
+            exit_px: 96.0,
+            max_qty: 10.0,
+            notional: 1000.0,
+            gross: -40.0,
+            fee: 0.0,
+            funding: 0.0,
+            net: -40.0,
+            liquidated: false,
+            carried: false,
+            leverage: Some(10.0),
+            facts: None,
+        };
+        sqlx::query("INSERT INTO trips (account_id, key, source, opened_ms, closed_ms, net, data) VALUES (1, 'k1', 'test', ?, ?, -40, ?)")
+            .bind(trip.opened_ms).bind(trip.closed_ms).bind(serde_json::to_string(&trip).unwrap())
+            .execute(&state.db).await.unwrap();
+
+        let (st, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["settings"]["enabled"], false, "off by default");
+        assert_eq!(v["key_set"], false);
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/ai/ask",
+            json!({"messages": [{"role": "user", "content": "hi"}]}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+
+        let (base, seen) = fake_model().await;
+        let mut set = json!({"enabled": true, "preset": "custom", "protocol": "openai", "base_url": base,
+            "model": "m", "features": {"ask": true}});
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/ai/settings",
+            json!({"settings": set, "api_key": "sk-test-KEY"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["key_set"], true);
+        assert!(
+            !v.to_string().contains("sk-test-KEY"),
+            "the key is never returned"
+        );
+        let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'ai_key'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert!(!stored.contains("sk-test-KEY"), "the key is sealed");
+
+        let (st, v, _) = call(&app, "POST", "/api/ai/ask",
+            json!({"messages": [{"role": "user", "content": "How do my BTC longs do?"}], "lang": "en"}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["text"], "BTC longs lost 40.");
+        assert_eq!(v["tools_used"], json!(["trade_stats"]));
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 2);
+            let sent = serde_json::to_string(&*seen).unwrap();
+            assert!(
+                !sent.contains("MY-PRIVATE-LABEL"),
+                "account labels never reach the model"
+            );
+            let tool_result = seen[1]["messages"].as_array().unwrap().last().unwrap()["content"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(
+                tool_result.contains("\"long\"") && tool_result.contains("-40"),
+                "{tool_result}"
+            );
+        }
+        let (_, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
+        assert_eq!(v["usage"]["today_requests"], 2);
+
+        // Trade review is a separate switch.
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/ai/review",
+            json!({"account": 1, "key": "k1"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        set["features"]["trade_review"] = json!(true);
+        call(
+            &app,
+            "PUT",
+            "/api/ai/settings",
+            json!({"settings": set}),
+            Some(&c),
+        )
+        .await;
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/ai/review",
+            json!({"account": 1, "key": "k1", "lang": "en"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["text"], "BTC longs lost 40.");
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/ai/review?account=1&key=k1&lang=en",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v["text"], "BTC longs lost 40.", "saved");
+
+        // The saved key is never sent to another address.
+        set["base_url"] = json!("https://elsewhere.example/v1");
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/ai/settings",
+            json!({"settings": set}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/ai/test",
+            json!({"settings": set}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("another address"));
+
+        // The daily limit stops further requests.
+        set["base_url"] = json!(base);
+        set["daily_limit"] = json!(3);
+        call(
+            &app,
+            "PUT",
+            "/api/ai/settings",
+            json!({"settings": set}),
+            Some(&c),
+        )
+        .await;
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/ai/ask",
+            json!({"messages": [{"role": "user", "content": "again"}]}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "{v}");
     }
 }

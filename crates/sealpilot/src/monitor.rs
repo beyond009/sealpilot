@@ -246,10 +246,12 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
 }
 
 /// Store alerts and push them to every enabled channel.
-pub async fn send(state: &AppState, rules: &RuleSettings, alerts: Vec<Alert>) {
+/// Store alerts and push them to every enabled channel. With AI alert advice on, advice follows as a second
+/// message: the alert itself is never held up.
+pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert>) {
     for a in alerts {
         let text = render(&a.message, &rules.alert_lang);
-        let _ =
+        let id =
             sqlx::query("INSERT INTO alerts (ts, rule, key, message, text) VALUES (?, ?, ?, ?, ?)")
                 .bind(a.ts)
                 .bind(&a.rule)
@@ -257,8 +259,12 @@ pub async fn send(state: &AppState, rules: &RuleSettings, alerts: Vec<Alert>) {
                 .bind(serde_json::to_string(&a.message).unwrap_or_default())
                 .bind(&text)
                 .execute(&state.db)
-                .await;
+                .await
+                .map(|r| r.last_insert_rowid());
         deliver(state, "SealPilot", &text).await;
+        if let Ok(id) = id {
+            crate::ai::alert_advice(state.clone(), id, a, text, rules.clone());
+        }
     }
 }
 
@@ -375,8 +381,33 @@ async fn maybe_report(state: &Arc<AppState>) -> Result<()> {
         .execute(&state.db)
         .await?;
     let text = build_report(state, &rules, now).await?;
-    deliver(state, "SealPilot", &text).await;
+    // The AI note can take a while: send from the background so the monitor keeps checking.
+    let state = state.clone();
+    tokio::spawn(async move {
+        let text = with_ai_note(&state, &rules, now, text).await;
+        deliver(&state, "SealPilot", &text).await;
+    });
     Ok(())
+}
+
+/// The daily report with the AI note added, when that feature is on.
+pub async fn with_ai_note(
+    state: &AppState,
+    rules: &RuleSettings,
+    now: i64,
+    text: String,
+) -> String {
+    match crate::ai::report_note(state, rules, now).await {
+        Some(note) => {
+            let head = if rules.alert_lang == "zh" {
+                "AI 点评"
+            } else {
+                "AI note"
+            };
+            format!("{text}\n\n{head}: {note}")
+        }
+        None => text,
+    }
 }
 
 async fn enabled_channels(state: &AppState) -> Vec<(i64, HttpChannel)> {
@@ -620,6 +651,9 @@ pub async fn run(state: Arc<AppState>) {
         }
         if let Err(e) = maybe_report(&state).await {
             tracing::warn!("daily report failed: {e:#}");
+        }
+        if let Err(e) = crate::ai::weekly_due(&state).await {
+            tracing::warn!("weekly review failed: {e:#}");
         }
         tokio::select! {
             _ = tokio::time::sleep(POLL) => {}

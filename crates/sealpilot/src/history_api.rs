@@ -178,15 +178,15 @@ pub async fn alerts(
     State(s): State<Arc<AppState>>,
     Query(q): Query<AlertQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
-        "SELECT id, ts, rule, text FROM alerts WHERE id < ? ORDER BY id DESC LIMIT 100",
+    let rows: Vec<(i64, i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, ts, rule, text, advice FROM alerts WHERE id < ? ORDER BY id DESC LIMIT 100",
     )
     .bind(q.before.unwrap_or(i64::MAX))
     .fetch_all(&s.db)
     .await?;
     Ok(Json(json!(rows
         .into_iter()
-        .map(|(id, ts, rule, text)| json!({"id": id, "ts": ts, "rule": rule, "text": text}))
+        .map(|(id, ts, rule, text, advice)| json!({"id": id, "ts": ts, "rule": rule, "text": text, "advice": advice}))
         .collect::<Vec<_>>())))
 }
 
@@ -202,6 +202,8 @@ pub async fn report_preview(
             tracing::error!("report: {e:#}");
             ApiError::internal()
         })?;
+    // The preview shows the AI note too, so the user sees what will be sent.
+    let text = crate::monitor::with_ai_note(&s, &rules, crate::now_ms(), text).await;
     Ok(Json(json!({"text": text})))
 }
 
@@ -217,6 +219,7 @@ pub async fn report_send(
             tracing::error!("report: {e:#}");
             ApiError::internal()
         })?;
+    let text = crate::monitor::with_ai_note(&s, &rules, crate::now_ms(), text).await;
     let n = crate::monitor::deliver(&s, "SealPilot", &text).await;
     Ok(Json(json!({"delivered": n, "text": text})))
 }
@@ -246,4 +249,35 @@ pub async fn candles(
         .await
         .map(Json)
         .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))
+}
+
+#[derive(Deserialize)]
+pub struct TradeQuery {
+    account: i64,
+    key: String,
+    #[serde(default)]
+    tz: i32,
+}
+
+/// One trade's fills, for the trade detail view.
+pub async fn trade_fills(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Query(q): Query<TradeQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let trips = sync::load_trips(&s, q.account).await.map_err(|e| {
+        tracing::error!("load trips: {e:#}");
+        ApiError::internal()
+    })?;
+    let t = trips
+        .iter()
+        .find(|t| t.key == q.key)
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such trade"))?;
+    let fills = crate::ai::trade_fills(&s, q.account, t, q.tz.clamp(-14 * 60, 14 * 60))
+        .await
+        .map_err(|e| {
+            tracing::error!("fills: {e:#}");
+            ApiError::internal()
+        })?;
+    Ok(Json(json!({"fills": fills})))
 }
