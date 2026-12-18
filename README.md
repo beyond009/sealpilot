@@ -8,8 +8,7 @@ on your own server, with read-only keys that never leave it.
 
 English · [简体中文](README.zh-CN.md)
 
-<!-- After publishing the Railway template (docs/railway.md), replace TEMPLATE_CODE below with its code. -->
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TEMPLATE_CODE?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/_N4OXf?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
 &nbsp;
 [![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
 &nbsp;

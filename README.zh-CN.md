@@ -8,8 +8,7 @@
 
 [English](README.md) · 简体中文
 
-<!-- 发布 Railway 模板后（见 docs/railway.md），把下面的 TEMPLATE_CODE 换成模板代码。 -->
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TEMPLATE_CODE?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/_N4OXf?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
 &nbsp;
 [![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
 &nbsp;
