@@ -12,6 +12,13 @@ and a daily report — on your own server, with your keys never leaving it.
 ## What it does
 
 - **Accounts**: OKX, Binance Portfolio Margin, Binance USDⓈ-M futures. Keys that can trade or withdraw are refused.
+- **History and dashboard**: closed trades are synced every hour and shown as a dashboard (cumulative result, monthly
+  result, largest losses, holding time, long vs short, instruments, costs) and a sortable trade list. Every trade is
+  checked against your rules, so you see what breaking each rule cost.
+  - OKX keeps all closed positions; fill details (adds, maker/taker) go back three months.
+  - Binance's API keeps about six months of fills. For older years use **Download full history** (Binance prepares a
+    file per year and allows only a few such requests a month; SealPilot asks once per year and never retries) or
+    **Import files** with history files you already exported from the website.
 - **Rules**: per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction,
   pause after a win, required stop, no adding to losers. Each one can be switched off.
 - **Alerts**: Telegram, Discord, WeChat (via a WeCom group robot, ServerChan or PushPlus); email and browser push are planned.
@@ -104,4 +111,6 @@ docker compose logs sealpilot | grep "setup token"
 
 请分别备份 `data/`（数据库）和 `secrets/master.key`（主密钥）。丢了主密钥，保存的 Key 就读不出来了。
 
-**当前进度**：第一阶段（账户、规则、提醒渠道、登录）已完成；接下来是历史同步、面板和实时监控。
+**历史数据**：OKX 能拿到全部已平仓位（加仓、吃单等细节只有最近三个月）。币安接口只保留约半年的成交，更早的用账户里的"下载完整历史"（币安按年生成文件，每月只允许申请几次，SealPilot 每年只申请一次、失败不重试），或者"导入文件"上传你从网页导出的历史文件。
+
+**当前进度**：第一阶段（账户、规则、提醒渠道、登录）和第二阶段（历史同步、面板、交易列表）已完成；接下来是实时监控。

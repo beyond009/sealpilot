@@ -1,5 +1,8 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { api, errorText, CHANNEL_FIELDS, type Account, type Channel, type ChannelKind, type RuleSettings, type Session } from "./api";
+import { Dashboard } from "./Dashboard";
+import { Trades } from "./Trades";
+import { dateTime } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 
 export function App() {
@@ -91,11 +94,20 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   );
 }
 
-type Page = "accounts" | "rules" | "channels";
+type Page = "dashboard" | "trades" | "accounts" | "rules" | "channels";
+const PAGES: Page[] = ["dashboard", "trades", "accounts", "rules", "channels"];
+const PAGE_LABEL: Record<Page, string> = { dashboard: "navDashboard", trades: "navTrades", accounts: "navAccounts", rules: "navRules", channels: "navChannels" };
 
 function Shell({ onLogout }: { onLogout: () => void }) {
   const t = useT();
-  const [page, setPage] = useState<Page>("accounts");
+  const [page, setPage] = useState<Page>("dashboard");
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  useEffect(() => {
+    api<Account[]>("GET", "/accounts").then((l) => {
+      setAccounts(l);
+      if (l.length === 0) setPage("accounts");
+    }, () => setAccounts([]));
+  }, [page]);
   const logout = async () => {
     await api("POST", "/logout").catch(() => {});
     onLogout();
@@ -105,9 +117,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       <header>
         <strong>{t("appName")}</strong>
         <nav>
-          {(["accounts", "rules", "channels"] as Page[]).map((p) => (
+          {PAGES.map((p) => (
             <button key={p} className={page === p ? "tab active" : "tab"} onClick={() => setPage(p)}>
-              {t(p === "accounts" ? "navAccounts" : p === "rules" ? "navRules" : "navChannels")}
+              {t(PAGE_LABEL[p])}
             </button>
           ))}
         </nav>
@@ -117,7 +129,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           {t("logout")}
         </button>
       </header>
-      <main>{page === "accounts" ? <Accounts /> : page === "rules" ? <Rules /> : <Channels />}</main>
+      <main className={page === "trades" ? "wide-main" : undefined}>
+        {accounts === null ? null : page === "dashboard" ? (
+          <Dashboard accounts={accounts} />
+        ) : page === "trades" ? (
+          <Trades accounts={accounts} />
+        ) : page === "accounts" ? (
+          <Accounts />
+        ) : page === "rules" ? (
+          <Rules />
+        ) : (
+          <Channels />
+        )}
+      </main>
     </div>
   );
 }
@@ -130,6 +154,13 @@ function Accounts() {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))), []);
   useEffect(() => void load(), [load]);
+  // Poll while a sync or history download runs.
+  const busyAny = list.some((a) => a.syncing || a.history_running);
+  useEffect(() => {
+    if (!busyAny) return;
+    const id = setInterval(load, 3000);
+    return () => clearInterval(id);
+  }, [busyAny, load]);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,16 +190,7 @@ function Accounts() {
       ) : (
         <ul className="rows">
           {list.map((a) => (
-            <li key={a.id}>
-              <span>
-                <strong>{a.label}</strong> · {t(`kind_${a.account_kind}`)}
-                {a.ip_restricted === false && <span className="warn"> · {t("ipNotBound")}</span>}
-                {a.ip_restricted === true && <span className="muted"> · {t("ipBound")}</span>}
-              </span>
-              <button className="link danger" onClick={() => remove(a.id)}>
-                {t("remove")}
-              </button>
-            </li>
+            <AccountRow key={a.id} a={a} reload={load} remove={() => remove(a.id)} />
           ))}
         </ul>
       )}
@@ -202,6 +224,83 @@ function Accounts() {
         <button disabled={busy}>{busy ? t("checking") : t("add")}</button>
       </form>
     </section>
+  );
+}
+
+function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; remove: () => void }) {
+  const t = useT();
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const binance = a.account_kind === "binance_pm" || a.account_kind === "binance_um";
+  const run = async (f: () => Promise<unknown>) => {
+    setErr("");
+    setMsg("");
+    try {
+      await f();
+    } catch (e) {
+      setErr(errorText(e));
+    }
+    reload();
+  };
+  const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`));
+  const history = () => {
+    if (confirm(t("fullHistoryConfirm"))) run(() => api("POST", `/accounts/${a.id}/history-download`));
+  };
+  const upload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files?.length) return;
+    const fd = new FormData();
+    for (const f of Array.from(files)) fd.append("file", f, f.name);
+    e.target.value = "";
+    run(async () => {
+      const r = await fetch(`/api/accounts/${a.id}/import`, { method: "POST", body: fd, credentials: "same-origin" });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error ?? r.statusText);
+      setMsg(t("imported", { f: body.new_fills, i: body.new_income }));
+    });
+  };
+  const syncable = a.account_kind === "okx" || binance;
+  return (
+    <li className="account">
+      <div className="account-main">
+        <span>
+          <strong>{a.label}</strong> · {t(`kind_${a.account_kind}`)}
+          {a.ip_restricted === false && <span className="warn"> · {t("ipNotBound")}</span>}
+          {a.ip_restricted === true && <span className="muted"> · {t("ipBound")}</span>}
+        </span>
+        <span className="muted small">
+          {t("tradesCount", { n: a.trades })} · {t("lastSync")} {a.last_sync_at ? dateTime(a.last_sync_at) : t("never")}
+        </span>
+        {a.sync_error && (
+          <span className="error small">
+            {t("syncError")}: {a.sync_error}
+          </span>
+        )}
+        {err && <span className="error small">{err}</span>}
+        {msg && <span className="ok small">{msg}</span>}
+      </div>
+      <div className="account-actions">
+        {syncable && (
+          <button className="link" onClick={sync} disabled={a.syncing}>
+            {a.syncing ? t("syncing") : t("syncNow")}
+          </button>
+        )}
+        {binance && (
+          <>
+            <button className="link" onClick={history} disabled={a.history_running}>
+              {a.history_running ? t("historyRunning") : t("fullHistory")}
+            </button>
+            <label className="link-file" title={t("importHint")}>
+              {t("importFiles")}
+              <input type="file" accept=".zip,.csv" multiple onChange={upload} hidden />
+            </label>
+          </>
+        )}
+        <button className="link danger" onClick={remove}>
+          {t("remove")}
+        </button>
+      </div>
+    </li>
   );
 }
 

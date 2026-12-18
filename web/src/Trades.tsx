@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useState } from "react";
+import { api, errorText, type Account, type TripRow } from "./api";
+import { ViewFilters, viewQuery, type View } from "./Dashboard";
+import { dateTime, holdText, money } from "./format";
+import { useLang, useT } from "./i18n";
+
+const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
+type SortKey = "closed_ms" | "net" | "hold";
+
+export function Trades({ accounts }: { accounts: Account[] }) {
+  const t = useT();
+  const lang = useLang();
+  const [view, setView] = useState<View>({ account: null, days: null });
+  const [rows, setRows] = useState<TripRow[] | null>(null);
+  const [err, setErr] = useState("");
+  const [search, setSearch] = useState("");
+  const [rule, setRule] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "closed_ms", desc: true });
+  useEffect(() => {
+    api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
+  }, [view]);
+  const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
+  const shown = useMemo(() => {
+    const q = search.trim().toUpperCase();
+    const out = (rows ?? []).filter(
+      (r) =>
+        (!q || r.inst.toUpperCase().includes(q)) &&
+        (rule === "" || (rule === "none" ? r.rules.length === 0 : rule === "any" ? r.rules.length > 0 : r.rules.includes(rule))),
+    );
+    const val = (r: TripRow) => (sort.key === "hold" ? r.closed_ms - r.opened_ms : r[sort.key]);
+    return out.sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b)));
+  }, [rows, search, rule, sort]);
+  if (err) return <p className="error">{err}</p>;
+  const head = (key: SortKey, text: string) => (
+    <th className="r sortable" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
+      <button className="link" onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : true })}>
+        {text}
+        {sort.key === key ? (sort.desc ? " ↓" : " ↑") : ""}
+      </button>
+    </th>
+  );
+  const total = shown.reduce((s, r) => s + r.net, 0);
+  return (
+    <section>
+      <ViewFilters view={view} setView={setView} accounts={accounts} />
+      <div className="filters">
+        <input placeholder={t("search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select value={rule} onChange={(e) => setRule(e.target.value)}>
+          <option value="">{t("rule")}: —</option>
+          <option value="any">{t("anyRule")}</option>
+          <option value="none">{t("noRule")}</option>
+          {RULES.map((r) => (
+            <option key={r} value={r}>
+              {t(`h_${r}`)}
+            </option>
+          ))}
+        </select>
+        <span className="muted">{t("rows", { n: shown.length, net: money(total) })}</span>
+      </div>
+      <div className="card scroll">
+        <table>
+          <thead>
+            <tr>
+              {head("closed_ms", t("closed"))}
+              <th>{t("inst")}</th>
+              <th>{t("dir")}</th>
+              {head("hold", t("hold"))}
+              <th className="r">
+                {t("entry")} → {t("exit")}
+              </th>
+              <th className="r">{t("size")}</th>
+              <th className="r">{t("adds")}</th>
+              <th className="r">{t("fees")}</th>
+              <th className="r">{t("funding")}</th>
+              {head("net", t("net"))}
+              <th>{t("rule")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={`${r.account_id}-${r.key}`}>
+                <td className="nowrap">{dateTime(r.closed_ms)}</td>
+                <td className="nowrap" title={r.inst}>
+                  {r.base} <span className="muted small">{label(r.account_id)}</span>
+                </td>
+                <td className="nowrap">
+                  {t(r.dir)}
+                  {r.leverage ? <span className="muted small"> {r.leverage}×</span> : null}
+                </td>
+                <td className="r nowrap" title={r.carried ? t("carried") : undefined}>
+                  {r.carried ? "≥ " : ""}
+                  {holdText(r.closed_ms - r.opened_ms, lang)}
+                </td>
+                <td className="r nowrap">
+                  {r.entry_px.toPrecision(5)} → {r.exit_px.toPrecision(5)}
+                </td>
+                <td className="r">{money(r.notional).replace("+", "")}</td>
+                <td className="r">{r.orders ? `${r.adds_loser}/${r.orders}` : "—"}</td>
+                <td className="r">{money(r.fee)}</td>
+                <td className="r">{money(r.funding)}</td>
+                <td className="r strong">{money(r.net)}</td>
+                <td className="rules-cell">
+                  {r.liquidated && <span className="chip warn">{t("liquidated")}</span>}
+                  {r.rules
+                    .filter((x) => x !== "liquidation")
+                    .map((x) => (
+                      <span key={x} className="chip">
+                        {t(`h_${x}`)}
+                      </span>
+                    ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

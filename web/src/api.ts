@@ -30,6 +30,10 @@ export type Account = {
   ip_restricted: boolean | null;
   created_at: number;
   last_sync_at: number | null;
+  sync_error: string | null;
+  trades: number;
+  syncing: boolean;
+  history_running: boolean;
 };
 
 export type RuleSettings = {
@@ -64,3 +68,76 @@ export function errorText(e: unknown): string {
   }
   return String(e);
 }
+
+export type Summary = {
+  n: number;
+  wins: number;
+  win_rate: number;
+  net: number;
+  gross: number;
+  fee: number;
+  funding: number;
+  avg_win: number;
+  avg_loss: number;
+  profit_factor: number | null;
+  expectancy: number;
+};
+
+export type Group = Summary & { key: string };
+
+export type TripRow = {
+  account_id: number;
+  key: string;
+  inst: string;
+  base: string;
+  dir: "long" | "short";
+  opened_ms: number;
+  closed_ms: number;
+  entry_px: number;
+  exit_px: number;
+  max_qty: number;
+  notional: number;
+  gross: number;
+  fee: number;
+  funding: number;
+  net: number;
+  liquidated: boolean;
+  carried: boolean;
+  leverage: number | null;
+  adds: number | null;
+  adds_loser: number | null;
+  orders: number | null;
+  taker_share: number | null;
+  rules: string[];
+};
+
+export type Dashboard = {
+  summary: Summary;
+  first_ms: number | null;
+  last_ms: number | null;
+  top_k: number;
+  without_top: Summary;
+  top_loss_share: number;
+  equity: [number, number][];
+  max_drawdown: number;
+  monthly: Group[];
+  yearly: Group[];
+  hold: Group[];
+  instruments: Group[];
+  directions: Group[];
+  rules: { rule: string; n: number; net: number }[];
+  clean: Summary;
+  broken: Summary;
+  taker_share: number | null;
+  top_losses: TripRow[];
+};
+
+export type HistoryJob = {
+  kind: string;
+  start_ms: number;
+  end_ms: number;
+  status: string;
+  rows: number | null;
+  message: string | null;
+  requested_at: number;
+};
