@@ -223,8 +223,21 @@ pub async fn list_channels(
 
 #[derive(Deserialize)]
 pub struct NewChannel {
+    #[serde(default)]
     label: String,
     config: ChannelConfig,
+}
+
+fn kind_name(kind: &str) -> &'static str {
+    match kind {
+        "telegram" => "Telegram",
+        "discord" => "Discord",
+        "wecom" => "WeCom",
+        "serverchan" => "ServerChan",
+        "pushplus" => "PushPlus",
+        "resend" => "Resend",
+        _ => "Email",
+    }
 }
 
 pub async fn add_channel(
@@ -232,13 +245,35 @@ pub async fn add_channel(
     State(s): State<Arc<AppState>>,
     Json(b): Json<NewChannel>,
 ) -> Result<Json<Value>, ApiError> {
-    let label = b.label.trim();
-    if label.is_empty() || label.chars().count() > 40 {
+    let label = match b.label.trim() {
+        "" => kind_name(b.config.kind()),
+        l => l,
+    };
+    if label.chars().count() > 40 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "label: 1 to 40 characters",
+            "label: at most 40 characters",
         ));
     }
+    // A channel is stored only after a test message got through.
+    let zh = load_rules(&s)
+        .await
+        .map(|r| r.alert_lang == "zh")
+        .unwrap_or(false);
+    let hello = if zh {
+        "SealPilot 已连接：提醒会发到这里。"
+    } else {
+        "SealPilot is connected: alerts will arrive here."
+    };
+    HttpChannel::new(b.config.clone())
+        .send("SealPilot", hello)
+        .await
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("the test message did not go through, so nothing was saved: {e}"),
+            )
+        })?;
     let plain = serde_json::to_vec(&b.config).map_err(|_| ApiError::internal())?;
     let mut tx = s.db.begin().await?;
     let id =
@@ -282,6 +317,46 @@ pub async fn test_channel(
         .await
         .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
     Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+pub struct ChannelPatch {
+    enabled: bool,
+}
+
+pub async fn patch_channel(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Json(b): Json<ChannelPatch>,
+) -> Result<Json<Value>, ApiError> {
+    let n = sqlx::query("UPDATE channels SET enabled = ? WHERE id = ?")
+        .bind(b.enabled)
+        .bind(id)
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such channel"));
+    }
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+pub struct TelegramLookup {
+    bot_token: String,
+}
+
+/// Help with Telegram setup: the bot's name and the chats that wrote to it, so nobody has to find a chat id by hand.
+pub async fn telegram_lookup(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<TelegramLookup>,
+) -> Result<Json<Value>, ApiError> {
+    let (bot, chats) = sealpilot_notify::telegram_lookup(&s.push_http, &b.bot_token)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({"bot": bot, "chats": chats})))
 }
 
 pub async fn delete_channel(

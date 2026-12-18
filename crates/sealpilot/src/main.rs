@@ -98,7 +98,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/accounts/{id}", delete(api::delete_account))
         .route("/settings/rules", get(api::get_rules).put(api::put_rules))
         .route("/channels", get(api::list_channels).post(api::add_channel))
-        .route("/channels/{id}", delete(api::delete_channel))
+        .route(
+            "/channels/{id}",
+            delete(api::delete_channel).patch(api::patch_channel),
+        )
+        .route("/channels/telegram-lookup", post(api::telegram_lookup))
         .route("/channels/{id}/test", post(api::test_channel))
         .route("/accounts/{id}/sync", post(history_api::sync_now))
         .route(
@@ -480,8 +484,27 @@ mod tests {
         )
         .await;
         let c = cookie.unwrap();
+        // A local stand-in for a webhook: /ok accepts, /no refuses.
+        let hook = axum::Router::new()
+            .route("/ok", post(|| async { StatusCode::NO_CONTENT }))
+            .route(
+                "/no",
+                post(|| async { (StatusCode::UNAUTHORIZED, r#"{"message":"bad token"}"#) }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, hook).await.unwrap() });
         let (st, v, _) = call(&app, "POST", "/api/channels",
-            json!({"label": "phone", "config": {"kind": "telegram", "bot_token": "SECRET-TOKEN", "chat_id": "42"}}), Some(&c)).await;
+            json!({"config": {"kind": "discord", "webhook_url": format!("http://{addr}/no?t=SECRET-TOKEN")}}), Some(&c)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("bad token"), "{v}");
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM channels")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "a channel whose test failed is not saved");
+        let (st, v, _) = call(&app, "POST", "/api/channels",
+            json!({"config": {"kind": "discord", "webhook_url": format!("http://{addr}/ok?t=SECRET-TOKEN")}}), Some(&c)).await;
         assert_eq!(st, StatusCode::OK, "{v}");
         let stored: String = sqlx::query_scalar("SELECT secret FROM channels")
             .fetch_one(&state.db)
@@ -490,7 +513,23 @@ mod tests {
         assert!(!stored.contains("SECRET-TOKEN"));
         let (_, v, _) = call(&app, "GET", "/api/channels", json!({}), Some(&c)).await;
         assert!(!v.to_string().contains("SECRET-TOKEN"));
-        assert_eq!(v[0]["kind"], "telegram");
+        assert_eq!(
+            (v[0]["kind"].as_str(), v[0]["label"].as_str()),
+            (Some("discord"), Some("Discord")),
+            "default name"
+        );
+        let id = v[0]["id"].as_i64().unwrap();
+        let (st, _, _) = call(
+            &app,
+            "PATCH",
+            &format!("/api/channels/{id}"),
+            json!({"enabled": false}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, v, _) = call(&app, "GET", "/api/channels", json!({}), Some(&c)).await;
+        assert_eq!(v[0]["enabled"], false);
     }
 
     #[tokio::test]

@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type Account, type AlertRow, type LiveView } from "./api";
+import { api, errorText, type Account, type AlertRow, type Channel, type LiveView } from "./api";
 import { dateTime, holdText, money, pct } from "./format";
 import { useLang, useT } from "./i18n";
 
 const REFRESH_MS = 10_000;
 
-export function Live({ accounts }: { accounts: Account[] }) {
+export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetupAlerts: () => void }) {
   const t = useT();
   const lang = useLang();
   const [v, setV] = useState<LiveView | null>(null);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
+  const [destinations, setDestinations] = useState<number | null>(null);
+  useEffect(() => {
+    Promise.all([api<Channel[]>("GET", "/channels"), api<unknown[]>("GET", "/push")]).then(
+      ([c, d]) => setDestinations(c.filter((x) => x.enabled).length + d.length),
+      () => {},
+    );
+  }, []);
   useEffect(() => {
     const load = () => {
       api<LiveView | null>("GET", "/live").then(setV, (e) => setErr(errorText(e)));
@@ -27,6 +34,14 @@ export function Live({ accounts }: { accounts: Account[] }) {
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
   return (
     <section>
+      {destinations === 0 && (
+        <p className="banner">
+          {t("chNone")}{" "}
+          <button className="link" onClick={onSetupAlerts}>
+            {t("chSetUp")}
+          </button>
+        </p>
+      )}
       <p className="muted small">{t("liveUpdated", { t: dateTime(v.ts) })}</p>
       <div className="tiles">
         <div className="tile">

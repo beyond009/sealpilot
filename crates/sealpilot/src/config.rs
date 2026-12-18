@@ -45,7 +45,16 @@ impl Config {
     }
 }
 
+/// A key is base64 of 32 bytes, or 64 hex digits (what a hosting platform's secret generator can produce).
 fn decode_key(s: &str) -> Result<[u8; 32]> {
+    if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut key = [0u8; 32];
+        for (i, pair) in s.as_bytes().chunks(2).enumerate() {
+            let pair = std::str::from_utf8(pair)?;
+            key[i] = u8::from_str_radix(pair, 16)?;
+        }
+        return Ok(key);
+    }
     let raw = base64::engine::general_purpose::STANDARD
         .decode(s)
         .context("not base64")?;
@@ -120,5 +129,12 @@ mod tests {
     #[test]
     fn rejects_short_key() {
         assert!(decode_key("c2hvcnQ=").is_err());
+    }
+
+    #[test]
+    fn hex_and_base64_give_the_same_key() {
+        let hex = "00ff".repeat(16);
+        let b64 = base64::engine::general_purpose::STANDARD.encode([0u8, 0xff].repeat(16));
+        assert_eq!(decode_key(&hex).unwrap(), decode_key(&b64).unwrap());
     }
 }

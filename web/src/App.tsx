@@ -1,8 +1,8 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { api, errorText, CHANNEL_FIELDS, PLAIN_FIELDS, type Account, type Channel, type ChannelKind, type RuleSettings, type Session } from "./api";
+import { api, errorText, type Account, type RuleSettings, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
+import { Channels } from "./Channels";
 import { Live } from "./Live";
-import { enablePush, pushSupported, type PushDevice } from "./push";
 import { Trades } from "./Trades";
 import { dateTime, tzOffset } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
@@ -133,7 +133,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       </header>
       <main className={page === "trades" ? "wide-main" : undefined}>
         {accounts === null ? null : page === "live" ? (
-          <Live accounts={accounts} />
+          <Live accounts={accounts} onSetupAlerts={() => setPage("channels")} />
         ) : page === "dashboard" ? (
           <Dashboard accounts={accounts} />
         ) : page === "trades" ? (
@@ -445,163 +445,3 @@ function Rules() {
   );
 }
 
-function Channels() {
-  const t = useT();
-  const [list, setList] = useState<Channel[]>([]);
-  const [kind, setKind] = useState<ChannelKind>("telegram");
-  const [label, setLabel] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [msg, setMsg] = useState("");
-  const load = useCallback(() => api<Channel[]>("GET", "/channels").then(setList, (e) => setMsg(errorText(e))), []);
-  useEffect(() => void load(), [load]);
-  const add = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg("");
-    try {
-      const config: Record<string, string> = { kind };
-      for (const f of CHANNEL_FIELDS[kind]) config[f] = (fields[f] ?? "").trim();
-      await api("POST", "/channels", { label, config });
-      setLabel("");
-      setFields({});
-      await load();
-    } catch (err) {
-      setMsg(errorText(err));
-    }
-  };
-  const test = async (id: number) => {
-    setMsg("");
-    try {
-      await api("POST", `/channels/${id}/test`);
-      setMsg(t("testSent"));
-    } catch (err) {
-      setMsg(errorText(err));
-    }
-  };
-  const remove = async (id: number) => {
-    if (!confirm(t("confirmRemove"))) return;
-    await api("DELETE", `/channels/${id}`).catch((e) => setMsg(errorText(e)));
-    await load();
-  };
-  return (
-    <section>
-      <h2>{t("channelsTitle")}</h2>
-      <p className="muted">{t("channelsIntro")}</p>
-      {list.length === 0 ? (
-        <p className="muted">{t("noChannels")}</p>
-      ) : (
-        <ul className="rows">
-          {list.map((c) => (
-            <li key={c.id}>
-              <span>
-                <strong>{c.label}</strong> · {t(`ch_${c.kind}`)}
-              </span>
-              <span>
-                <button className="link" onClick={() => test(c.id)}>
-                  {t("test")}
-                </button>
-                <button className="link danger" onClick={() => remove(c.id)}>
-                  {t("remove")}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {msg && <p className={msg === t("testSent") ? "ok" : "error"}>{msg}</p>}
-      <form className="card grid" onSubmit={add} autoComplete="off">
-        <label>
-          {t("channelType")}
-          <select value={kind} onChange={(e) => setKind(e.target.value as ChannelKind)}>
-            {(Object.keys(CHANNEL_FIELDS) as ChannelKind[]).map((k) => (
-              <option key={k} value={k}>
-                {t(`ch_${k}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t("label")}
-          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} required />
-        </label>
-        {CHANNEL_FIELDS[kind].map((f) => (
-          <label key={f}>
-            {t(`fld_${f}`)}
-            <input
-              type={PLAIN_FIELDS.has(f) ? "text" : "password"}
-              value={fields[f] ?? ""}
-              onChange={(e) => setFields({ ...fields, [f]: e.target.value })}
-              required
-              autoComplete="off"
-            />
-          </label>
-        ))}
-        <button>{t("add")}</button>
-      </form>
-      <Devices />
-    </section>
-  );
-}
-
-function Devices() {
-  const t = useT();
-  const [list, setList] = useState<PushDevice[]>([]);
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api<PushDevice[]>("GET", "/push").then(setList, () => {}), []);
-  useEffect(() => void load(), [load]);
-  const enable = async () => {
-    setMsg("");
-    setBusy(true);
-    try {
-      await enablePush();
-      await load();
-    } catch (e) {
-      setMsg(e instanceof Error && e.message === "permission" ? t("pushDenied") : errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const test = async (id: number) => {
-    setMsg("");
-    await api("POST", `/push/${id}/test`).then(() => setMsg(t("testSent")), (e) => setMsg(errorText(e)));
-  };
-  const remove = async (id: number) => {
-    await api("DELETE", `/push/${id}`).catch((e) => setMsg(errorText(e)));
-    await load();
-  };
-  return (
-    <>
-      <h2 className="section-gap">{t("devicesTitle")}</h2>
-      <p className="muted">{t("devicesIntro")}</p>
-      {list.length === 0 ? (
-        <p className="muted">{t("noDevices")}</p>
-      ) : (
-        <ul className="rows">
-          {list.map((d) => (
-            <li key={d.id}>
-              <span>
-                <strong>{d.label || "—"}</strong> <span className="muted small">{dateTime(d.created_at)}</span>
-              </span>
-              <span>
-                <button className="link" onClick={() => test(d.id)}>
-                  {t("test")}
-                </button>
-                <button className="link danger" onClick={() => remove(d.id)}>
-                  {t("remove")}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {msg && <p className={msg === t("testSent") ? "ok" : "error"}>{msg}</p>}
-      {pushSupported() ? (
-        <button onClick={enable} disabled={busy}>
-          {t("enableHere")}
-        </button>
-      ) : (
-        <p className="muted">{t("pushUnsupported")}</p>
-      )}
-    </>
-  );
-}

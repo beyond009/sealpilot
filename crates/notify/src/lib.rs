@@ -224,6 +224,100 @@ async fn send_email(
         .map_err(|e| NotifyError::Refused(e.to_string()))
 }
 
+/// A chat that recently wrote to a Telegram bot.
+#[derive(Debug, Clone, Serialize)]
+pub struct TelegramChat {
+    pub id: String,
+    pub name: String,
+    /// private, group, supergroup or channel
+    pub kind: String,
+}
+
+/// The bot's username and the chats that wrote to it recently (Telegram keeps updates for 24 hours).
+pub async fn telegram_lookup(
+    http: &reqwest::Client,
+    bot_token: &str,
+) -> Result<(String, Vec<TelegramChat>), NotifyError> {
+    let token = bot_token.trim();
+    if token.is_empty() || token.contains('/') {
+        return Err(NotifyError::Refused(
+            "that does not look like a bot token".into(),
+        ));
+    }
+    let get = |method: &str| {
+        http.get(format!("https://api.telegram.org/bot{token}/{method}"))
+            .send()
+    };
+    let me: serde_json::Value = get("getMe")
+        .await
+        .map_err(|e| NotifyError::Network(e.without_url().to_string()))?
+        .json()
+        .await
+        .map_err(|e| NotifyError::Network(e.without_url().to_string()))?;
+    if me.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+        return Err(NotifyError::Refused(
+            me.get("description")
+                .and_then(|x| x.as_str())
+                .unwrap_or("Telegram rejected the token")
+                .to_string(),
+        ));
+    }
+    let username = me
+        .pointer("/result/username")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let up: serde_json::Value = get("getUpdates?limit=100&allowed_updates=%5B%22message%22%2C%22channel_post%22%2C%22my_chat_member%22%5D")
+        .await
+        .map_err(|e| NotifyError::Network(e.without_url().to_string()))?
+        .json()
+        .await
+        .map_err(|e| NotifyError::Network(e.without_url().to_string()))?;
+    Ok((username, telegram_chats(&up)))
+}
+
+/// Distinct chats in a getUpdates reply, newest first.
+pub fn telegram_chats(updates: &serde_json::Value) -> Vec<TelegramChat> {
+    let mut out: Vec<TelegramChat> = Vec::new();
+    let empty = Vec::new();
+    for u in updates
+        .get("result")
+        .and_then(|x| x.as_array())
+        .unwrap_or(&empty)
+        .iter()
+        .rev()
+    {
+        let chat = ["message", "channel_post", "my_chat_member"]
+            .iter()
+            .find_map(|k| u.get(*k).and_then(|m| m.get("chat")));
+        let Some(c) = chat else { continue };
+        let Some(id) = c.get("id").map(|x| x.to_string()) else {
+            continue;
+        };
+        if out.iter().any(|x| x.id == id) {
+            continue;
+        }
+        let s = |k: &str| c.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let name = [
+            s("title"),
+            [s("first_name"), s("last_name")]
+                .join(" ")
+                .trim()
+                .to_string(),
+            s("username"),
+        ]
+        .into_iter()
+        .find(|x| !x.is_empty())
+        .unwrap_or_else(|| id.clone());
+        out.push(TelegramChat {
+            id,
+            name,
+            kind: s("type"),
+        });
+    }
+    out
+}
+
 /// A browser's push subscription, as `PushSubscription.toJSON()` gives it.
 pub type PushSubscription = serde_json::Value;
 
@@ -380,6 +474,22 @@ mod tests {
         });
         let e = c.send("t", "x").await.unwrap_err();
         assert!(e.to_string().contains("port"), "{e}");
+    }
+
+    #[test]
+    fn telegram_chats_from_updates() {
+        let up = serde_json::json!({"ok": true, "result": [
+            {"update_id": 1, "message": {"chat": {"id": 42, "type": "private", "first_name": "Ada", "last_name": "L"}}},
+            {"update_id": 2, "message": {"chat": {"id": -100123, "type": "supergroup", "title": "Desk"}}},
+            {"update_id": 3, "message": {"chat": {"id": 42, "type": "private", "first_name": "Ada"}}},
+        ]});
+        let c = telegram_chats(&up);
+        assert_eq!(c.len(), 2);
+        assert_eq!((c[0].id.as_str(), c[0].name.as_str()), ("42", "Ada"));
+        assert_eq!(
+            (c[1].id.as_str(), c[1].name.as_str(), c[1].kind.as_str()),
+            ("-100123", "Desk", "supergroup")
+        );
     }
 
     #[test]

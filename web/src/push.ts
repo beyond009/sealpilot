@@ -19,7 +19,7 @@ function deviceLabel(): string {
 }
 
 /** Ask for permission, subscribe this browser and register it with the server. */
-export async function enablePush(): Promise<void> {
+export async function enablePush(): Promise<number> {
   const perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error("permission");
   const reg = await navigator.serviceWorker.register("/sw.js");
@@ -27,5 +27,6 @@ export async function enablePush(): Promise<void> {
   const { public_key } = await api<{ public_key: string }>("GET", "/push/key");
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(public_key) as BufferSource });
-  await api("POST", "/push", { subscription: sub.toJSON(), label: deviceLabel() });
+  const r = await api<{ id: number }>("POST", "/push", { subscription: sub.toJSON(), label: deviceLabel() });
+  return r.id;
 }

@@ -58,18 +58,6 @@ export type ChannelKind = "telegram" | "discord" | "wecom" | "serverchan" | "pus
 export type Channel = { id: number; kind: ChannelKind; label: string; enabled: boolean };
 
 /** Fields each channel kind needs, in the order the form shows them. */
-export const CHANNEL_FIELDS: Record<ChannelKind, string[]> = {
-  telegram: ["bot_token", "chat_id"],
-  discord: ["webhook_url"],
-  wecom: ["webhook_url"],
-  serverchan: ["send_key"],
-  pushplus: ["token"],
-  resend: ["api_key", "from", "to"],
-  email: ["smtp_host", "smtp_port", "username", "password", "from", "to"],
-};
-
-/** Channel fields that are not secret, shown as plain text. */
-export const PLAIN_FIELDS = new Set(["chat_id", "smtp_host", "smtp_port", "username", "from", "to"]);
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
