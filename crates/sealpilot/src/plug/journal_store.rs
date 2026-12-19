@@ -1,5 +1,6 @@
-//! The kernel's [`JournalStore`] over the app's tables: trade notes, position plans and the stops the monitor
-//! saw, the rule settings, the alerts sent, and the live monitor's last check. The kernel checks each plugin's
+//! The kernel's [`JournalStore`] over the app's tables: the stops the monitor saw, the rule settings, the alerts
+//! sent, and the live monitor's last check. Notes and plans are the `journal.notes` and `journal.plans` plugins'
+//! (the kernel's facade reads their services). The kernel checks each plugin's
 //! grants and masks account labels before anything here reaches a plugin.
 
 use std::collections::BTreeMap;
@@ -8,8 +9,7 @@ use async_trait::async_trait;
 use sealpilot_core::query::dir_of;
 use sealpilot_core::RuleSettings;
 use sealpilot_kernel::journal::{
-    AlertQuery, AlertRecord, JournalStore, LiveView, LiveViewPosition, NoteRecord, StopRecord,
-    StopSource,
+    AlertQuery, AlertRecord, JournalStore, LiveView, LiveViewPosition, StopRecord, StopSource,
 };
 use sealpilot_kernel::{KernelError, Result};
 use serde_json::Value;
@@ -39,55 +39,27 @@ fn alert_account(message: &Value, key: &str, names: &BTreeMap<i64, String>) -> O
 
 #[async_trait]
 impl JournalStore for AppJournal {
-    async fn notes(&self) -> Result<Vec<NoteRecord>> {
-        let s = self.cell.get()?;
-        #[allow(clippy::type_complexity)]
-        let rows: Vec<(i64, String, String, String, Option<i64>, Option<f64>)> =
-            sqlx::query_as("SELECT account_id, trip_key, note, tags, plan, stop FROM trip_notes")
-                .fetch_all(&s.db)
-                .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(account, key, text, tags, plan, stop)| NoteRecord {
-                account,
-                key,
-                text: text.trim().chars().take(2000).collect(),
-                tags: serde_json::from_str(&tags).unwrap_or_default(),
-                plan: plan.map(|p| p != 0),
-                stop,
-            })
-            .collect())
-    }
-
+    /// The first stops the monitor saw. Planned stops come from `journal.plans` (the kernel's facade adds them).
     async fn stops(&self) -> Result<Vec<StopRecord>> {
         let s = self.cell.get()?;
-        let planned: Vec<(i64, String, String, i64, f64)> = sqlx::query_as(
-            "SELECT account_id, base, dir, opened_ms, stop FROM position_plans WHERE stop > 0",
-        )
-        .fetch_all(&s.db)
-        .await?;
         let seen: Vec<(i64, String, String, i64, f64)> = sqlx::query_as(
             "SELECT account_id, base, dir, opened_ms, first_stop_px FROM trip_stop_cover WHERE first_stop_px IS NOT NULL",
         )
         .fetch_all(&s.db)
         .await?;
-        let rows = |v: Vec<(i64, String, String, i64, f64)>, source: StopSource| {
-            v.into_iter()
-                .filter_map(move |(account, base, d, opened_ms, stop)| {
-                    Some(StopRecord {
-                        account,
-                        base,
-                        dir: dir(dir_of(&d)?),
-                        opened_ms,
-                        stop,
-                        source,
-                    })
+        Ok(seen
+            .into_iter()
+            .filter_map(|(account, base, d, opened_ms, stop)| {
+                Some(StopRecord {
+                    account,
+                    base,
+                    dir: dir(dir_of(&d)?),
+                    opened_ms,
+                    stop,
+                    source: StopSource::Monitor,
                 })
-                .collect::<Vec<_>>()
-        };
-        let mut out = rows(planned, StopSource::Plan);
-        out.extend(rows(seen, StopSource::Monitor));
-        Ok(out)
+            })
+            .collect())
     }
 
     async fn rules(&self) -> Result<Value> {

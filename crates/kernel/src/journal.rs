@@ -1,10 +1,21 @@
-//! The owner's journal as plugins read it: trade notes and tags, planned and seen stops, the rule settings,
-//! sent alerts and the live view. Implemented by the app over its tables ([`JournalStore`]) until the
-//! journal itself becomes plugins; plugins read through [`Ctx::journal`](crate::Ctx::journal), which checks:
+//! The owner's journal as plugins read it: trade notes and tags, plans and planned and seen stops, the rule
+//! settings, sent alerts and the live view. Plugins read through [`Ctx::journal`](crate::Ctx::journal).
+//!
+//! Where the data comes from:
+//!
+//! - notes and tags: the [`NoteStore`] service (kind `notes`), provided by the built-in plugin `journal.notes`;
+//! - plans and planned stops: the [`PlanStore`] service (kind `plans`), provided by `journal.plans`;
+//! - the stops the monitor saw, the rules, the alerts and the live view: the app ([`JournalStore`]).
+//!
+//! While `journal.notes` or `journal.plans` is off, its part reads as empty, and [`Journal::status`] says so.
+//! The two services are read through this facade only: [`Ctx::get`](crate::Ctx::get) refuses them, so the
+//! grants and label masking below cannot be bypassed.
 //!
 //! | call | needs |
 //! |---|---|
+//! | [`Journal::status`] | nothing |
 //! | [`Journal::notes`] | `read:notes` (tags only with `read:tags`) |
+//! | [`Journal::plans`] | `read:plans` |
 //! | [`Journal::stops`] | `read:plans` |
 //! | [`Journal::rules`] | `read:rules` |
 //! | [`Journal::set_rules`] | `write:rules` |
@@ -26,6 +37,7 @@ use crate::ctx::Ctx;
 use crate::error::{KernelError, Result};
 use crate::events::Dir;
 use crate::permissions::Permission;
+use crate::services::Service;
 use crate::stores::trade_scope;
 
 /// What the owner wrote on a closed trade.
@@ -140,7 +152,7 @@ pub struct LiveView {
 /// The journal data the app keeps. Plugins read through [`Journal`].
 #[async_trait]
 pub trait JournalStore: Send + Sync + 'static {
-    async fn notes(&self) -> Result<Vec<NoteRecord>>;
+    /// The first stops the live monitor saw ([`StopSource::Monitor`]). Planned stops come from [`PlanStore`].
     async fn stops(&self) -> Result<Vec<StopRecord>>;
     /// The rule settings (the JSON the Rules page edits), with the current time zone offset.
     async fn rules(&self) -> Result<Value>;
@@ -149,6 +161,58 @@ pub trait JournalStore: Send + Sync + 'static {
     async fn alerts(&self, q: &AlertQuery) -> Result<Vec<AlertRecord>>;
     async fn set_alert_advice(&self, id: i64, advice: &str) -> Result<()>;
     async fn live(&self) -> Result<Option<LiveView>>;
+}
+
+/// Trade notes and tags (service kind `notes`), provided by `journal.notes`. Read through [`Journal::notes`]
+/// (the kernel and the app may read it directly).
+#[async_trait]
+pub trait NoteStore: Send + Sync + 'static {
+    /// Every note, unfiltered and unmasked.
+    async fn notes(&self) -> Result<Vec<NoteRecord>>;
+}
+
+impl Service for dyn NoteStore {
+    const NAME: &'static str = "notes";
+}
+
+/// The plan the owner wrote while a position was open.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanRecord {
+    pub account: i64,
+    pub inst: String,
+    pub base: String,
+    pub dir: Dir,
+    /// The live position's open time.
+    pub opened_ms: i64,
+    /// Why in.
+    pub reason: String,
+    pub stop: Option<f64>,
+    pub target: Option<f64>,
+    pub updated_at: i64,
+}
+
+/// Position plans (service kind `plans`), provided by `journal.plans`. Read through [`Journal::plans`] and
+/// [`Journal::stops`].
+#[async_trait]
+pub trait PlanStore: Send + Sync + 'static {
+    /// Every plan, unfiltered and unmasked.
+    async fn plans(&self) -> Result<Vec<PlanRecord>>;
+}
+
+impl Service for dyn PlanStore {
+    const NAME: &'static str = "plans";
+}
+
+/// Service kinds a plugin reads through [`Journal`] only, never with [`Ctx::get`](crate::Ctx::get).
+pub(crate) const FACADE_ONLY: &[&str] = &["notes", "plans"];
+
+/// Which journal plugins are on. A part that is off reads as empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalStatus {
+    /// `journal.notes` provides notes and tags.
+    pub notes: bool,
+    /// `journal.plans` provides plans and planned stops.
+    pub plans: bool,
 }
 
 /// A plugin's access to the journal, checked against its grants.
@@ -177,6 +241,22 @@ impl Journal {
             .ok_or_else(|| KernelError::Unavailable("no journal store".into()).into())
     }
 
+    fn note_store(&self) -> Option<Arc<dyn NoteStore>> {
+        self.ctx.kernel().ok()?.services.get::<dyn NoteStore>()
+    }
+
+    fn plan_store(&self) -> Option<Arc<dyn PlanStore>> {
+        self.ctx.kernel().ok()?.services.get::<dyn PlanStore>()
+    }
+
+    /// Which journal plugins are on: a part that is off reads as empty rather than failing.
+    pub fn status(&self) -> JournalStatus {
+        JournalStatus {
+            notes: self.note_store().is_some(),
+            plans: self.plan_store().is_some(),
+        }
+    }
+
     /// Accounts the plugin may read; `None` = all.
     fn accounts(&self) -> Option<Vec<i64>> {
         match trade_scope(self.ctx.grants()) {
@@ -201,13 +281,16 @@ impl Journal {
         }
     }
 
-    /// Notes on closed trades.
+    /// Notes on closed trades; empty while `journal.notes` is off.
     pub async fn notes(&self) -> Result<Vec<NoteRecord>> {
         self.ctx.require(&read("notes"))?;
         let tags = self.ctx.grants().allows_read("tags", None);
         let allowed = self.accounts();
         let labels = self.labels();
-        let mut rows = self.store()?.notes().await?;
+        let Some(store) = self.note_store() else {
+            return Ok(Vec::new());
+        };
+        let mut rows = store.notes().await?;
         rows.retain(|n| allowed.as_ref().is_none_or(|a| a.contains(&n.account)));
         for n in &mut rows {
             n.text = self.strip(&n.text, &labels);
@@ -220,11 +303,47 @@ impl Journal {
         Ok(rows)
     }
 
-    /// Planned stops, and the first stops the monitor saw.
+    /// Plans written while positions were open; empty while `journal.plans` is off.
+    pub async fn plans(&self) -> Result<Vec<PlanRecord>> {
+        self.ctx.require(&read("plans"))?;
+        let allowed = self.accounts();
+        let labels = self.labels();
+        let Some(store) = self.plan_store() else {
+            return Ok(Vec::new());
+        };
+        let mut rows = store.plans().await?;
+        rows.retain(|p| allowed.as_ref().is_none_or(|a| a.contains(&p.account)));
+        for p in &mut rows {
+            p.reason = self.strip(&p.reason, &labels);
+        }
+        Ok(rows)
+    }
+
+    /// Planned stops (while `journal.plans` is on), then the first stops the monitor saw.
     pub async fn stops(&self) -> Result<Vec<StopRecord>> {
         self.ctx.require(&read("plans"))?;
         let allowed = self.accounts();
-        let mut rows = self.store()?.stops().await?;
+        let mut rows: Vec<StopRecord> = match self.plan_store() {
+            Some(p) => p
+                .plans()
+                .await?
+                .into_iter()
+                .filter_map(|p| {
+                    Some(StopRecord {
+                        account: p.account,
+                        base: p.base,
+                        dir: p.dir,
+                        opened_ms: p.opened_ms,
+                        stop: p.stop.filter(|s| *s > 0.0)?,
+                        source: StopSource::Plan,
+                    })
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        if let Ok(store) = self.store() {
+            rows.extend(store.stops().await?);
+        }
         rows.retain(|n| allowed.as_ref().is_none_or(|a| a.contains(&n.account)));
         Ok(rows)
     }

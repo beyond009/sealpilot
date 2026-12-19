@@ -6,7 +6,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use sealpilot_kernel::events::LlmMessage;
 use sealpilot_kernel::journal::{
-    AlertQuery, AlertRecord, JournalStore, LiveView, NoteRecord, StopRecord,
+    AlertQuery, AlertRecord, JournalStatus, JournalStore, LiveView, NoteRecord, NoteStore,
+    PlanRecord, PlanStore, StopRecord, StopSource,
 };
 use sealpilot_kernel::testing::{manifest_toml, test_kernel, FnPlugin, Reply, TestKernel};
 use sealpilot_kernel::{
@@ -365,7 +366,7 @@ struct Store {
 }
 
 #[async_trait]
-impl JournalStore for Store {
+impl NoteStore for Store {
     async fn notes(&self) -> Result<Vec<NoteRecord>> {
         Ok(vec![
             NoteRecord {
@@ -386,8 +387,36 @@ impl JournalStore for Store {
             },
         ])
     }
+}
+
+#[async_trait]
+impl PlanStore for Store {
+    async fn plans(&self) -> Result<Vec<PlanRecord>> {
+        Ok(vec![PlanRecord {
+            account: 1,
+            inst: "BTC-USDT-SWAP".into(),
+            base: "BTC".into(),
+            dir: sealpilot_kernel::events::Dir::Long,
+            opened_ms: 5,
+            reason: "MY-LABEL range low".into(),
+            stop: Some(95.0),
+            target: None,
+            updated_at: 1,
+        }])
+    }
+}
+
+#[async_trait]
+impl JournalStore for Store {
     async fn stops(&self) -> Result<Vec<StopRecord>> {
-        Ok(vec![])
+        Ok(vec![StopRecord {
+            account: 2,
+            base: "ETH".into(),
+            dir: sealpilot_kernel::events::Dir::Short,
+            opened_ms: 9,
+            stop: 3000.0,
+            source: StopSource::Monitor,
+        }])
     }
     async fn rules(&self) -> Result<Value> {
         Ok(json!({"max_loss_usd": 50, "label_note": "MY-LABEL"}))
@@ -427,9 +456,60 @@ async fn journal_ctx(extra: &str) -> (TestKernel, Ctx, Arc<Store>) {
         .start()
         .await
         .unwrap();
+    // What journal.notes and journal.plans provide.
+    tk.provide::<dyn NoteStore>("journal", store.clone())
+        .unwrap();
+    tk.provide::<dyn PlanStore>("journal", store.clone())
+        .unwrap();
     tk.enable("ai.reader").await.unwrap();
     let ctx = slot.lock().unwrap().clone().unwrap();
     (tk, ctx, store)
+}
+
+#[tokio::test]
+async fn journal_parts_that_are_off_read_as_empty() {
+    let (tk, ctx, _) =
+        journal_ctx("[permissions]\nread = [\"trades\", \"notes\", \"plans\"]\n[inject]\noptional = [\"notes\", \"plans\"]").await;
+    let j = ctx.journal();
+    assert_eq!(
+        j.status(),
+        JournalStatus {
+            notes: true,
+            plans: true
+        }
+    );
+    assert_eq!(j.notes().await.unwrap().len(), 2);
+    let plans = j.plans().await.unwrap();
+    assert_eq!(
+        plans[0].reason, "[account] range low",
+        "labels are masked in plans"
+    );
+    let stops = j.stops().await.unwrap();
+    assert_eq!(
+        stops.len(),
+        2,
+        "the planned stop and the one the monitor saw"
+    );
+    assert_eq!(stops[0].source, StopSource::Plan);
+    // The raw services are not for plugins, even with the grants and the inject entry.
+    assert!(ctx.get::<dyn NoteStore>().is_none());
+    assert!(ctx.get::<dyn PlanStore>().is_none());
+    // journal.notes and journal.plans turned off: empty, not an error, and the status says why.
+    assert!(tk.withdraw::<dyn NoteStore>("journal").await);
+    assert!(tk.withdraw::<dyn PlanStore>("journal").await);
+    let j = ctx.journal();
+    assert_eq!(
+        j.status(),
+        JournalStatus {
+            notes: false,
+            plans: false
+        }
+    );
+    assert!(j.notes().await.unwrap().is_empty());
+    assert!(j.plans().await.unwrap().is_empty());
+    let stops = j.stops().await.unwrap();
+    assert_eq!(stops.len(), 1);
+    assert_eq!(stops[0].source, StopSource::Monitor);
 }
 
 #[tokio::test]

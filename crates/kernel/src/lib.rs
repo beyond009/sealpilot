@@ -46,8 +46,8 @@ pub use egress::{
 pub use error::{KernelError, Result};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
 pub use journal::{
-    AlertQuery, AlertRecord, Journal, JournalStore, LiveView, LiveViewPosition, NoteRecord,
-    StopRecord, StopSource,
+    AlertQuery, AlertRecord, Journal, JournalStatus, JournalStore, LiveView, LiveViewPosition,
+    NoteRecord, NoteStore, PlanRecord, PlanStore, StopRecord, StopSource,
 };
 pub use kernel::{
     validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent,
@@ -76,7 +76,7 @@ pub use storage::{check_sql, check_sql_in, Kv, Migration, Namespace, PluginDb, S
 pub use stores::{
     trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore, DailyNote,
     FillQuery, FillRecord, HealthDayRecord, HealthSend, HealthStore, LivePosition, Locale,
-    TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS, TRADE_EVENTS,
+    TradeQuery, TradeStore, Trades, TripRecord, JOURNAL_EVENTS, MAX_ROWS, TRADE_EVENTS,
 };
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,

@@ -12,6 +12,8 @@ export const SLOTS_V1 = [
   "trade.panel",
   "live.banner",
   "live.action",
+  "live.position",
+  "live.section",
   "settings.section",
   "plugins.detail.section",
   "plugins.detail.badge",
