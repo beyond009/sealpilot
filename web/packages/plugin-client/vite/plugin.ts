@@ -142,9 +142,9 @@ export async function buildSandboxRuntime(opts: { minify?: boolean } = {}): Prom
   return { code: r.outputFiles[0].text, files: inputs(r.metafile) };
 }
 
-/** tokens.css + ui.css + the Archivo variable face (latin, latin-ext) as data: URLs (frames have font-src data: only). */
+/** tokens.css + ui.css + motion.css + the Archivo variable face (latin, latin-ext) as data: URLs (frames have font-src data: only). */
 export function sandboxCss(): BuildResult {
-  const files = [resolve(uiRoot, "src/tokens.css"), resolve(uiRoot, "src/ui.css")];
+  const files = [resolve(uiRoot, "src/tokens.css"), resolve(uiRoot, "src/ui.css"), resolve(uiRoot, "src/motion.css")];
   let css = files.map((f) => readFileSync(f, "utf8")).join("\n");
   const fontDir = resolve(webRoot, "node_modules/@fontsource-variable/archivo/files");
   const faces: [string, string][] = [
