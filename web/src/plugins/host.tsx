@@ -18,8 +18,11 @@ import * as PluginClientHost from "@sealpilot/plugin-client/host";
 import { EventStream, MockEventSource, PluginHost, PluginHostProvider } from "@sealpilot/plugin-client/host";
 import type { ClientManifest, PluginDefinition } from "@sealpilot/plugin-client";
 import "@sealpilot/ui/ui.css";
+import "@sealpilot/ui/motion.css";
+import { useToast } from "@sealpilot/ui";
 import { api } from "../api";
-import { useLang } from "../i18n";
+import { dicts, useLang } from "../i18n";
+import { demoFailBundle, demoSlowMs } from "../demo/knobs";
 
 export interface ClientPlugin {
   manifest: ClientManifest;
@@ -54,6 +57,14 @@ function shareModules() {
   };
 }
 
+/** The demo's knobs: a slow bundle (?slow=1) or a failed one (?failbundle=<id>), to see the host's states. */
+async function demoBundle(id: string) {
+  if (!DEMO) return;
+  const ms = demoSlowMs();
+  if (ms) await new Promise((r) => setTimeout(r, ms));
+  if (demoFailBundle() === id) throw new Error(`demo: ${id}'s bundle failed on purpose (?failbundle=)`);
+}
+
 async function loadDefinition(url: string): Promise<PluginDefinition> {
   const m = (await import(/* @vite-ignore */ url)) as { default?: PluginDefinition };
   if (!m.default || typeof m.default.apply !== "function") throw new Error(`${url} has no plugin definition`);
@@ -72,9 +83,15 @@ interface Ctl {
   devMode: boolean;
   /** The first list has been loaded (or failed): the slots hold what the enabled plugins contribute. */
   loaded: boolean;
+  /** A load is running (the first one or a reload). */
+  loading: boolean;
+  /** Plugins whose browser part did not load, with the reason; `reload` tries them again. */
+  failed: ReadonlyMap<string, string>;
+  /** The plugin list itself did not load. */
+  listError: string | null;
 }
 
-const CtlContext = createContext<Ctl>({ reload: async () => {}, devMode: false, loaded: true });
+const CtlContext = createContext<Ctl>({ reload: async () => {}, devMode: false, loaded: true, loading: false, failed: new Map(), listError: null });
 
 export const usePlugins = () => useContext(CtlContext);
 
@@ -83,6 +100,7 @@ const log = (msg: string, err?: unknown) => console.warn(`plugins: ${msg}`, err 
 /** Wraps the signed-in shell: creates the host, keeps it in step with the kernel and the language. */
 export function PluginsProvider({ children }: { children: ReactNode }) {
   const lang = useLang();
+  const toast = useToast();
   const host = useMemo(() => {
     shareModules();
     return new PluginHost({
@@ -105,18 +123,42 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
     };
   }, [host]);
   useEffect(() => host.setEnv({ lang }), [host, lang]);
+  // What the host draws around plugins (a frame starting, failed, a retry), in the page's language.
+  useEffect(() => {
+    const d = dicts[lang];
+    host.ui.setStrings({ loading: d.ldPlugin, failed: d.ldPluginErrTitle, retry: d.ldRetry });
+  }, [host, lang]);
+  // Plugin toasts join the page's own stack (one place, one style), labelled with the plugin's name.
+  useEffect(() => {
+    const seen = new Set<number>();
+    return host.ui.subscribe(() => {
+      for (const t of host.ui.get().toasts) {
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
+        toast({ text: t.text, kind: t.kind, from: t.pluginName });
+      }
+    });
+  }, [host, toast]);
   const [devMode, setDevMode] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
+  const [listError, setListError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     let list: ClientPlugins;
+    setLoading(true);
     try {
       list = await api<ClientPlugins>("GET", "/kernel/client-plugins");
     } catch (e) {
       log("cannot list plugins", e);
+      setListError(e instanceof Error ? e.message : String(e));
       setLoaded(true);
+      setLoading(false);
       return;
     }
+    setListError(null);
+    const broke = new Map<string, string>();
     setDevMode(list.dev_mode);
     const wanted = new Map(list.plugins.map((p) => [p.manifest.id, p]));
     for (const s of host.statuses()) if (!wanted.has(s.id)) host.unregister(s.id);
@@ -125,6 +167,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
         const id = p.manifest.id;
         if (host.status(id)) return;
         try {
+          await demoBundle(id);
           if (p.manifest.sandbox || p.trust !== "official") {
             host.register({ manifest: { ...p.manifest, sandbox: true }, bundle: await loadText(p.bundle), inject: p.inject });
           } else {
@@ -133,20 +176,27 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
           await host.enable(id);
         } catch (e) {
           log(`${id} not loaded`, e);
+          broke.set(id, e instanceof Error ? e.message : String(e));
+          // Registered but not started: let the next reload try it from the start.
+          if (host.status(id)) host.unregister(id);
         }
       }),
     );
     await host.setServices(list.services);
+    setFailed(broke);
     setLoaded(true);
+    setLoading(false);
   }, [host]);
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  const ctl = useMemo(() => ({ reload, devMode, loaded }), [reload, devMode, loaded]);
+  const ctl = useMemo(() => ({ reload, devMode, loaded, loading, failed, listError }), [reload, devMode, loaded, loading, failed, listError]);
   return (
     <CtlContext.Provider value={ctl}>
-      <PluginHostProvider host={host}>{children}</PluginHostProvider>
+      <PluginHostProvider host={host} toasts={false}>
+        {children}
+      </PluginHostProvider>
     </CtlContext.Provider>
   );
 }

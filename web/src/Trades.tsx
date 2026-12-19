@@ -7,6 +7,9 @@ import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { formatR, isReviewed, matchOpen, noteId, riskOf, useJournal } from "./journal";
+import { Loading, SkeletonRows, useStaggerOnce } from "@sealpilot/ui";
+import { usePlugins } from "./plugins/host";
+import { ChartSkeleton, LoadError, TradesHeadSkeleton, TradesRowsSkeleton } from "./loading";
 
 /** `#trades/t/<account>/<base>/<dir>/<opened_ms>`: the trade to open (from a "closed" message). */
 function tradeFromHash() {
@@ -58,9 +61,21 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
   useEffect(() => setLimit(PAGE), [view, search, rule, noted, sort]);
+  const plugins = usePlugins();
+  const [loading, setLoading] = useState(true);
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
-  }, [view, tries]);
+    let live = true;
+    setLoading(true);
+    setErr("");
+    api<TripRow[]>("GET", `/trips?${viewQuery(view)}`)
+      .then((x) => live && setRows(x), (e) => live && setErr(errorText(e)))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [view, tries, round]);
+  const stagger = useStaggerOnce(rows !== null);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
   const shown = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -120,7 +135,14 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     const id = setTimeout(() => setTries((n) => n + 1), 20_000);
     return () => clearTimeout(id);
   }, [wanted, rows, shown]);
-  if (err) return <p className="error">{err}</p>;
+  if (err && rows === null)
+    return (
+      <section className="log">
+        <ViewFilters view={view} setView={setView} accounts={accounts} />
+        <LoadError error={err} onRetry={() => setRound((n) => n + 1)} />
+      </section>
+    );
+  const first = rows === null;
   const head = (key: SortKey, text: string) => (
     <th className="r sortable" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
       <button className="link" onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : true })}>
@@ -149,8 +171,10 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const planNo = byPlan(false);
   const usedTags = [...new Set([...journal.shownTags, ...[...journal.notes.values()].flatMap((n) => n.tags)])];
   return (
-    <section className="log">
-      <ViewFilters view={view} setView={setView} accounts={accounts} />
+    <section className={loading && !first ? "log is-refreshing" : "log"}>
+      <ViewFilters view={view} setView={setView} accounts={accounts} busy={loading && !first} />
+      {err && <p className="error small">{err}</p>}
+      {first ? <TradesHeadSkeleton facts={journal.notesOn || !plugins.loaded} /> : (
       <header className="finding">
         <h1>
           {rich(t("find_trades"), { n: <b className="fig">{String(shown.length)}</b>, net: <b className={`fig ${tone(total)}`}>{money(total)}</b> })}{" "}
@@ -159,6 +183,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
         </h1>
         <p className="finding-sub">{t("clickForChart")}</p>
       </header>
+      )}
       {shown.length > 0 && (
         <dl className="facts quiet journal-facts">
           {journal.notesOn && (
@@ -262,7 +287,12 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               <th>{t("rule")}</th>
             </tr>
           </thead>
-          <tbody>
+          {first ? (
+            <Loading as="tbody" label={t("ldTrades")}>
+              <TradesRowsSkeleton />
+            </Loading>
+          ) : (
+          <tbody className={stagger}>
             {shown.slice(0, limit).map((r) => {
               const id = `${r.account_id}-${r.key}`;
               const n = journal.notes.get(noteId(r.account_id, r.key));
@@ -324,7 +354,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                       tradeKey={r.key}
                       chart={(marks) => (
                         <>
-                          <Suspense fallback={<p className="muted small">…</p>}>
+                          <Suspense fallback={<ChartSkeleton />}>
                             <TradeChart trip={r} marks={marks} />
                           </Suspense>
                           {reviewing && (
@@ -353,6 +383,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               );
             })}
           </tbody>
+          )}
         </table>
         {shown.length > limit ? (
           <div className="more">
@@ -387,7 +418,17 @@ function TradeDetail({ account, tradeKey, chart }: { account: number; tradeKey: 
       <div className="trade-detail">
         <div className="fills">
           <h4>{t("fillsTitle")}</h4>
-          {fills === null ? null : fills.length === 0 ? (
+          {fills === null ? (
+            err ? null : (
+              <Loading label={t("ldFills")}>
+                <table>
+                  <tbody>
+                    <SkeletonRows rows={3} cols={6} numeric={[2, 3, 4, 5]} />
+                  </tbody>
+                </table>
+              </Loading>
+            )
+          ) : fills.length === 0 ? (
             <p className="muted small">{t("noFills")}</p>
           ) : (
             <table>

@@ -89,12 +89,21 @@ export class ContributionBoundary extends Component<BoundaryProps, { error: unkn
   }
 }
 
-export function PluginFailed({ name }: { name: string }) {
+export function PluginFailed({ name, text, onRetry, retryLabel = "Try again" }: { name: string; text?: string; onRetry?: () => void; retryLabel?: string }) {
+  // `text` carries "{name}" where the plugin's name goes (the host's wording, in the page's language).
+  const [before, after] = (text ?? "Plugin {name} failed to show this part.").split("{name}");
   return (
     <div className="sp-plugin-failed" role="note" data-plugin-failed="">
-      <span>
-        Plugin <b>{name}</b> failed to show this part.
+      <span className="sp-plugin-failed-text">
+        {before}
+        <b>{name}</b>
+        {after}
       </span>
+      {onRetry && (
+        <button type="button" className="sp-btn sp-secondary sp-small" onClick={onRetry}>
+          {retryLabel}
+        </button>
+      )}
     </div>
   );
 }

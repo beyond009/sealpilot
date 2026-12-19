@@ -1,0 +1,162 @@
+/* @sealpilot/ui loading states and motion. Every colour is a theme token (tokens.css), so both themes work.
+   One idea throughout: things arrive quietly. Skeletons are the shape of what is coming, tinted like the
+   surface they sit on; a slow band of light passes over them like a sounding sweep. Nothing bounces.
+   prefers-reduced-motion: every animation and transition here is switched off (end of file). */
+
+:root {
+  /* The surface tone with a little of the accent in it: quiet, but not grey. */
+  --sp-skel: color-mix(in srgb, var(--card-2) 91%, var(--accent) 9%);
+  --sp-skel-hi: color-mix(in srgb, var(--card) 70%, var(--accent) 7%);
+  --sp-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.sp-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- skeleton ---------- */
+.sp-skel { display: block; position: relative; overflow: hidden; background: var(--sp-skel); border-radius: 5px; max-width: 100%; }
+.sp-skel-text { height: 0.72em; margin: 0.32em 0; border-radius: 4px; }
+.sp-skel-block { border-radius: var(--radius-sm); }
+.sp-skel-circle { border-radius: 50%; flex: none; }
+/* The sweep: one band, slow, all skeletons in step (background-attachment keeps them aligned on a page). */
+.sp-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent 0%, var(--sp-skel-hi) 50%, transparent 100%);
+  animation: sp-sweep 1.7s var(--sp-ease-out) infinite; }
+@keyframes sp-sweep { 0% { transform: translateX(-100%); } 65%, 100% { transform: translateX(100%); } }
+.sp-skel-lines { display: flex; flex-direction: column; width: 100%; }
+.sp-skel-row td { padding-top: 13px; padding-bottom: 13px; }
+.sp-skel-row .sp-r .sp-skel, .sp-skel-row td.r .sp-skel { margin-left: auto; }
+.sp-skel-table { width: 100%; border-collapse: collapse; }
+.sp-skel-table th { padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.sp-skel-table td { padding: 10px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.sp-skel-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.sp-skel-title { height: 0.95em; margin: 0.1em 0 0.2em; }
+.sp-skel-settings { gap: 0; padding-top: 6px; padding-bottom: 6px; }
+.sp-skel-setting { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sp-skel-setting:last-child { border-bottom: 0; }
+
+/* A loading region shows its skeleton only after its delay; until then it keeps the space, blank. */
+.sp-loading { position: relative; }
+.sp-loading-wait > :not(.sp-sr) { visibility: hidden; }
+.sp-loading-on > :not(.sp-sr) { animation: sp-fade 0.22s ease-out both; }
+
+/* ---------- spinner ---------- */
+.sp-spinner { display: inline-block; flex: none; vertical-align: -0.15em; }
+.sp-spinner svg { display: block; width: 100%; height: 100%; animation: sp-spin 0.8s linear infinite; }
+.sp-spinner circle, .sp-spinner path { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.sp-spinner-track { opacity: 0.22; }
+@keyframes sp-spin { to { transform: rotate(360deg); } }
+
+/* ---------- busy label (inside any button) ---------- */
+/* Label, spinner, check and cross share one grid cell: the button keeps the label's width. */
+.sp-busy { display: inline-grid; place-items: center; }
+.sp-busy > * { grid-area: 1 / 1; }
+.sp-busy-text { display: inline-flex; align-items: center; gap: inherit; transition: opacity 0.12s; }
+.sp-busy:not([data-state="idle"]) > .sp-busy-text { opacity: 0; }
+.sp-busy-mark { display: inline-flex; align-items: center; justify-content: center; animation: sp-pop 0.18s var(--sp-ease-out) both; }
+.sp-busy-mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.sp-busy-ok svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: sp-draw 0.32s 0.04s var(--sp-ease-out) forwards; }
+@keyframes sp-pop { from { opacity: 0; transform: scale(0.7); } }
+@keyframes sp-draw { to { stroke-dashoffset: 0; } }
+[aria-busy="true"] { cursor: progress; }
+/* Busy buttons stay at full colour (the spinner needs contrast); disabled ones still fade. */
+button[aria-busy="true"]:disabled { opacity: 0.85; }
+
+/* ---------- progress ---------- */
+.sp-progress { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sp-progress-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.sp-progress-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-progress-detail { flex: none; font-variant-numeric: tabular-nums; color: var(--faint); }
+.sp-progress-track { position: relative; height: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); }
+.sp-progress-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--accent); transition: width 0.5s var(--sp-ease-out); }
+.sp-progress-indet .sp-progress-fill { width: 34%; animation: sp-indet 1.5s ease-in-out infinite; }
+@keyframes sp-indet { from { left: -34%; } to { left: 100%; } }
+
+/* ---------- route bar ---------- */
+.sp-route-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 1002; height: 2px; pointer-events: none; transform-origin: 0 50%;
+  background: var(--accent); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+  animation: sp-route 6s cubic-bezier(0.1, 0.6, 0.2, 1) forwards; }
+.sp-route-bar.sp-route-done { animation: sp-route-done 0.4s ease-out forwards; }
+@keyframes sp-route { from { transform: scaleX(0.04); } to { transform: scaleX(0.86); } }
+@keyframes sp-route-done { 0% { transform: scaleX(0.9); opacity: 1; } 60% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+
+/* ---------- fades, stagger ---------- */
+.sp-fade-in { animation: sp-fade 0.26s ease-out both; }
+.sp-slide-in { animation: sp-rise 0.32s var(--sp-ease-out) both; }
+@keyframes sp-fade { from { opacity: 0; } }
+@keyframes sp-rise { from { opacity: 0; transform: translateY(6px); } }
+.sp-stagger > * { animation: sp-rise 0.34s var(--sp-ease-out) both; }
+.sp-stagger > :nth-child(2) { animation-delay: 40ms; }
+.sp-stagger > :nth-child(3) { animation-delay: 80ms; }
+.sp-stagger > :nth-child(4) { animation-delay: 120ms; }
+.sp-stagger > :nth-child(5) { animation-delay: 160ms; }
+.sp-stagger > :nth-child(6) { animation-delay: 200ms; }
+.sp-stagger > :nth-child(7) { animation-delay: 230ms; }
+.sp-stagger > :nth-child(n + 8) { animation-delay: 260ms; }
+
+/* ---------- value flash ---------- */
+/* A changed live number: a short tint behind it, profit colour up and loss colour down, then gone. */
+.sp-flash { border-radius: 4px; }
+.sp-flash-up { animation: sp-flash-up 1.1s ease-out; }
+.sp-flash-down { animation: sp-flash-down 1.1s ease-out; }
+@keyframes sp-flash-up { from { background: color-mix(in srgb, var(--pos) 24%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pos) 24%, transparent); } }
+@keyframes sp-flash-down { from { background: color-mix(in srgb, var(--neg) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--neg) 22%, transparent); } }
+
+/* ---------- empty and error ---------- */
+.sp-empty-state, .sp-error-state { display: flex; align-items: center; gap: 14px; padding: 22px 22px; border-radius: var(--radius);
+  background: var(--card); border: 1px dashed var(--line); color: var(--muted); text-align: left; flex-wrap: wrap; }
+.sp-error-state { border-style: solid; border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: color-mix(in srgb, var(--danger) 4%, var(--card)); }
+.sp-empty-state.sp-compact, .sp-error-state.sp-compact { padding: 12px 14px; gap: 10px; }
+.sp-state-icon { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--accent);
+  background: var(--accent-soft); }
+.sp-compact .sp-state-icon { width: 30px; height: 30px; }
+.sp-state-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sp-state-icon-err { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.sp-state-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sp-state-title { margin: 0; font-size: 14.5px; font-weight: 650; color: var(--text); }
+.sp-state-body { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.sp-state-action { flex: none; display: flex; gap: 8px; }
+
+/* ---------- refreshing ---------- */
+.sp-refreshing { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--faint); min-height: 1em; }
+.sp-refreshing.on { animation: sp-fade 0.2s ease-out both; }
+
+/* ---------- toasts (app) ---------- */
+.sp-toasts-app { gap: 0; }
+.sp-toast-region { display: flex; flex-direction: column; gap: 8px; }
+.sp-toast-region:empty { display: none; }
+.sp-toast-region + .sp-toast-region { margin-top: 8px; }
+.sp-toasts-app .sp-toast { display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px 10px 12px; line-height: 1.45;
+  animation: sp-toast-in 0.24s var(--sp-ease-out) both; }
+.sp-toast-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); }
+.sp-toast.sp-ok .sp-toast-icon { color: var(--ok); }
+.sp-toast.sp-warn .sp-toast-icon { color: var(--warn); }
+.sp-toast.sp-error .sp-toast-icon { color: var(--danger); }
+.sp-toast.sp-info { border-left-color: var(--accent); }
+.sp-toast-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sp-toast-repeat { color: var(--faint); font-variant-numeric: tabular-nums; }
+.sp-toast-x { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; margin: -3px 0; border: 0; border-radius: 6px;
+  background: none; color: var(--faint); cursor: pointer; }
+.sp-toast-x:hover { color: var(--text); background: var(--card-2); }
+.sp-toast-x:focus-visible { outline: none; box-shadow: var(--ring); }
+.sp-toast-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+@keyframes sp-toast-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@media (max-width: 560px) {
+  .sp-toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+}
+
+/* ---------- reduced motion: nothing moves ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sp-skel::after { display: none; }
+  .sp-spinner svg { animation: none; }
+  /* A still spinner still says "working": a three-quarter ring. */
+  .sp-spinner .sp-spinner-arc { d: path("M12 2.5a9.5 9.5 0 1 1 -9.5 9.5"); }
+  .sp-loading-on > :not(.sp-sr), .sp-busy-mark, .sp-busy-ok svg path, .sp-fade-in, .sp-slide-in, .sp-stagger > *,
+  .sp-flash-up, .sp-flash-down, .sp-refreshing.on, .sp-toasts-app .sp-toast, .sp-route-bar, .sp-route-bar.sp-route-done {
+    animation: none !important; }
+  .sp-busy-ok svg path { stroke-dashoffset: 0; }
+  .sp-busy-text, .sp-progress-fill { transition: none; }
+  .sp-progress-indet .sp-progress-fill { left: 0; width: 100%; opacity: 0.45; }
+  .sp-route-bar { transform: scaleX(0.6); }
+  .sp-route-bar.sp-route-done { display: none; }
+}

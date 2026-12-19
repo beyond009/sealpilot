@@ -14,6 +14,8 @@ import { Plugins } from "./Plugins";
 import { useEngineState } from "./ruleEngines";
 import { PluginsProvider, usePlugins } from "./plugins/host";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
+import { BusyLabel, RouteProgress, ToastProvider } from "@sealpilot/ui";
+import { LiveSkeleton, PageSkeleton, PluginPageFallback, RulesSkeleton, SessionSplash } from "./loading";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -29,7 +31,8 @@ export function App() {
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
-      {session === null ? null : session.setup_needed ? (
+      <ToastProvider dismissLabel={lang === "zh" ? "关闭" : "Dismiss"}>
+      {session === null ? <SessionSplash /> : session.setup_needed ? (
         <Gate mode="setup" onDone={refresh} />
       ) : !session.logged_in ? (
         <Gate mode="login" onDone={refresh} />
@@ -38,6 +41,7 @@ export function App() {
           <Shell onLogout={refresh} />
         </PluginsProvider>
       )}
+      </ToastProvider>
     </LangContext.Provider>
   );
 }
@@ -112,7 +116,9 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
           {mode === "setup" && <small className="muted">{t("passwordHint")}</small>}
         </label>
         {error && <p className="error">{error}</p>}
-        <button disabled={busy}>{mode === "setup" ? t("create") : t("login")}</button>
+        <button disabled={busy} aria-busy={busy}>
+          <BusyLabel state={busy ? "busy" : "idle"}>{mode === "setup" ? t("create") : t("login")}</BusyLabel>
+        </button>
       </form>
       <LangSwitch />
       </div>
@@ -294,6 +300,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </div>
         </div>
       </aside>
+      <RouteProgress navKey={page === "plugin" ? `p/${plugPage?.plugin}/${plugPage?.key}` : page} />
       <main className={page === "trades" ? "page page-wide" : "page"}>
         {import.meta.env.VITE_DEMO === "1" && <p className="demo-bar">{t("demoBar")}</p>}
         {devMode && (
@@ -307,18 +314,20 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <p>{t(sub)}</p>
           </header>
         )}
-        {accounts === null ? null : page === "live" ? (
-          <Live accounts={accounts} onSetupAlerts={() => setPage("channels")} />
+        {accounts === null && (page === "live" || page === "trial") ? (
+          page === "live" ? <LiveSkeleton /> : <PageSkeleton />
+        ) : page === "live" ? (
+          <Live accounts={accounts!} onSetupAlerts={() => setPage("channels")} />
         ) : page === "dashboard" ? (
-          <Dashboard accounts={accounts} />
+          <Dashboard accounts={accounts ?? []} />
         ) : page === "trades" ? (
-          <Trades accounts={accounts} />
+          <Trades accounts={accounts ?? []} />
         ) : page === "trial" ? (
           <Slot
             name="nav.page"
             filter={(c) => c.pluginId === PLACED.trial!.plugin && c.key === PLACED.trial!.key}
             props={{ accounts }}
-            fallback={<div className="empty">{t("plgNone")}</div>}
+            fallback={<PluginPageFallback plugin={PLACED.trial!.plugin} empty={<div className="empty">{t("plgNone")}</div>} />}
           />
         ) : page === "ai" ? (
           <AiPage />
@@ -332,7 +341,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Slot
             name="nav.page"
             filter={(c) => c.pluginId === plugPage?.plugin && c.key === plugPage?.key}
-            fallback={<div className="empty">{t("plgNone")}</div>}
+            fallback={<PluginPageFallback plugin={plugPage?.plugin} empty={<div className="empty">{t("plgNone")}</div>} />}
           />
         ) : (
           <Channels />
@@ -357,15 +366,20 @@ const isRulesPage = (c: Contribution) => c.key === "rules" && c.pluginId.startsW
  * custom rules, iPhone Health). With no engine on, or only the custom rules (rules.core off), the page says so. */
 function Rules() {
   const t = useT();
-  const { loaded } = usePlugins();
+  const { loaded, failed } = usePlugins();
   const pages = useSlotList("nav.page").filter(isRulesPage);
   const engines = useEngineState();
-  if (!loaded) return null;
+  if (!loaded) return <RulesSkeleton />;
+  const broken = [...failed.keys()].find((id) => id.startsWith("rules."));
   return (
     <section>
       {pages.length > 0 ? (
         <Slot name="nav.page" filter={(c) => c === pages[0]} />
-      ) : engines === null ? null : engines === "custom_only" ? (
+      ) : broken ? (
+        <PluginPageFallback plugin={broken} empty={null} />
+      ) : engines === null ? (
+        <RulesSkeleton />
+      ) : engines === "custom_only" ? (
         <>
           <h2>{t("rulesTitle")}</h2>
           <div className="card no-engine core-off" role="alert">

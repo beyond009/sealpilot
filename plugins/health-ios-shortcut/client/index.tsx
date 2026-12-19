@@ -1,6 +1,6 @@
 // Browser part of health.ios-shortcut: a card on the Rules page with the plugin's address and recent sends.
 import { definePlugin, useRemote, useT } from "@sealpilot/plugin-client";
-import { Card, Empty, Stat } from "@sealpilot/ui";
+import { Card, Empty, SkeletonText, Stat } from "@sealpilot/ui";
 
 interface Day {
   date: string;
@@ -27,7 +27,7 @@ function HealthCard() {
       {error ? (
         <p style={{ color: "var(--danger)" }}>{error.message}</p>
       ) : loading || !data ? (
-        <p>…</p>
+        <SkeletonText lines={2} widths={["64%", "40%"]} />
       ) : !last ? (
         <Empty title={t("none")}>{t("how", { path: data.hook_path })}</Empty>
       ) : (

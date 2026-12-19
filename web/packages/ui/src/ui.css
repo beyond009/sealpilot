@@ -104,3 +104,13 @@
 .sp-toast.sp-warn { border-left-color: var(--warn); }
 .sp-toast.sp-error { border-left-color: var(--danger); }
 .sp-toast-from { display: block; font-size: 11.5px; color: var(--faint); }
+
+/* A sandboxed plugin's frame while it starts: a placeholder in its place, then the frame fades in. */
+.sp-plugin-slot { position: relative; }
+.sp-plugin-slot:not(.sp-ready) > .sp-plugin-frame { opacity: 0; }
+.sp-plugin-slot.sp-ready > .sp-plugin-frame { animation: sp-fade 0.24s ease-out both; }
+.sp-plugin-skel { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--radius);
+  background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+.sp-plugin-failed { flex-wrap: wrap; }
+.sp-plugin-failed-text { flex: 1 1 200px; }
+@media (prefers-reduced-motion: reduce) { .sp-plugin-slot.sp-ready > .sp-plugin-frame { animation: none; } }

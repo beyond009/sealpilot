@@ -1,0 +1,83 @@
+/* The app's skeleton layouts (loading.tsx) and the few motion hooks on its own pages. The skeleton pieces
+   and every animation come from @sealpilot/ui/motion.css; this only sizes them like the real content. */
+.skel-finding h1 { font-size: clamp(21px, 2.2vw, 28px); line-height: 1.38; max-width: 30em; }
+.skel-finding h1 .sp-skel-text { height: 0.62em; margin: 0.38em 0; }
+.skel-finding .finding-sub { height: 0.8em; margin: 0.35em 0; }
+.facts .fact dt .sp-skel { height: 0.8em; margin: 0.3em 0; }
+.facts .fact dd .sp-skel { height: 0.8em; margin: 0.18em 0; font-size: 26px; }
+.log-sec > h2 .sp-skel, .plot h2 .sp-skel { height: 0.7em; margin: 0.28em 0; }
+.skel-chart { aspect-ratio: 880 / 260; }
+.skel-chart-bars { aspect-ratio: 880 / 220; }
+.skel-stack { display: flex; flex-direction: column; gap: 22px; }
+.skel-stack-sm { display: flex; flex-direction: column; gap: 10px; }
+.skel-table { width: 100%; }
+.skel-table td.r .sp-skel, .skel-table th.r .sp-skel { margin-left: auto; }
+.skel-grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.skel-toggle { display: flex; align-items: center; gap: 16px; }
+.skel-market-card { min-height: 178px; }
+.skel-market-main { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 10px; flex: 1; }
+.skel-market-card .plg-card-foot { align-items: center; }
+.acct-grid .acct-head .sp-skel-circle { flex: none; }
+
+/* Before the session is known. */
+.splash { min-height: 100vh; display: grid; place-items: center; }
+.splash-in { display: flex; flex-direction: column; align-items: center; gap: 16px; color: var(--muted); animation: sp-fade 0.3s ease-out both; }
+
+/* The page's content fades in when it arrives (new page, or skeleton to content); live updates keep their
+   elements, so they never replay it. */
+.page > section, .page > .sp-loading { animation: sp-fade 0.28s ease-out both; }
+
+/* A section heading with an "Updating…" mark beside it. */
+.with-refresh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+
+/* History download progress on an account card. */
+.acct-progress { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 5%, var(--card-2)); }
+.acct-progress .acct-progress-note { font-size: 12px; color: var(--faint); }
+
+/* The install flow's steps (download and verify, review, install). */
+.inst-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--faint); }
+.inst-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.inst-steps li + li::before { content: ""; width: 18px; height: 1px; background: var(--line); }
+.inst-steps .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line);
+  font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.inst-steps .on { color: var(--text); font-weight: 600; }
+.inst-steps .on .n { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.inst-steps .done .n { border-color: transparent; background: var(--accent); color: #fff; }
+.inst-progress { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--card); }
+
+@media (prefers-reduced-motion: reduce) {
+  .page > section, .page > .sp-loading, .splash-in { animation: none; }
+}
+
+/* Data on screen being fetched again (a filter changed): it stays, a little quieter, after 150 ms. */
+.log.is-refreshing > :not(.filters) { opacity: 0.62; transition: opacity 0.2s ease 0.15s; }
+.log > * { transition: opacity 0.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .log.is-refreshing > :not(.filters) { transition: opacity 0s linear 0.15s; }
+  .log > * { transition: none; }
+}
+
+/* The Channels page's own spinner and highlights, still under reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .ch-spin { animation: none; border-right-color: currentColor; }
+  .ch-row.fresh { animation: none; }
+}
+
+/* A switch whose change is being saved: a small ring beside it. */
+.switch-wrap { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.rules-loading { display: flex; flex-direction: column; gap: 18px; }
+/* The other plugins' cards under the Rules page wait until the page above them has loaded, so they do not
+   get pushed down when it does. */
+section:has(> .rules-loading) > .plugin-sections, section:has(> .sp-loading) > .plugin-sections { display: none; }
+@media (min-width: 601px) { .skel-finding h1 .sp-skel-text:nth-child(3) { display: none; } }
+.skel-ghost { opacity: 0.5; }
+.ch-pill-skel { border-radius: 999px; }
+.skel-stat-line { height: 1.1em; margin: 0.3em 0; }
+
+/* Live's banner region: empty, it takes no gap; a banner fades in where its space is. */
+.live-banners:not([style]):not(:has(.plugin-banners > *)) { display: none; }
+.live-banners .plugin-banners > * { animation: sp-fade 0.3s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .live-banners .plugin-banners > * { animation: none; } }
+.live-banners-wait { position: absolute; visibility: hidden; pointer-events: none; left: 0; right: 0; }

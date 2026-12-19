@@ -280,12 +280,14 @@ export function candles(base: string, inst: string, from: number, to: number, en
 // ---------------------------------------------------------------- live
 export function liveView(): LiveView {
   const ts = Date.now();
-  const btc = priceAt("BTC", NOW);
-  const sol = priceAt("SOL", NOW);
+  // A small drift with the clock, so the live page's prices and PnL move between refreshes as they would.
+  const drift = (k: number) => 1 + 0.0012 * Math.sin(ts / 9000 + k);
+  const btc = priceAt("BTC", NOW) * drift(0);
+  const sol = priceAt("SOL", NOW) * drift(2);
   return {
     ts,
     day_start: ts - 9 * H,
-    day_pnl: { "1": 42.6, "2": -71.3 },
+    day_pnl: { "1": round(42.6 + 6 * Math.sin(ts / 9000)), "2": round(-71.3 + 5 * Math.sin(ts / 9000 + 2)) },
     daily_limit: 150,
     max_loss: 50,
     trips: [

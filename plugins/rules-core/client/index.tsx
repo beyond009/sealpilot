@@ -3,7 +3,8 @@
 // (checked again and saved with write:rules). The AI rule coach button opens the AI page's coach tab, as before.
 // The shell renders the other plugins' settings.section cards (rules.custom's "Custom rules", iPhone Health) under it.
 import { definePlugin, useT } from "@sealpilot/plugin-client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ErrorState, Loading, Skeleton, SkeletonSettings, SkeletonText } from "@sealpilot/ui";
 import { api, errorText, type RuleSettings } from "../../../web/src/api";
 import { allZones, browserZone } from "../../../web/src/format";
 import { IconSpark } from "../../../web/src/icons";
@@ -42,16 +43,35 @@ export function RulesPage() {
     setMsgOk(ok);
   };
   const [report, setReport] = useState("");
+  const load = useCallback(
+    () =>
+      rpc<RuleSettings>("settings").then(
+        (v) => {
+          setR(v);
+          setWatch(v.watchlist.join(", "));
+          setMsg("");
+        },
+        (e) => setMsg(errorText(e)),
+      ),
+    [],
+  );
   useEffect(() => {
-    rpc<RuleSettings>("settings").then(
-      (v) => {
-        setR(v);
-        setWatch(v.watchlist.join(", "));
-      },
-      (e) => setMsg(errorText(e)),
+    void load();
+  }, [load]);
+  // Until the settings come: the page's shape (title, intro, the rule switches); a failed read says so.
+  if (!r)
+    return msg ? (
+      <ErrorState title={t("loadFailed")} detail={msg} onRetry={load} retryLabel={t("retry")} />
+    ) : (
+      <Loading label={t("loading")} className="rules-loading">
+        <h2>
+          <Skeleton width={120} />
+        </h2>
+        <SkeletonText lines={2} widths={["70%", "40%"]} />
+        <Skeleton shape="block" width={180} height={38} />
+        <SkeletonSettings rows={11} />
+      </Loading>
     );
-  }, []);
-  if (!r) return msg ? <p className="error">{msg}</p> : null;
   const preview = () => api<{ text: string }>("GET", "/report").then((v) => setReport(v.text), (e) => setMsg(errorText(e)));
   const sendReport = () =>
     api<{ text: string; delivered: number }>("POST", "/report").then(

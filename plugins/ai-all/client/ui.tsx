@@ -1,6 +1,7 @@
 // Shared look of the AI page's tabs and settings: line icons, a spinner, skeletons, empty and error states, a busy
 // button and a sparkline. Each plugin bundles what it uses (re-exported from kit.tsx). Strings these parts need
 // themselves come from KIT_STRINGS, so the plugins' own bundles don't each have to carry them.
+import { Spinner as UiSpinner } from "@sealpilot/ui";
 import { useHostEnv } from "@sealpilot/plugin-client";
 import { useCallback, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { sparkPath } from "./spark";
@@ -155,8 +156,9 @@ export function AiIcon({ name, size = 18 }: { name: string; size?: number }) {
 
 // ---------- loading ----------
 
+/** The shared spinner (@sealpilot/ui): same size and ring, and it stops under reduced motion like the rest. */
 export function Spinner({ size = 14, label }: { size?: number; label?: string }) {
-  return <span className="ai-spin" style={{ width: size, height: size }} role={label ? "status" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
+  return <UiSpinner size={size} label={label} className="ai-spin-kit" />;
 }
 
 /** A button that shows a spinner (and stays the same width class) while `busy`. */

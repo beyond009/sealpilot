@@ -4,6 +4,9 @@
 // plugins that are on (key "fields", named by their slot label), the key fields and the hint are theirs, and a card
 // shows its exchange's extra buttons (key "actions": Binance's history download and file import).
 import { useCallback, useEffect, useState } from "react";
+import { BusyLabel, useToast } from "@sealpilot/ui";
+import { AccountsSkeleton } from "./loading";
+import { HistoryProgress } from "./HistoryProgress";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
 import { api, errorText, type Account } from "./api";
 import { dateTime } from "./format";
@@ -42,10 +45,12 @@ export function Accounts() {
   const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
+  const toast = useToast();
   const host = usePluginHost();
   const { loaded } = usePlugins();
   const exchanges = useSlotList(SLOT).filter((c) => c.key === "fields");
-  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))), []);
+  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))).finally(() => setListLoaded(true)), []);
   useEffect(() => void load(), [load]);
   // The picked exchange's plugin is off: pick the first one that is on (once every plugin has registered).
   useEffect(() => {
@@ -72,6 +77,7 @@ export function Accounts() {
         passphrase: shown.has("passphrase") ? form.passphrase : undefined,
       });
       setForm({ exchange: form.exchange, label: "", key: "", secret: "", passphrase: "" });
+      toast.ok(t("tstAccountAdded"));
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -89,7 +95,9 @@ export function Accounts() {
       <h2>{t("accountsTitle")}</h2>
       <p className="muted">{t("accountsIntro")}</p>
       <UnsafeKeyBanners accounts={list} />
-      {list.length === 0 ? (
+      {!listLoaded ? (
+        <AccountsSkeleton />
+      ) : list.length === 0 ? (
         <div className="empty">{t("noAccounts")}</div>
       ) : (
         <ul className="acct-grid">
@@ -121,7 +129,9 @@ export function Accounts() {
         </div>
         <Slot name={SLOT} filter={(c) => c.key === "hint" && exOf(c) === form.exchange} />
         {error && <p className="error">{error}</p>}
-        <button disabled={busy}>{busy ? t("checking") : t("add")}</button>
+        <button disabled={busy} aria-busy={busy}>
+          <BusyLabel state={busy ? "busy" : "idle"} busyText={t("checking")}>{t("add")}</BusyLabel>
+        </button>
       </form>
     </section>
   );
@@ -133,6 +143,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const [err, setErr] = useState("");
   const [checking, setChecking] = useState(false);
   const binance = a.account_kind === "binance_pm" || a.account_kind === "binance_um";
+  const toast = useToast();
   const run = async (f: () => Promise<unknown>) => {
     setErr("");
     setMsg("");
@@ -143,7 +154,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
     }
     reload();
   };
-  const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`));
+  const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`).then(() => toast.info(t("tstSyncStarted", { label: a.label }))));
   const recheck = async () => {
     setChecking(true);
     await run(async () => {
@@ -199,15 +210,15 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
       {a.sync_error && <p className="error small">{a.sync_error}</p>}
       {err && <p className="error small">{err}</p>}
       {msg && <p className="ok small">{msg}</p>}
+      {a.history_running && <HistoryProgress account={a.id} />}
       <div className="acct-actions">
         {syncable && (
-          <button className="secondary" onClick={sync} disabled={a.syncing}>
-            {a.syncing ? t("syncing") : t("syncNow")}
+          <button className="secondary" onClick={sync} disabled={a.syncing} aria-busy={a.syncing}>
+            <BusyLabel state={a.syncing ? "busy" : "idle"} busyText={t("syncing")}>{t("syncNow")}</BusyLabel>
           </button>
         )}
         <button className="secondary" onClick={recheck} disabled={checking} aria-busy={checking}>
-          {checking && <span className="spinner" aria-hidden="true" />}
-          {checking ? t("keyRechecking") : t("keyRecheck")}
+          <BusyLabel state={checking ? "busy" : "idle"} busyText={t("keyRechecking")}>{t("keyRecheck")}</BusyLabel>
         </button>
         <Slot name={SLOT} props={{ account: a, run, setMsg }} filter={(c) => c.key === "actions" && exOf(c) === a.exchange} />
         <span className="spacer" />

@@ -644,3 +644,13 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .key-checked { margin: -6px 0 0; }
+
+/* The sidebar's column keeps its colour (and its edge) the whole length of a long page, not just the first
+   screen: the sticky .side is one viewport tall, so the column behind it is painted on .app as well. */
+@media (min-width: 901px) {
+  .app { position: relative; isolation: isolate; --side-w: 232px; }
+  .app.collapsed { --side-w: 68px; }
+  .app::before { content: ""; position: absolute; inset: 0 auto 0 0; z-index: -1; width: var(--side-w); background: var(--side);
+    border-right: 1px solid var(--line); transition: width 0.2s ease; }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) { .app::before { transition: none; } }

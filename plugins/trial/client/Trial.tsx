@@ -2,6 +2,7 @@
 // Moved from web/src/Trial.tsx with the same look; the data comes from this plugin's routes
 // (/api/p/sealpilot.trial/trial...). Other plugins add sections through the trial.section slot
 // (sealpilot.bench: the random-entry comparison).
+import { ErrorState, Loading, SkeletonCard, SkeletonText } from "@sealpilot/ui";
 import { useHostEnv } from "@sealpilot/plugin-client";
 import { Slot } from "@sealpilot/plugin-client/host";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useState } from "react";
@@ -173,7 +174,18 @@ export function Trial({ accounts: given }: { accounts?: Account[] }) {
   const load = useCallback(() => api<Overview>("GET", `${BASE}/trial`).then(setData, (e) => setErr(errorText(e))), []);
   useEffect(() => void load(), [load]);
 
-  if (!data) return err ? <p className="error">{err}</p> : null;
+  if (!data)
+    return err ? (
+      <ErrorState title={lang === "zh" ? "验证期没有加载出来" : "The trial didn't load"} detail={err} onRetry={load} retryLabel={lang === "zh" ? "重试" : "Try again"} />
+    ) : (
+      <Loading label={lang === "zh" ? "正在加载验证期…" : "Loading the trial…"} className="trial log">
+        <h1>
+          <SkeletonText lines={2} widths={["86%", "48%"]} />
+        </h1>
+        <SkeletonCard lines={3} />
+        <SkeletonCard lines={2} block={120} />
+      </Loading>
+    );
   if (viewing) {
     return (
       <div className="trial log">

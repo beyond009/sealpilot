@@ -1,5 +1,5 @@
 import { Slot } from "@sealpilot/plugin-client/host";
-import { Fragment, Suspense, lazy, useEffect, useState } from "react";
+import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, errorText, type Account, type AlertRow, type Channel, type LiveView, type TripRow } from "./api";
 import { dateTime, holdText, money, pct, tone, price } from "./format";
 import { useLang, useT } from "./i18n";
@@ -7,6 +7,9 @@ import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
 import { alertText } from "./alertText";
+import { Flash, Refreshing, useActivity, useStaggerOnce } from "@sealpilot/ui";
+import { usePlugins } from "./plugins/host";
+import { ChartSkeleton, LiveSkeleton, LoadError } from "./loading";
 import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
 import { LiveKeyBanners } from "./KeyCheck";
@@ -15,7 +18,7 @@ import { LiveKeyBanners } from "./KeyCheck";
 const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
 function TripChart({ trip }: { trip: TripRow }) {
   return (
-    <Suspense fallback={<p className="muted small">…</p>}>
+    <Suspense fallback={<ChartSkeleton />}>
       <TradeChart trip={trip} />
     </Suspense>
   );
@@ -29,10 +32,52 @@ function planFromHash() {
 
 const REFRESH_MS = 10_000;
 
+const BANNERS_KEY = "sealpilot.liveBanners";
+
+/**
+ * The live.banner slot. Its height is remembered for the tab: on the next visit that space is held for the first
+ * seconds (while the banners fetch what they show), so a banner that comes back does not push the page down.
+ */
+function LiveBanners({ waiting = false }: { waiting?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [hold, setHold] = useState(() => Number(sessionStorage.getItem(BANNERS_KEY)) || 0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const h = Math.round(el.firstElementChild?.getBoundingClientRect().height ?? 0);
+      if (h > 0) {
+        sessionStorage.setItem(BANNERS_KEY, String(h));
+        setHold(0);
+      }
+    });
+    ro.observe(el);
+    const t = setTimeout(() => {
+      // Nothing to show this time: forget the held space (it goes on the next visit).
+      if (!(el.firstElementChild?.getBoundingClientRect().height ?? 0)) sessionStorage.removeItem(BANNERS_KEY);
+      setHold(0);
+    }, 4000);
+    return () => {
+      ro.disconnect();
+      clearTimeout(t);
+    };
+  }, []);
+  return (
+    // While the page waits, the banners are mounted (so they fetch) but out of the flow: they appear together
+    // with the page instead of pushing its placeholder down.
+    <div ref={box} className={waiting ? "live-banners live-banners-wait" : "live-banners"} style={hold && !waiting ? { minHeight: hold } : undefined}>
+      <Slot name="live.banner" className="plugin-banners" />
+    </div>
+  );
+}
+
 export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetupAlerts: () => void }) {
   const t = useT();
   const lang = useLang();
-  const [v, setV] = useState<LiveView | null>(null);
+  // undefined: the first answer has not come; null: the monitor has nothing yet.
+  const [v, setV] = useState<LiveView | null | undefined>(undefined);
+  const [refreshing, setRefreshing] = useState(false);
+  const [round, setRound] = useState(0);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
@@ -56,13 +101,37 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   }, []);
   useEffect(() => {
     const load = () => {
-      api<LiveView | null>("GET", "/live").then(setV, (e) => setErr(errorText(e)));
-      api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {});
+      setRefreshing(true);
+      Promise.all([
+        api<LiveView | null>("GET", "/live").then(
+          (x) => {
+            setV(x);
+            setErr("");
+          },
+          (e) => setErr(errorText(e)),
+        ),
+        api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {}),
+      ]).finally(() => setRefreshing(false));
     };
     load();
     const id = setInterval(load, REFRESH_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [round]);
+  // The first view waits, briefly, for the requests the page's plugins started with it (a banner deciding whether
+  // to show): it then appears whole, rather than being pushed down a moment later. At most 2.5 s after /live;
+  // with an ordinary server that is a few tens of milliseconds.
+  const plugins = usePlugins();
+  const idle = useActivity() === 0;
+  const [revealed, setRevealed] = useState(false);
+  const arrived = useRef(0);
+  if (v !== undefined && !arrived.current) arrived.current = Date.now();
+  useEffect(() => {
+    if (revealed || v === undefined) return;
+    const left = Math.max(0, 2500 - (Date.now() - arrived.current));
+    const t = setTimeout(() => setRevealed(true), plugins.loaded && idle ? Math.min(80, left) : left);
+    return () => clearTimeout(t);
+  }, [revealed, v, plugins.loaded, idle]);
+  const stagger = useStaggerOnce(!!v && revealed);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
   const posId = (p: { account: number; key: string; opened_ms: number }) => `${p.account}|${p.key}|${p.opened_ms}`;
   // Coming from an "opened" message: open that position's plan once it is on the page.
@@ -75,9 +144,20 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
       setTimeout(() => document.getElementById(`plan-${posId(hit.p)}`)?.scrollIntoView({ block: "center" }), 50);
     }
     window.history.replaceState(null, "", "#live");
-  }, [wanted, v === null]);
+  }, [wanted, !v]);
 
-  if (err) return <p className="error">{err}</p>;
+  // A failed first load blanks nothing: it says so, with a retry. A failed refresh keeps the last view.
+  // The plugins' banners (ai.mind's "rough moment") are mounted, hidden, with the skeleton already, so their own
+  // requests run alongside /live and they are in place when the page appears instead of pushing it down afterwards.
+  if (v === undefined || !revealed)
+    return err && v === undefined ? (
+      <LoadError error={err} onRetry={() => setRound((n) => n + 1)} />
+    ) : (
+      <section className="log">
+        <LiveBanners key="banners" waiting />
+        <LiveSkeleton />
+      </section>
+    );
   if (!v) return <div className="empty">{t("liveWaiting")}</div>;
   const now = Date.now();
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
@@ -115,10 +195,10 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         </p>
       )}
       <LiveKeyBanners accounts={accounts} />
-      <Slot name="live.banner" className="plugin-banners" />
+      <LiveBanners key="banners" />
       <header className="finding">
         <h1>
-          {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}>{money(total)}</b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
+          {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}><Flash value={total}>{money(total)}</Flash></b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
           {v.trips.length > 0 ? rich(t("find_live_pos"), { n: <b className="fig">{String(v.trips.length)}</b> }) : t("find_live_flat")}
         </h1>
         {v.daily_limit > 0 && (
@@ -129,16 +209,18 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         <p className="finding-sub updated">
           <span className="pulse" aria-hidden="true" />
           {t("liveUpdated", { t: dateTime(v.ts) })}
+          <Refreshing active={refreshing} label={t("ldRefreshing")} />
+          {err && <span className="error small">{err}</span>}
         </p>
         <Slot name="live.action" className="plugin-actions" />
       </header>
-      <dl className="facts">
+      <dl className={`facts ${stagger}`}>
         {accounts
           .filter((a) => a.id in v.streams)
           .map((a) => (
             <div className="fact" key={a.id}>
               <dt>{a.label}</dt>
-              <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : money(v.day_pnl[a.id] ?? 0)}</dd>
+              <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : <Flash value={v.day_pnl[a.id] ?? 0}>{money(v.day_pnl[a.id] ?? 0)}</Flash>}</dd>
               <dd className={`fact-sub ${v.failed[a.id] ? "error" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
                 {v.failed[a.id] ? `${t("readFailed")}: ${v.failed[a.id]}` : v.streams[a.id] ? t("streamOn") : t("streamOff")}
               </dd>
@@ -181,8 +263,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     <td className="reflow-head"><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
                     <td className="r" data-label={t("size")}>{money(p.notional).replace("+", "")}</td>
                     <td className="r" data-label={t("entry")}>{price(p.entry)}</td>
-                    <td className="r" data-label={t("mark")}>{price(p.mark)}</td>
-                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}>{money(p.upl)}</td>
+                    <td className="r" data-label={t("mark")}><Flash value={p.mark} className="flash-quiet">{price(p.mark)}</Flash></td>
+                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}><Flash value={p.upl}>{money(p.upl)}</Flash></td>
                     <td className="r" data-label={t("stopCover")}>{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
                     <td className="r" data-label={t("lossAtStop")}>{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
                     <td className="r nowrap" data-label={t("hold")}>{holdText(now - p.opened_ms, lang)}</td>

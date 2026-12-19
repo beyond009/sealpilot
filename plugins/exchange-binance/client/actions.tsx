@@ -1,6 +1,7 @@
 // A Binance account card's extra buttons: the full history download (Binance prepares yearly files) and the
 // import of history files exported from the website. Both are sync.history's routes on the account.
 import { useT } from "@sealpilot/plugin-client";
+import { BusyLabel } from "@sealpilot/ui";
 import type { ChangeEvent } from "react";
 import type { ActionsProps } from "../../exchange-common/client/kit";
 
@@ -29,8 +30,10 @@ export function BinanceActions({ account: a, run, setMsg }: ActionsProps) {
   };
   return (
     <>
-      <button className="secondary" onClick={history} disabled={a.history_running}>
-        {a.history_running ? t("historyRunning") : t("fullHistory")}
+      <button className="secondary" onClick={history} disabled={a.history_running} aria-busy={a.history_running}>
+        <BusyLabel state={a.history_running ? "busy" : "idle"} busyText={t("historyRunning")}>
+          {t("fullHistory")}
+        </BusyLabel>
       </button>
       <label className="link-file secondary-like" title={t("importHint")}>
         {t("importFiles")}
