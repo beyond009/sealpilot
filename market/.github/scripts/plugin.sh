@@ -20,6 +20,7 @@ run_in() { # run_in <network> <image> <cmd...>
         --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
         --pids-limit 4096 --memory 8g \
         -e HOME=/tmp -e CARGO_HOME=/cache/cargo -e RUSTUP_HOME=/cache/rustup \
+        -e PATH=/cache/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         -e npm_config_cache=/cache/npm -e SOURCE_DATE_EPOCH=0 -e CARGO_INCREMENTAL=0 \
         -v "$WORK/cache:/cache" -v "$WORK/a:/work/a" -v "$WORK/b:/work/b" \
         -v "$SP_TOOLS:/tools:ro" \
@@ -33,8 +34,9 @@ fetch)
     repo=$(sp-plugin entry get "$entry" repo)
     commit=$(sp-plugin entry get "$entry" commit)
     mkdir -p "$WORK/cache/cargo" "$WORK/cache/rustup" "$WORK/cache/npm"
-    sp-plugin fetch "$repo" "$commit" "$WORK/a"
-    sp-plugin fetch "$repo" "$commit" "$WORK/b"
+    here=$(dirname "$0")
+    "$here/fetch.sh" "$repo" "$commit" "$WORK/a"
+    "$here/fetch.sh" "$repo" "$commit" "$WORK/b"
     # Static checks before anything from the plugin runs (refuses e.g. a
     # rust-toolchain.toml `path`, which would run a repo-supplied binary).
     sp-plugin lint "$WORK/a" --format github
@@ -43,7 +45,13 @@ fetch)
 build)
     WORK=$1
     # Network on: install the pinned toolchain and download crates. Nothing is compiled.
+    # CARGO_HOME and RUSTUP_HOME live in the writable cache (the container runs
+    # as the runner's uid), so the image's rustup is copied there first and the
+    # cargo/rustc proxies point at it.
     run_in bridge "$RUST_IMAGE" bash -euc '
+        mkdir -p /cache/cargo/bin
+        cp /usr/local/cargo/bin/rustup /cache/cargo/bin/rustup
+        for p in cargo rustc rustdoc; do ln -sf rustup "/cache/cargo/bin/$p"; done
         cd /work/a
         rustup toolchain install
         rustup target add wasm32-unknown-unknown
@@ -86,7 +94,7 @@ audit)
     # Network on (advisory database). Runs cargo metadata only; nothing is compiled.
     run_in bridge "$RUST_IMAGE" bash -euc '
         cd /work/a
-        /tools/cargo-deny --manifest-path Cargo.toml check --config .sp-deny.toml
+        /tools/cargo-deny --manifest-path Cargo.toml --config .sp-deny.toml check
         /tools/cargo-audit audit --file Cargo.lock --deny unsound --deny yanked'
     rm -f "$WORK/a/.sp-deny.toml"
     ;;

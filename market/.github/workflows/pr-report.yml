@@ -66,6 +66,7 @@ jobs:
         id: diff
         env:
           PR: ${{ steps.pr.outputs.pr }}
+          GH_FETCH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           base=$(gh api "repos/$REPO/pulls/$PR" --jq .base.sha)
@@ -82,11 +83,11 @@ jobs:
               { echo "### \`$id\`"; echo; echo "The entry does not lint; see the check run."; echo; } >> "$out"
               continue
             fi
-            sp-plugin fetch "$(sp-plugin entry get "$d/new/$id.toml" repo)" "$(sp-plugin entry get "$d/new/$id.toml" commit)" "$d/src-new" > /dev/null
+            .github/scripts/fetch.sh "$(sp-plugin entry get "$d/new/$id.toml" repo)" "$(sp-plugin entry get "$d/new/$id.toml" commit)" "$d/src-new" > /dev/null
             old=none
             if gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/$path?ref=$base" > "$d/old/$id.toml" 2>/dev/null \
                && sp-plugin entry lint "$d/old/$id.toml" > /dev/null; then
-              sp-plugin fetch "$(sp-plugin entry get "$d/old/$id.toml" repo)" "$(sp-plugin entry get "$d/old/$id.toml" commit)" "$d/src-old" > /dev/null
+              .github/scripts/fetch.sh "$(sp-plugin entry get "$d/old/$id.toml" repo)" "$(sp-plugin entry get "$d/old/$id.toml" commit)" "$d/src-old" > /dev/null
               old="$d/src-old/plugin.toml"
             fi
             set +e

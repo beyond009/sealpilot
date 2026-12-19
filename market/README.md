@@ -70,17 +70,20 @@ looked at the code, not that it can do more.
 
 ### Published files
 
-On GitHub Pages:
+At the root of the `main` branch, committed by the release and revoke
+workflows (`https://raw.githubusercontent.com/beyond009/sealpilot-plugins/main/`,
+SealPilot's default index URL; reachable once this repository is public):
 
 - `index.json` + `index.json.minisig`: every listed version with name,
   version, sha256, download URL, permissions with risk labels, repository,
   commit, licence and publication time;
 - `revoked.json` + `revoked.json.minisig`: revoked plugins; SealPilot disables
   them at the next update check and tells you;
-- `marketplace.pub`: the minisign public key (also in `keys/`).
+- `keys/marketplace.pub`: the minisign public key.
 
-Each release holds `<id>-<version>.spx`, its `.minisig` and the
-`.sigstore.json` provenance bundle. Verify by hand:
+Each release holds `<id>-<version>.spx`, its `.minisig` and, once
+attestations are on (`MARKETPLACE_ATTEST`), the `.sigstore.json` provenance
+bundle. Verify by hand:
 
 ```sh
 minisign -Vm acme.heatmap-1.0.0.spx -p marketplace.pub     # or: sp-plugin verify … --pubkey marketplace.pub
@@ -155,9 +158,11 @@ published index: [docs/go-live.md](docs/go-live.md).
 
 ### 发布的文件
 
-GitHub Pages 上：`index.json`、`revoked.json`（均附 `.minisig` 签名）和
-`marketplace.pub` 公钥。每个 Release 包含 `<id>-<version>.spx`、`.minisig`
-签名和 `.sigstore.json` 来源证明。SealPilot 只在你打开市场或检查更新时获取索引，
+`main` 分支根目录（由 release / revoke 工作流提交，即 SealPilot 的默认索引地址
+`https://raw.githubusercontent.com/beyond009/sealpilot-plugins/main/`，本仓库公开后可访问）：
+`index.json`、`revoked.json`（均附 `.minisig` 签名）；公钥在 `keys/marketplace.pub`。
+每个 Release 包含 `<id>-<version>.spx`、`.minisig` 签名，以及启用来源证明（`MARKETPLACE_ATTEST`）后的
+`.sigstore.json`。SealPilot 只在你打开市场或检查更新时获取索引，
 没有任何遥测。
 
 ### 举报恶意插件

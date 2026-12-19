@@ -1,0 +1,96 @@
+# Recovery: publish the signed `site` artifact of an earlier release or revoke
+# run whose publish job failed (the signing and the GitHub Release already
+# happened; re-running that run would rebuild and refuse the existing tag).
+#
+# Nothing is signed here. The files must verify against keys/marketplace.pub,
+# the run must be a release.yml or revoke.yml run on main of this repository,
+# and the index must not be older than the one on main.
+name: republish
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run id of the release.yml or revoke.yml run whose `site` artifact to publish
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: marketplace-publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-sp-plugin
+      - name: The run is a release or revoke run on main
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "::error::run_id must be a number"; exit 1; }
+          read -r path branch event repo < <(gh api "repos/$REPO/actions/runs/$RUN_ID" \
+            --jq '[.path, .head_branch, .event, .head_repository.full_name] | @tsv')
+          echo "$path $branch $event $repo"
+          [[ "$path" == .github/workflows/release.yml || "$path" == .github/workflows/revoke.yml ]] || { echo "::error::not a release or revoke run"; exit 1; }
+          [[ "$branch" == main && "$repo" == "$REPO" && ( "$event" == push || "$event" == workflow_dispatch ) ]] || { echo "::error::not a run on main of this repository"; exit 1; }
+      - name: Download and verify the signed files
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/site" "$RUNNER_TEMP/cur"
+          gh run download "$RUN_ID" --repo "$REPO" --name site --dir "$RUNNER_TEMP/site"
+          files=()
+          for f in index.json revoked.json; do
+            [[ -e "$RUNNER_TEMP/site/$f" ]] || continue
+            sp-plugin verify "$RUNNER_TEMP/site/$f" --pubkey keys/marketplace.pub
+            files+=("$f" "$f.minisig")
+          done
+          (( ${#files[@]} > 0 )) || { echo "::error::the artifact holds no index.json or revoked.json"; exit 1; }
+          # No rollback: the artifact must not be older than what main serves.
+          .github/scripts/read-site.sh "$RUNNER_TEMP/cur" index.json revoked.json
+          new=$(jq -r .generated_at "$RUNNER_TEMP/site/index.json"); cur=$(jq -r .generated_at "$RUNNER_TEMP/cur/index.json")
+          [[ ! "$new" < "$cur" ]] || { echo "::error::index.json $new is older than main's $cur"; exit 1; }
+          new=$(jq -r .updated_at "$RUNNER_TEMP/site/revoked.json"); cur=$(jq -r .updated_at "$RUNNER_TEMP/cur/revoked.json")
+          [[ ! "$new" < "$cur" ]] || { echo "::error::revoked.json $new is older than main's $cur"; exit 1; }
+          echo "FILES=${files[*]}" >> "$GITHUB_ENV"
+          mkdir -p out && for f in "${files[@]}"; do cp "$RUNNER_TEMP/site/$f" out/; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-site
+          path: out
+          retention-days: 1
+
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    environment: marketplace-publish
+    permissions:
+      contents: read # checkout of the scripts; the push uses the deploy key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-site
+          path: ${{ runner.temp }}/site
+      - name: Commit the signed files to main
+        env:
+          INDEX_DEPLOY_KEY: ${{ secrets.INDEX_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/site"
+          files=(*)
+          cd "$GITHUB_WORKSPACE"
+          .github/scripts/publish-site.sh "$RUNNER_TEMP/site" "${files[@]}"

@@ -64,14 +64,14 @@ malicious action.*
 
 | attack | mitigation |
 |---|---|
-| Malicious PR edits a workflow to exfiltrate secrets | `check.yml` is `pull_request` with `permissions: {}` per workflow and `contents: read` per job, and no secrets exist outside the `marketplace-signing` environment. Entry PRs that touch anything but `plugins/<id>.toml` fail unless a maintainer adds the `maintenance` label. |
+| Malicious PR edits a workflow to exfiltrate secrets | `check.yml` is `pull_request` with `permissions: {}` per workflow and `contents: read` per job, and no secrets exist outside the `marketplace-signing`, `marketplace-publish` and `sealpilot-read` environments, which only `main` can use. Entry PRs that touch anything but `plugins/<id>.toml` fail unless a maintainer adds the `maintenance` label. |
 | Abuse privileged workflows that see PR content | `pr-report.yml` (`workflow_run`) never checks out or executes PR code. It takes only an integer PR number from artifacts and verifies the PR's head SHA. It reads entries through the API and parses them with sp-plugin built from the pinned revision. Untrusted values are passed through `env`, never interpolated into scripts. |
 | Tamper with check results | Release does not trust check results: it rebuilds and re-runs every check from `main`'s workflow. |
-| Get a PR merged without review | Branch protection on `main`: require PRs, require the `marketplace/check` and `marketplace/review-gate` statuses, require code-owner review, dismiss stale approvals on push, restrict pushes to the owner, include administrators, and no force-push. CODEOWNERS covers `.github/`, `keys/` and `deny.toml`. |
-| Compromised third-party action | All actions are first-party (`actions/*`) and pinned by full commit SHA. The tools (sp-plugin, cargo-deny, cargo-audit) are built from pinned revisions in `.github/tools.env`. Container images are pinned by digest. Dependabot or a manual bump changes the SHA in a reviewed PR. |
+| Get a PR merged without review | Branch protection on `main`: require PRs, require the `marketplace/check` and `marketplace/review-gate` statuses, require code-owner review, dismiss stale approvals on push, restrict pushes to the owner, include administrators, and no force-push; only the publish deploy key may bypass, to commit the signed index. CODEOWNERS covers `.github/`, `keys/`, `deny.toml` and the published files. **Not in force while the repository is private on the Free plan** (no branch protection there): only the owner has write access until it goes public (go-live.md). |
+| Compromised third-party action | All actions are first-party (`actions/*`) and pinned by full commit SHA. The tools (sp-plugin, cargo-deny, cargo-audit) are built by `tools.yml` from pinned revisions in `.github/tools.env`, published as an immutable release asset, and checked against the pinned `SP_TOOLS_SHA256` by every job that uses them. Container images are pinned by digest. Dependabot or a manual bump changes the SHA in a reviewed PR. |
 | Cache poisoning | Caches are written only by workflows on `main` or in PR scope (GitHub isolates PR caches from `main`). The signing job uses no cache: it takes tools built in the same run. |
-| Swap a package between build and sign | The sign job verifies each package's Sigstore provenance (`gh attestation verify --signer-workflow …/release.yml --source-ref refs/heads/main`) before signing it, and re-lints it. |
-| Publish a truncated index (drop plugins, roll back versions) | The sign job fetches the live `index.json` and verifies its signature, and the new index is built on top of it. Released versions are immutable: the same id and version with another hash is an error, and tags that already exist fail. A missing index fails unless `MARKETPLACE_BOOTSTRAP` is set. Clients should refuse an index whose `generated_at` is older than the one they hold. |
+| Swap a package between build and sign | The sign job verifies each package's Sigstore provenance (`gh attestation verify --signer-workflow …/release.yml --source-ref refs/heads/main`) before signing it, and re-lints it. Provenance needs `MARKETPLACE_ATTEST=true`, which needs a public repository on the Free plan; until then the package comes from an artifact of the same run, on `main`. |
+| Publish a truncated index (drop plugins, roll back versions) | The sign job reads the published `index.json` from `main` and verifies its signature, and the new index is built on top of it. Released versions are immutable: the same id and version with another hash is an error, and tags that already exist fail. A missing index fails unless `MARKETPLACE_BOOTSTRAP` is set. Clients should refuse an index whose `generated_at` is older than the one they hold. |
 | Concurrent release and revoke race | Both use the `marketplace-publish` concurrency group. |
 
 ## 4. Theft or misuse of the signing key
@@ -81,13 +81,15 @@ malicious action.*
 - The key exists only as the `MARKETPLACE_SIGNING_KEY` secret of the
   `marketplace-signing` environment. It is available only to jobs on `main`
   (deployment branch rule), after a **required reviewer (the owner)
-  approves** the run, and only as an environment variable of the steps that
+  approves** the run (required reviewers need a public repository or a paid
+  plan; not in force yet), and only as an environment variable of the steps that
   sign. Those steps run sp-plugin built in the same run, and nothing from a
   plugin executes in that job.
 - An approval shows the triggering commit. The owner approves only runs whose
   commit is a merge they made.
-- The secret key is generated offline, backed up offline, and never stored in
-  the repository. Only `keys/marketplace.pub` is committed.
+- The secret key is never stored in the repository. It was generated in a
+  private temporary directory and shredded after being stored as the
+  environment secret, which is now the only copy (a lost key means rotation). Only `keys/marketplace.pub` is committed.
 - **Defence in depth on clients:** SealPilot checks the minisign signature *and*
   the `sha256` of the index entry, and can verify the Sigstore provenance
   (`attestation_url`), which ties the file to `release.yml` on `main` of this

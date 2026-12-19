@@ -1,120 +1,166 @@
 # Going live
 
-The marketplace is built but not running. This is everything the SealPilot maintainer has to do, in order, to
-turn this template into the public `sealpilot-plugins` repository and make SealPilot use it. Nothing here can be
-done by a pull request from someone else: each step needs admin rights on one of the two repositories, or the
-signing key.
-
-Names used below (change them consistently if yours differ):
+Where the marketplace stands, and what is left. The repository `beyond009/sealpilot-plugins` was populated from
+this template on 2026-12-19 and runs; it is **private**, like SealPilot itself, by the owner's decision. Making
+either repository public is the owner's choice and the last step below; until then the app's Market tab says the
+marketplace is not public yet.
 
 | name | value |
 | --- | --- |
-| SealPilot repository | `beyond009/sealpilot` |
-| marketplace repository | `beyond009/sealpilot-plugins` |
-| index URL (GitHub Pages) | `https://beyond009.github.io/sealpilot-plugins/` |
+| SealPilot repository | `beyond009/sealpilot` (private) |
+| marketplace repository | `beyond009/sealpilot-plugins` (private) |
+| published index (root of `main`) | `https://raw.githubusercontent.com/beyond009/sealpilot-plugins/main/` |
+| marketplace key id | `5E5DD20719F7F641` (`minisign -P RWRB9vcZB9JdXrbffJ9jsPIbCqXSicfKp9pgg5cxUs2rG9c7bWXgNhp3`) |
+| GitHub plan | Free: no branch protection, rulesets, required reviewers, attestations or secret scanning on private repositories |
 
-## 1. Create the repository
+## Done
 
-- [ ] Create `beyond009/sealpilot-plugins`, **public**, with no template files.
-- [ ] Copy the contents of `market/` from the SealPilot repository into its root (including `.github/`), and
-      push to `main`.
-- [ ] Settings → General: allow only squash or merge commits as you prefer; turn off wikis and projects.
-- [ ] Settings → Code security: turn on private vulnerability reporting, Dependabot alerts and secret scanning
-      (`docs/security.md` and the README point reporters there).
-- [ ] Create the labels the workflows set: `maintenance` (lets a maintainer PR touch files other than
-      `plugins/<id>.toml`), `risk:high`, `permissions:widened`.
-- [ ] Create the reviewers team `beyond009/marketplace-reviewers` (needs an organisation), or replace it in
-      `.github/CODEOWNERS` with the reviewers' handles. Then remove the `TODO(owner)` line there.
-- [ ] Delete `plugins/acme.stats.toml` (a sample entry pointing at a repository that does not exist), or replace
-      it with a real first listing.
+### 1. Repository
 
-## 2. Generate the marketplace key
+- [x] `beyond009/sealpilot-plugins` holds this template at the root of `main`: README, CONTRIBUTING, `docs/`,
+      `schema/`, `deny.toml`, `.github/` (workflows, `setup-sp-plugin`, scripts, `tools.env`, CODEOWNERS,
+      `labels.json`), `keys/marketplace.pub`, an empty `plugins/`, and the signed `index.json`, `revoked.json`
+      and their `.minisig` (empty at first).
+- [x] Settings: squash merges only, branches deleted on merge, no wiki or projects, Dependabot alerts on.
+- [x] Labels `maintenance`, `risk:high`, `permissions:widened` (`.github/labels.json`).
+- [x] CODEOWNERS: `@beyond009` everywhere (a reviewers team needs an organisation); no `TODO(owner)` left.
+- [x] `plugins/acme.stats.toml` (a sample pointing at a repository that does not exist) removed.
+- [x] Actions: only GitHub-owned actions, pinned by full SHA (`sha_pinning_required`); the default token is
+      read-only and cannot approve pull requests.
 
-On an offline machine with `sp-plugin` installed (`cargo install --path crates/sp-plugin` from a SealPilot
-checkout):
+### 2. Marketplace key
 
-- [ ] `sp-plugin keygen -o marketplace` → `marketplace.key` (secret) and `marketplace.pub` (public).
-- [ ] Back up `marketplace.key` offline (two copies, separate places). It is not encrypted: treat the file itself
-      as the secret.
-- [ ] Note the key id `keygen` prints; it appears in every signature and in the app's Market tab.
+- [x] Generated with `sp-plugin keygen` in a private temporary directory (umask 077). The secret key is the
+      environment secret `MARKETPLACE_SIGNING_KEY` of **`marketplace-signing`**, set from the file with
+      `gh secret set --env` (never printed), and the local file was deleted with `shred -u`. **That environment
+      secret is the only copy**: there is no offline backup. If it is lost or exposed, rotate (below).
+- [x] Public key committed, byte-identical, to `keys/marketplace.pub` of the marketplace, `market/keys/` here,
+      and `crates/sealpilot/keys/marketplace.pub` (compiled in as `OFFICIAL_KEYS`).
 
-## 3. Store the private key in a protected environment
+Rotation: run `sp-plugin keygen` the same way, set the new secret on `marketplace-signing`, commit the new
+`marketplace.pub` to both repositories, re-sign the published files with the new key (a `maintenance` run of
+`release.yml`/`revoke.yml`, or locally with `sp-plugin index sign index.json revoked.json` and every listed
+`.spx` with `sp-plugin sign`), and release SealPilot with the new key (see [security.md](security.md) §4).
+Installed apps trust only the key they were built with, so keep the old key in `marketplace.pub` (one key per
+line) for one release if the old one was not compromised.
 
-In the marketplace repository, Settings → Environments:
+### 3. Environments and secrets
 
-- [ ] Create the environment **`marketplace-signing`**:
-  - required reviewers: you (the maintainer who approves each signing run), with "prevent self-review" off only if
-    you are the sole maintainer;
-  - deployment branches: **`main` only** (selected branches rule);
-  - environment secret **`MARKETPLACE_SIGNING_KEY`** = the full contents of `marketplace.key`.
-- [ ] Create or edit the environment **`github-pages`**: deployment branches `main` only.
-- [ ] Make sure no repository- or organisation-level secret holds the key: only the environment.
-- [ ] Delete the local `marketplace.key` once the backups are verified.
+All three environments allow deployments from `main` only (custom branch policy). Required reviewers are not
+available on the Free plan for private repositories, so signing runs without a manual approval for now.
 
-## 4. Commit the public key
+| environment | secret | used by |
+| --- | --- | --- |
+| `marketplace-signing` | `MARKETPLACE_SIGNING_KEY` (minisign secret key) | `release.yml` and `revoke.yml`, job `sign` |
+| `marketplace-publish` | `INDEX_DEPLOY_KEY` (SSH, write deploy key of the marketplace repository) | job `publish`: commits the signed files to `main` |
+| `sealpilot-read` | `SEALPILOT_DEPLOY_KEY` (SSH, **read-only** deploy key of `beyond009/sealpilot`) | `tools.yml` only |
 
-- [ ] Marketplace repository: add `marketplace.pub` as **`keys/marketplace.pub`** (next to `keys/README.md`).
-      The workflows verify the published index, the revocation list and every package against it.
-- [ ] SealPilot repository: replace the empty **`crates/sealpilot/keys/marketplace.pub`** with the same file. The
-      app compiles it in (`OFFICIAL_KEYS` in `crates/sealpilot/src/plug/install.rs`); packages it signs install as
-      the `reviewed` tier. While the file is empty the app trusts no marketplace key.
-- [ ] Check both copies are byte-identical: `sha256sum` on each.
+Repository variables: `MARKETPLACE_ATTEST=false` (attestations need a public repository on this plan);
+`MARKETPLACE_PAGES_URL` unset (Pages of a private repository would be public on this plan); no
+`MARKETPLACE_BOOTSTRAP` (the first index was signed at key generation).
 
-## 5. Pin `SP_PLUGIN_REV`
+### 4. `sp-plugin` for CI while SealPilot is private
 
-The workflows build `sp-plugin`, the WASM host and the WIT from one SealPilot commit, and refuse to run while
-`SP_PLUGIN_REV` is all zeros.
+The workflows cannot `cargo install --git` from a private repository without a credential, and the PR checks must
+not hold one. So:
 
-- [ ] After step 4 is merged in the SealPilot repository, take the commit: `git rev-parse origin/main`.
-- [ ] Check it builds the way CI builds it:
-      `cargo install --locked --git https://github.com/beyond009/sealpilot --rev <sha> --features wasm sp-plugin`,
-      then `sp-plugin test <some .spx> --suite all` must exit 0.
-- [ ] Set **`SP_PLUGIN_REV=<sha>`** (the full 40 characters) in `market/.github/tools.env` of the marketplace
-      repository, and remove the `TODO(owner)` comment there.
-- [ ] Bump it in its own pull request whenever `crates/sp-plugin`, `crates/wasm-host` or `wit/` change in a SealPilot
-      release.
+- `tools.yml` (run by hand on `main`) builds `sp-plugin` (`--features wasm`) from `SP_PLUGIN_REV`, plus
+  `cargo-deny` and `cargo-audit`, as static x86_64 musl binaries. Only it reads SealPilot, with the read-only deploy
+  key from `sealpilot-read`, written to a 0600 file and shredded at the end of the step.
+- It publishes `sp-tools-x86_64-linux-musl.tar.gz` as the release `SP_TOOLS_TAG` (`tools-<12 hex>`) of the
+  marketplace repository; releases are immutable (a second run for the same tag fails).
+- Every other workflow downloads that asset with its read-only token and checks it against `SP_TOOLS_SHA256` in
+  `.github/tools.env` (`setup-sp-plugin`). Nothing builds from SealPilot during a PR.
 
-## 6. Branch protection on `main`
+Pinned now: `SP_PLUGIN_REV` = the `plugins` branch commit `b31e5849189a612f2132b1b23fff091b334387cd`.
 
-Settings → Rules (or Branches) for `main` in the marketplace repository:
+Bumping: set `SP_PLUGIN_REV` and `SP_TOOLS_TAG` in a PR, merge, `gh workflow run tools.yml`, then set
+`SP_TOOLS_SHA256` to the value it prints, in a second PR. Bump whenever `crates/sp-plugin`, `crates/wasm-host` or
+`wit/` change in a SealPilot release.
 
-- [ ] require a pull request; require review from Code Owners; dismiss stale approvals on push;
-- [ ] require the status checks **`marketplace/check`** and **`marketplace/review-gate`**;
-- [ ] restrict who can push to the maintainers; no bypass, administrators included; no force-push, no deletion.
+Once SealPilot is public, the deploy key can go: `tools.yml` can use the https URL, or `setup-sp-plugin` can go back
+to `cargo install --git` (the template's original); delete the deploy key from `beyond009/sealpilot` (Settings →
+Deploy keys, "sealpilot-plugins CI (tools.yml, read-only)") and the `sealpilot-read` environment.
 
-## 7. Publish the first index
+### 5. Publishing
 
-- [ ] Settings → Pages: source **GitHub Actions**.
-- [ ] Settings → Secrets and variables → Actions → Variables:
-  - **`MARKETPLACE_PAGES_URL`** = `https://beyond009.github.io/sealpilot-plugins` (no trailing slash);
-  - **`MARKETPLACE_BOOTSTRAP`** = `true`, for the first release only: it lets `release.yml` publish when no
-    `index.json` exists yet.
-- [ ] Merge the first listing (`release.yml` runs on pushes to `main` that change `plugins/`), approve the
-      `marketplace-signing` run, and check that `index.json`, `index.json.minisig`, `revoked.json`, `revoked.json.minisig` and
-      `marketplace.pub` are served from the index URL.
-- [ ] Verify them by hand: `sp-plugin verify index.json --pubkey marketplace.pub` (and the same for
-      `revoked.json`).
-- [ ] **Delete `MARKETPLACE_BOOTSTRAP`.** From now on a missing index is an error, not a fresh start.
+`release.yml` (on a push to `main` that changes `plugins/`) rebuilds, checks, signs, creates one GitHub Release per
+package version, and its `publish` job commits `index.json`, `revoked.json` and their signatures to the root of
+`main` with the write deploy key (`.github/scripts/publish-site.sh`). `revoke.yml` does the same for
+`revoked.json`. If a `publish` job fails after signing, run `republish.yml` with that run's id: it verifies the
+signed `site` artifact against the key, refuses an older index than `main`'s, and commits it. Both read the previous files from `main` through the API (`read-site.sh`) and verify them against
+`keys/marketplace.pub` before building on them. A deploy key, not `github.token`, so that branch rules can later
+let exactly this key push to `main` without letting every workflow do so.
 
-## 8. Set the default index URL in SealPilot
+Plugin sources are fetched with `.github/scripts/fetch.sh`, which adds the job's read-only token for this
+repository only (so a source on a branch of this private repository can be fetched); other repositories are
+fetched anonymously.
 
-Today the app has no default: the Market tab says the index is not configured until the owner enters an address
-(Plugins → Market and signing keys, stored in the `plugins_index_url` setting). To point new installs at the
-marketplace:
+### 6. First release
 
-- [ ] In `crates/sealpilot/src/plug/install.rs`, add
-      `pub const DEFAULT_INDEX_URL: &str = "https://beyond009.github.io/sealpilot-plugins/";` and make
-      `index_url()` return it when the setting has never been set.
-- [ ] Keep an explicit opt-out: clearing the field in the UI must store an "off" value that `index_url()` treats as
-      no index, rather than falling back to the default. The index is still fetched only when the owner opens the
-      Market tab or checks for updates.
-- [ ] Update the app's test for `index_url` (`crates/sealpilot/src/tests/plugins/install.rs`), the README's
-      Marketplace section ("Coming soon") and `docs/plugins/getting-started.md` §9.
-- [ ] Release SealPilot with the key from step 4 and this default.
+- [x] Source of the first listing: SealPilot's `plugins-examples/analyzer` (`acme.stats`) as **`example.stats`**
+      on the branch `src/example.stats` of the marketplace repository, with the guest SDK vendored in `sdk/`
+      (SealPilot is private, so a git dependency could not be fetched by the build).
+- [x] Pull request adding `plugins/example.stats.toml`; `marketplace/check` passed; merged (admin merge, the
+      bootstrap only; there is no branch protection on this plan to bypass).
+- [x] `release.yml` ([run 50526453911](https://github.com/beyond009/sealpilot-plugins/actions/runs/50526453911))
+      built it reproducibly, ran every check, signed it and created the release `example.stats-v0.1.0`
+      (sha256 `3ce36292…1e23b3`). Its `publish` job failed (no `contents: read` to check out a private repository;
+      fixed), so `republish.yml` ([run 50526942950](https://github.com/beyond009/sealpilot-plugins/actions/runs/50526942950))
+      verified that run's signed `site` artifact and committed it to `main` with the deploy key (commit `d0217dc`).
+- [x] PR checks: [`check` run 50526009312](https://github.com/beyond009/sealpilot-plugins/actions/runs/50526009312)
+      (build, reproducibility, lint, inspect, cargo-deny/audit, hostile suite, privacy probe, permission diff), and
+      the permission report comment from `pr-report.yml`. `marketplace/review-gate` stayed pending (the owner
+      cannot approve their own PR).
+- [x] Verified locally: `sp-plugin verify` of `index.json`, `revoked.json` and the `.spx` against
+      `keys/marketplace.pub`; and the app's `official_marketplace_index_verifies` test, whose fixture
+      (`crates/sealpilot/src/plug/testdata/marketplace/`) is the published `index.json` and
+      `revoked.json` with their signatures, downloaded with an authenticated `gh api` call, verified against the
+      compiled-in key.
 
-## 9. After going live
+### 7. App
 
-- [ ] Open a test pull request with a small plugin and walk it through: `check.yml`, the permission report,
-      review, merge, the signing approval, the Release and the updated index; install it in a real SealPilot.
+- [x] `DEFAULT_INDEX_URL` = `https://raw.githubusercontent.com/beyond009/sealpilot-plugins/main/`
+      (`crates/sealpilot/src/plug/install.rs`): used while the owner has not set an index URL.
+- [x] Turning the market off: clearing the field stores `off`, which `index_url()` treats as no index; the default
+      does not come back.
+- [x] An unreachable or missing official index (404 while the repository is private) is shown in the Market tab as
+      "The SealPilot plugin marketplace is not public yet" / "SealPilot 插件市场尚未公开" (`plgMarketNotPublic`),
+      not as a network error. Other index URLs keep the plain fetch error.
+- [x] The index is still fetched only when the owner opens the Market tab or checks for updates.
+
+## Remaining (owner)
+
+### Going public (the owner's decision)
+
+Nothing below is needed while the marketplace stays private; the app already points at the right place.
+
+1. Make `beyond009/sealpilot-plugins` public (Settings → General → Danger zone). From then on
+   `raw.githubusercontent.com/.../main/index.json` is reachable and every SealPilot with this key shows the market.
+   Release assets (the `.spx` files) become downloadable at the same moment.
+2. Then, on the now-public repository (all free for public repositories):
+   - branch protection or a ruleset on `main`: pull request required, 1 approving review from Code Owners, dismiss
+     stale approvals, required status checks **`marketplace/check`** and **`marketplace/review-gate`**, no force
+     push, no deletion, administrators included; add the **deploy key "index publisher"** as the only bypass actor
+     (rulesets → Bypass list → Deploy keys), or the `publish` jobs cannot push the index;
+   - required reviewers on `marketplace-signing` (you), so every signing run waits for approval;
+   - `MARKETPLACE_ATTEST=true`, so new packages carry Sigstore build provenance (the app verifies it when present);
+   - private vulnerability reporting and secret scanning with push protection (Settings → Code security);
+   - optionally Pages: source "GitHub Actions" and `MARKETPLACE_PAGES_URL=https://beyond009.github.io/sealpilot-plugins`
+     (a mirror; the app's default stays the raw URL).
+3. If SealPilot itself goes public: retire the `tools.yml` deploy key (§4), and switch `example.stats` (and the
+   scaffold's advice) back to the `sealpilot-plugin` git dependency instead of the vendored SDK.
+4. Replace or delist `example.stats` when a real first listing arrives (delete `plugins/example.stats.toml` in a PR;
+   `release.yml` drops it from the index), and delete the `src/example.stats` branch afterwards.
+
+Alternatively, without going public: GitHub Pro (or an organisation on Team) enables branch protection, rulesets
+and required reviewers on the private repository; apply the same settings as in 2.
+
+### Afterwards
+
+- [ ] Walk a test plugin from someone else through `check.yml`, the permission report, review, merge, signing, the
+      release and the updated index; install it in a real SealPilot.
 - [ ] Revoke it with `revoke.yml` and check that the installed copy is disabled at the next update check.
+- [ ] Update the README's Marketplace section ("Coming soon") and `docs/plugins/getting-started.md` §9 when the
+      marketplace is public.
 - [ ] Keep the rotation plan in [security.md](security.md) §4 at hand: a key change needs a SealPilot release.

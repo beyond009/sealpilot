@@ -1,4 +1,5 @@
-# Revoke a plugin: add it to revoked.json, re-sign, publish on Pages.
+# Revoke a plugin: add it to revoked.json, re-sign, commit it to the root of
+# main (and to GitHub Pages when MARKETPLACE_PAGES_URL is set).
 #
 # Installed copies are disabled at the next update check and the owner is
 # notified (RFC 0001 §12). To also delist the plugin, merge a PR that deletes
@@ -54,7 +55,6 @@ jobs:
     permissions:
       contents: read
     env:
-      PAGES_URL: ${{ vars.MARKETPLACE_PAGES_URL }}
       # Inputs go through the environment, never into the script text.
       ID: ${{ inputs.id }}
       VERSIONS: ${{ inputs.versions }}
@@ -74,14 +74,12 @@ jobs:
           chmod +x "$RUNNER_TEMP"/sp-tools/*
           echo "$RUNNER_TEMP/sp-tools" >> "$GITHUB_PATH"
 
-      - name: Fetch and verify the published site
+      - name: Read and verify the published files (root of main)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$PAGES_URL" =~ ^https:// ]] || { echo "::error::set the MARKETPLACE_PAGES_URL repository variable"; exit 1; }
-          mkdir -p site
-          for f in index.json index.json.minisig revoked.json revoked.json.minisig; do
-            curl -fsS -o "site/$f" "$PAGES_URL/$f"
-          done
+          .github/scripts/read-site.sh site index.json index.json.minisig revoked.json revoked.json.minisig
           sp-plugin verify site/index.json --pubkey keys/marketplace.pub
           sp-plugin verify site/revoked.json --pubkey keys/marketplace.pub
 
@@ -113,8 +111,29 @@ jobs:
           path: site
           retention-days: 7
 
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    environment: marketplace-publish
+    permissions:
+      contents: read # checkout of the scripts; the push uses the deploy key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+      - name: Commit the signed revocation list to main
+        env:
+          INDEX_DEPLOY_KEY: ${{ secrets.INDEX_DEPLOY_KEY }}
+        run: .github/scripts/publish-site.sh "$RUNNER_TEMP/site" revoked.json revoked.json.minisig
+
   pages:
     needs: sign
+    if: vars.MARKETPLACE_PAGES_URL != ''
     runs-on: ubuntu-24.04
     permissions:
       pages: write
