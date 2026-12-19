@@ -11,9 +11,12 @@
 mod anthropic;
 mod gemini;
 mod openai;
+mod stream;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::pin::Pin;
+use std::sync::Mutex;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -146,11 +149,21 @@ pub struct Req<'a> {
     pub timeout: Duration,
 }
 
+/// A response body arriving in pieces.
+pub type ByteStream = Pin<Box<dyn futures_util::Stream<Item = Result<Vec<u8>, AiError>> + Send>>;
+
 /// Sends requests to the model service and attaches the key. The answer is the status and the body text.
 /// Errors are [`AiError::Network`].
 #[async_trait::async_trait]
 pub trait Http: Send + Sync {
     async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError>;
+    /// The same request, with the body handed over as it arrives (a streamed answer). Dropping the stream
+    /// closes the request. By default the whole body comes as one piece.
+    async fn send_stream(&self, req: Req<'_>) -> Result<(u16, ByteStream), AiError> {
+        let (status, text) = self.send(req).await?;
+        let once = futures_util::stream::once(async move { Ok(text.into_bytes()) });
+        Ok((status, Box::pin(once)))
+    }
 }
 
 /// Sends with reqwest, holding the key itself (tests, and callers that own the key).
@@ -159,9 +172,8 @@ pub struct Direct {
     pub api_key: String,
 }
 
-#[async_trait::async_trait]
-impl Http for Direct {
-    async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError> {
+impl Direct {
+    async fn open(&self, req: Req<'_>) -> Result<reqwest::Response, AiError> {
         let mut rb = if req.get {
             self.client.get(&req.url)
         } else {
@@ -180,7 +192,7 @@ impl Http for Direct {
                 KeyAt::Header(h) => rb.header(h, &self.api_key),
             };
         }
-        let res = rb.send().await.map_err(|e| {
+        rb.send().await.map_err(|e| {
             AiError::Network(if e.is_timeout() {
                 "timed out".into()
             } else if e.is_connect() {
@@ -189,13 +201,33 @@ impl Http for Direct {
                 // Without the URL; the key is never in it (keys go in headers), but stay safe.
                 e.without_url().to_string()
             })
-        })?;
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl Http for Direct {
+    async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError> {
+        let res = self.open(req).await?;
         let status = res.status().as_u16();
         let text = res
             .text()
             .await
             .map_err(|e| AiError::Network(e.without_url().to_string()))?;
         Ok((status, text))
+    }
+
+    async fn send_stream(&self, req: Req<'_>) -> Result<(u16, ByteStream), AiError> {
+        let res = self.open(req).await?;
+        let status = res.status().as_u16();
+        let chunks = futures_util::stream::unfold(res, |mut res| async move {
+            match res.chunk().await {
+                Ok(Some(b)) => Some((Ok(b.to_vec()), res)),
+                Ok(None) => None,
+                Err(e) => Some((Err(AiError::Network(e.without_url().to_string())), res)),
+            }
+        });
+        Ok((status, Box::pin(chunks)))
     }
 }
 
@@ -212,6 +244,53 @@ pub struct NoTools;
 impl Tools for NoTools {
     async fn run(&self, call: &Call) -> Result<String, String> {
         Err(format!("unknown tool {}", call.name))
+    }
+}
+
+/// Where a streamed answer goes while it arrives.
+#[async_trait::async_trait]
+pub trait Live: Send + Sync {
+    /// More of the answer's visible text (reasoning and thinking are not included).
+    fn text(&self, delta: &str);
+    /// Resolves when the run should stop (the reader left): the open request is dropped, which closes it.
+    async fn cancelled(&self) {
+        std::future::pending::<()>().await
+    }
+}
+
+/// The text of one step as the answer will hold it: leading white space dropped, trailing white space held
+/// back until more text follows, and two newlines before a step that follows another one with text. So the
+/// pieces handed out always add up to a prefix of [`Answer::text`].
+struct StepText<'a> {
+    live: &'a dyn Live,
+    after_text: bool,
+    state: Mutex<(bool, String)>,
+}
+
+#[async_trait::async_trait]
+impl Live for StepText<'_> {
+    fn text(&self, delta: &str) {
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let (started, pending) = &mut *st;
+        let delta = if *started { delta } else { delta.trim_start() };
+        if delta.is_empty() {
+            return;
+        }
+        if !*started {
+            *started = true;
+            if self.after_text {
+                self.live.text("\n\n");
+            }
+        }
+        pending.push_str(delta);
+        let body = pending.trim_end().len();
+        if body > 0 {
+            self.live.text(&pending[..body]);
+            pending.drain(..body);
+        }
+    }
+    async fn cancelled(&self) {
+        self.live.cancelled().await
     }
 }
 
@@ -237,11 +316,16 @@ impl Conv {
         }
     }
 
-    async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
+    async fn step(
+        &mut self,
+        http: &dyn Http,
+        cfg: &Config,
+        live: Option<&dyn Live>,
+    ) -> Result<Step, AiError> {
         match self {
-            Conv::OpenAi(c) => c.step(http, cfg).await,
-            Conv::Anthropic(c) => c.step(http, cfg).await,
-            Conv::Gemini(c) => c.step(http, cfg).await,
+            Conv::OpenAi(c) => c.step(http, cfg, live).await,
+            Conv::Anthropic(c) => c.step(http, cfg, live).await,
+            Conv::Gemini(c) => c.step(http, cfg, live).await,
         }
     }
 
@@ -267,6 +351,55 @@ pub async fn ask(
     gate: Gate<'_>,
     meter: Meter<'_>,
 ) -> Result<Answer, AiError> {
+    run(
+        http, cfg, system, history, tools, runner, max_steps, gate, meter, None,
+    )
+    .await
+}
+
+/// [`ask`], with the answer's text streamed to `live` as the model writes it. The pieces add up to the
+/// answer's `text`; the request stops when `live` is cancelled.
+#[allow(clippy::too_many_arguments)]
+pub async fn ask_stream(
+    http: &dyn Http,
+    cfg: &Config,
+    system: &str,
+    history: &[Turn],
+    tools: &[Tool],
+    runner: &dyn Tools,
+    max_steps: u32,
+    gate: Gate<'_>,
+    meter: Meter<'_>,
+    live: &dyn Live,
+) -> Result<Answer, AiError> {
+    run(
+        http,
+        cfg,
+        system,
+        history,
+        tools,
+        runner,
+        max_steps,
+        gate,
+        meter,
+        Some(live),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run(
+    http: &dyn Http,
+    cfg: &Config,
+    system: &str,
+    history: &[Turn],
+    tools: &[Tool],
+    runner: &dyn Tools,
+    max_steps: u32,
+    gate: Gate<'_>,
+    meter: Meter<'_>,
+    live: Option<&dyn Live>,
+) -> Result<Answer, AiError> {
     let mut conv = Conv::new(cfg, system, history, tools);
     let mut ans = Answer {
         text: String::new(),
@@ -277,7 +410,14 @@ pub async fn ask(
     };
     loop {
         gate().map_err(AiError::Stopped)?;
-        let step = conv.step(http, cfg).await?;
+        let sink = live.map(|live| StepText {
+            live,
+            after_text: !ans.text.is_empty(),
+            state: Mutex::new((false, String::new())),
+        });
+        let step = conv
+            .step(http, cfg, sink.as_ref().map(|s| s as &dyn Live))
+            .await?;
         ans.requests += 1;
         ans.usage += step.usage;
         meter(step.usage);
@@ -446,3 +586,6 @@ pub(crate) fn result_text(r: &Result<String, String>) -> (String, bool) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod stream_tests;

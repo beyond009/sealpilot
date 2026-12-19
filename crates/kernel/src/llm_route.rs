@@ -114,10 +114,24 @@ pub struct LlmHttpResponse {
     pub body: Bytes,
 }
 
+/// A response whose body arrives in pieces (a streamed answer). Dropping `body` closes the request.
+pub struct LlmHttpStream {
+    pub status: u16,
+    pub body: futures_util::stream::BoxStream<'static, Result<Bytes>>,
+}
+
 /// The network as a provider sees it: only the connection's own address.
 #[async_trait]
 pub trait LlmHttp: Send + Sync {
     async fn send(&self, req: LlmHttpRequest) -> Result<LlmHttpResponse>;
+    /// The same request, the body handed over as it arrives. By default it comes as one piece.
+    async fn send_stream(&self, req: LlmHttpRequest) -> Result<LlmHttpStream> {
+        let r = self.send(req).await?;
+        Ok(LlmHttpStream {
+            status: r.status,
+            body: Box::pin(futures_util::stream::once(async move { Ok(r.body) })),
+        })
+    }
 }
 
 /// A tool the model may call.
@@ -136,6 +150,18 @@ pub trait LlmTools: Send + Sync {
     /// Checked before every model request: true stops the run (the page that asked was closed).
     fn stopped(&self) -> bool {
         false
+    }
+    /// Whether the answer's text should be streamed to [`text`](Self::text) as the model writes it.
+    fn wants_text(&self) -> bool {
+        false
+    }
+    /// More of the answer's visible text, as it arrives (only when [`wants_text`](Self::wants_text)). The
+    /// pieces add up to the start of the final answer's text.
+    fn text(&self, _delta: &str) {}
+    /// Resolves when the run should stop at once (the page that asked was closed): the provider drops the
+    /// open model request, which closes it.
+    async fn cancelled(&self) {
+        std::future::pending::<()>().await
     }
 }
 
@@ -408,9 +434,43 @@ fn refused(why: impl Into<String>) -> anyhow::Error {
     LlmFailure::Network(why.into()).into()
 }
 
-#[async_trait]
-impl LlmHttp for KernelLlmHttp {
-    async fn send(&self, req: LlmHttpRequest) -> Result<LlmHttpResponse> {
+/// Takes a key out of a body that arrives in pieces: `carry` holds the end of the last piece while it could be
+/// the start of the key.
+pub(crate) fn redact_piece(carry: &mut Vec<u8>, piece: &[u8], key: &[u8]) -> Vec<u8> {
+    let mut buf = std::mem::take(carry);
+    buf.extend_from_slice(piece);
+    let mut out = Vec::with_capacity(buf.len());
+    let mut i = 0;
+    while i < buf.len() {
+        if buf[i..].starts_with(key) {
+            out.extend_from_slice(b"[key]");
+            i += key.len();
+        } else if key.starts_with(&buf[i..]) {
+            // The rest may be the start of the key: wait for the next piece.
+            carry.extend_from_slice(&buf[i..]);
+            break;
+        } else {
+            out.push(buf[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn net_failure(e: &anyhow::Error) -> anyhow::Error {
+    let m = e.to_string();
+    refused(if m.contains("timed out") || m.contains("timeout") {
+        "timed out".to_string()
+    } else if m.contains("response over") {
+        m
+    } else {
+        "connection failed".to_string()
+    })
+}
+
+impl KernelLlmHttp {
+    /// The checked request on the wire, and the key text placed in it (to take out of the answer).
+    async fn wire(&self, req: LlmHttpRequest) -> Result<(WireRequest, Option<String>)> {
         let url = Url::parse(&req.url).map_err(|_| refused("bad URL"))?;
         if url.scheme() != "https"
             || url.origin().ascii_serialization() != self.origin
@@ -494,14 +554,20 @@ impl LlmHttp for KernelLlmHttp {
             timeout: self.timeout,
             max_response: self.kernel.limits.egress_max_response,
         };
-        let resp = self.kernel.transport.send(wire).await.map_err(|e| {
-            let m = e.to_string();
-            refused(if m.contains("timed out") || m.contains("timeout") {
-                "timed out".to_string()
-            } else {
-                "connection failed".to_string()
-            })
-        })?;
+        Ok((wire, key_text))
+    }
+}
+
+#[async_trait]
+impl LlmHttp for KernelLlmHttp {
+    async fn send(&self, req: LlmHttpRequest) -> Result<LlmHttpResponse> {
+        let (wire, key_text) = self.wire(req).await?;
+        let resp = self
+            .kernel
+            .transport
+            .send(wire)
+            .await
+            .map_err(|e| net_failure(&e))?;
         // Whatever the service echoes, the key does not go back to the plugin.
         let body = match key_text {
             Some(k) if k.len() >= 4 => {
@@ -517,6 +583,49 @@ impl LlmHttp for KernelLlmHttp {
         Ok(LlmHttpResponse {
             status: resp.status,
             body,
+        })
+    }
+
+    async fn send_stream(&self, req: LlmHttpRequest) -> Result<LlmHttpStream> {
+        use futures_util::StreamExt;
+        let (wire, key_text) = self.wire(req).await?;
+        let resp = self
+            .kernel
+            .transport
+            .send_stream(wire)
+            .await
+            .map_err(|e| net_failure(&e))?;
+        // Whatever the service echoes, the key does not go back to the plugin, even split across pieces.
+        let key = key_text.filter(|k| k.len() >= 4).map(String::into_bytes);
+        let body = futures_util::stream::unfold(
+            (resp.body, Vec::<u8>::new(), false),
+            move |(mut body, mut carry, done)| {
+                let key = key.clone();
+                async move {
+                    if done {
+                        return None;
+                    }
+                    match body.next().await {
+                        Some(Ok(piece)) => {
+                            let out = match &key {
+                                Some(k) => Bytes::from(redact_piece(&mut carry, &piece, k)),
+                                None => piece,
+                            };
+                            Some((Ok(out), (body, carry, false)))
+                        }
+                        Some(Err(e)) => Some((Err(net_failure(&e)), (body, carry, true))),
+                        None if carry.is_empty() => None,
+                        None => {
+                            let rest = Bytes::from(std::mem::take(&mut carry));
+                            Some((Ok(rest), (body, carry, true)))
+                        }
+                    }
+                }
+            },
+        );
+        Ok(LlmHttpStream {
+            status: resp.status,
+            body: Box::pin(body),
         })
     }
 }
@@ -544,6 +653,17 @@ impl LlmTools for FilteredTools<'_> {
     }
     fn stopped(&self) -> bool {
         self.inner.stopped()
+    }
+    // The model's own output goes on as it is, as the final answer does: the model only ever read masked
+    // labels and filtered tool results, and the key is taken out of every response body by the sender.
+    fn wants_text(&self) -> bool {
+        self.inner.wants_text()
+    }
+    fn text(&self, delta: &str) {
+        self.inner.text(delta)
+    }
+    async fn cancelled(&self) {
+        self.inner.cancelled().await
     }
 }
 
@@ -602,5 +722,49 @@ impl Kernel {
     /// Whether a provider for `protocol` is running.
     pub fn llm_provider_on(&self, protocol: &str) -> bool {
         self.llm_provider(provider_for(protocol)).is_some()
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::redact_piece;
+
+    /// Feeds `pieces` through the redactor, then flushes what is held back.
+    fn run(pieces: &[&str], key: &str) -> (Vec<String>, String) {
+        let mut carry = Vec::new();
+        let mut out = Vec::new();
+        for p in pieces {
+            out.push(
+                String::from_utf8(redact_piece(&mut carry, p.as_bytes(), key.as_bytes())).unwrap(),
+            );
+        }
+        let all = out.concat() + &String::from_utf8(carry).unwrap();
+        (out, all)
+    }
+
+    #[test]
+    fn a_key_split_across_pieces_never_gets_out() {
+        let key = "sk-SECRET-123";
+        for cut in 1..key.len() {
+            let a = format!("data: your key {}", &key[..cut]);
+            let b = format!("{} ok\n\n", &key[cut..]);
+            let (out, all) = run(&[&a, &b], key);
+            assert_eq!(all, "data: your key [key] ok\n\n", "cut at {cut}");
+            if cut >= 3 {
+                assert!(!out[0].contains(&key[..cut]), "held back: {out:?}");
+            }
+        }
+        let (_, all) = run(&["sk-SECRET-123sk-SECRET-123", "x"], key);
+        assert_eq!(all, "[key][key]x");
+    }
+
+    #[test]
+    fn text_that_only_looks_like_the_start_of_a_key_is_let_through() {
+        let (out, all) = run(&["data: sk-", "nope\n\n"], "sk-SECRET-123");
+        assert_eq!(out[0], "data: ", "the possible start is held back");
+        assert_eq!(all, "data: sk-nope\n\n");
+        // A piece that ends mid-event is not held back when it cannot be the key.
+        let (out, _) = run(&["data: {\"text\":\"hi\"}\n\n"], "sk-SECRET-123");
+        assert_eq!(out[0], "data: {\"text\":\"hi\"}\n\n");
     }
 }

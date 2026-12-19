@@ -1,8 +1,8 @@
 //! Anthropic Messages (`POST {base}/v1/messages`): Claude, and vendors' Anthropic-compatible endpoints.
 
 use crate::{
-    join, post, result_text, AiError, Call, Config, Http, KeyAt, Role, Step, Stop, Tool, Turn,
-    Usage,
+    join, post, result_text, stream, AiError, Call, Config, Http, KeyAt, Live, Role, Step, Stop,
+    Tool, Turn, Usage,
 };
 use serde_json::{json, Value};
 
@@ -51,7 +51,12 @@ impl Conv {
         }
     }
 
-    pub async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
+    pub async fn step(
+        &mut self,
+        http: &dyn Http,
+        cfg: &Config,
+        live: Option<&dyn Live>,
+    ) -> Result<Step, AiError> {
         let max = if cfg.max_tokens > 0 {
             cfg.max_tokens
         } else {
@@ -72,16 +77,20 @@ impl Conv {
             body["cache_control"] = json!({"type": "ephemeral"});
         }
         let headers = vec![("anthropic-version", "2023-06-01".to_string())];
-        let v = post(
-            http,
-            cfg,
-            &join(&cfg.base_url, "/v1/messages"),
-            headers,
-            KeyAt::Header("x-api-key"),
-            &body,
-        )
-        .await?;
+        let url = join(&cfg.base_url, "/v1/messages");
+        let key = KeyAt::Header("x-api-key");
+        let (v, streamed) = match live {
+            None => (post(http, cfg, &url, headers, key, &body).await?, true),
+            Some(live) => {
+                body["stream"] = json!(true);
+                let acc = stream::AnthropicAcc::default();
+                stream::post_stream(http, cfg, &url, headers, key, &body, live, acc).await?
+            }
+        };
         let step = parse(&v)?;
+        if let (false, Some(live)) = (streamed, live) {
+            live.text(&step.text);
+        }
         // The whole content goes back unchanged: thinking blocks must be returned as they came.
         let content = v.get("content").cloned().unwrap_or(json!([]));
         if content.as_array().is_some_and(|c| !c.is_empty()) {

@@ -264,6 +264,9 @@ pub struct Reply {
     pub delay: Option<Duration>,
     /// Fail as a network error with this text instead of answering.
     pub error: Option<String>,
+    /// A streamed body (when the request is sent as a stream): these pieces, each after its wait, instead of
+    /// `body`. A plain request gets them joined.
+    pub chunks: Option<Vec<(Duration, String)>>,
 }
 
 impl Default for Reply {
@@ -273,6 +276,7 @@ impl Default for Reply {
             body: r#"{"ok":true}"#.into(),
             delay: None,
             error: None,
+            chunks: None,
         }
     }
 }
@@ -284,11 +288,24 @@ impl Default for Reply {
 pub struct FakeTransport {
     sent: Mutex<Vec<Sent>>,
     replies: Mutex<HashMap<String, Reply>>,
+    /// Answers used once each, in order, before `replies`.
+    queued: Mutex<HashMap<String, std::collections::VecDeque<Reply>>>,
+    /// Streamed bodies dropped before their last piece (the reader stopped).
+    closed_early: Arc<AtomicU64>,
+    /// Streamed pieces handed over.
+    pieces: Arc<AtomicU64>,
 }
 
 impl FakeTransport {
     pub fn reply(&self, host: &str, r: Reply) {
         lock(&self.replies).insert(host.to_string(), r);
+    }
+    /// Answers for the next requests to `host`, one each in order; then [`reply`](Self::reply)'s answer.
+    pub fn queue(&self, host: &str, replies: Vec<Reply>) {
+        lock(&self.queued)
+            .entry(host.to_string())
+            .or_default()
+            .extend(replies);
     }
     pub fn sent(&self) -> Vec<Sent> {
         lock(&self.sent).clone()
@@ -299,18 +316,25 @@ impl FakeTransport {
     pub fn clear(&self) {
         lock(&self.sent).clear();
     }
-}
+    /// How many streamed bodies were dropped before their last piece.
+    pub fn closed_early(&self) -> u64 {
+        self.closed_early.load(Ordering::SeqCst)
+    }
+    /// How many streamed pieces were handed over.
+    pub fn pieces_sent(&self) -> u64 {
+        self.pieces.load(Ordering::SeqCst)
+    }
 
-#[async_trait]
-impl crate::transport::EgressTransport for FakeTransport {
-    async fn send(
-        &self,
-        req: crate::transport::WireRequest,
-    ) -> Result<crate::egress::EgressResponse> {
-        let reply = lock(&self.replies)
-            .get(&req.host)
-            .cloned()
-            .unwrap_or_default();
+    fn take(&self, req: &crate::transport::WireRequest) -> Reply {
+        let queued = lock(&self.queued)
+            .get_mut(&req.host)
+            .and_then(|q| q.pop_front());
+        let reply = queued.unwrap_or_else(|| {
+            lock(&self.replies)
+                .get(&req.host)
+                .cloned()
+                .unwrap_or_default()
+        });
         lock(&self.sent).push(Sent {
             method: req.method.to_string(),
             url: req.url.to_string(),
@@ -327,6 +351,37 @@ impl crate::transport::EgressTransport for FakeTransport {
                 .collect(),
             body: req.body.as_deref().cloned().unwrap_or_default(),
         });
+        reply
+    }
+}
+
+/// Counts a streamed body dropped before its end.
+struct Unfinished(Arc<AtomicU64>, bool);
+
+impl Unfinished {
+    fn finish(&mut self) {
+        self.1 = true;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        if !self.1 {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
+#[async_trait]
+impl crate::transport::EgressTransport for FakeTransport {
+    async fn send(
+        &self,
+        req: crate::transport::WireRequest,
+    ) -> Result<crate::egress::EgressResponse> {
+        let mut reply = self.take(&req);
+        if let Some(c) = reply.chunks.take() {
+            reply.body = c.into_iter().map(|(_, s)| s).collect();
+        }
         if let Some(d) = reply.delay {
             tokio::time::sleep(d).await;
         }
@@ -337,6 +392,46 @@ impl crate::transport::EgressTransport for FakeTransport {
             status: reply.status,
             headers: vec![("content-type".into(), "application/json".into())],
             body: bytes::Bytes::from(reply.body.into_bytes()),
+        })
+    }
+
+    async fn send_stream(
+        &self,
+        req: crate::transport::WireRequest,
+    ) -> Result<crate::transport::EgressStream> {
+        let reply = self.take(&req);
+        if let Some(d) = reply.delay {
+            tokio::time::sleep(d).await;
+        }
+        if let Some(e) = reply.error {
+            anyhow::bail!("{e}");
+        }
+        let chunks = reply
+            .chunks
+            .unwrap_or_else(|| vec![(Duration::ZERO, reply.body)]);
+        let guard = Unfinished(self.closed_early.clone(), false);
+        let pieces = self.pieces.clone();
+        let body = futures_util::stream::unfold(
+            (chunks.into_iter(), guard),
+            move |(mut it, mut guard)| {
+                let pieces = pieces.clone();
+                async move {
+                    let Some((wait, piece)) = it.next() else {
+                        guard.finish();
+                        return None;
+                    };
+                    if !wait.is_zero() {
+                        tokio::time::sleep(wait).await;
+                    }
+                    pieces.fetch_add(1, Ordering::SeqCst);
+                    Some((Ok(bytes::Bytes::from(piece.into_bytes())), (it, guard)))
+                }
+            },
+        );
+        Ok(crate::transport::EgressStream {
+            status: reply.status,
+            headers: vec![("content-type".into(), "text/event-stream".into())],
+            body: Box::pin(body),
         })
     }
 }

@@ -1,5 +1,8 @@
-//! A chat turn with tools, answered as newline-delimited JSON: `{"type":"tool",name,args}` while it works, then
-//! `{"type":"answer",answer}` or `{"type":"error",error}`. Used by `ai.chat` (the analyst) and `ai.mind` (the
+//! A chat turn with tools, answered as newline-delimited JSON: `{"type":"tool",name,args}` as each lookup starts,
+//! `{"type":"tool_done",name,count?}` when it ends (`count`: rows or groups found), `{"type":"delta",text}` as the
+//! model writes its answer (the pieces add up to the start of the answer's text), then `{"type":"answer",answer}`
+//! (the whole answer, which the page keeps) or `{"type":"error",error}`. Closing the page closes the model
+//! request at once. Used by `ai.chat` (the analyst) and `ai.mind` (the
 //! calm-down coach).
 
 use axum::body::Body;
@@ -56,7 +59,32 @@ impl AskBody {
     }
 }
 
-/// Passes tool calls through, telling the browser what is being looked up; a closed page stops the run.
+/// How many rows or groups a lookup's result holds, when it says.
+pub fn result_count(result: &str) -> Option<u64> {
+    let v: Value = serde_json::from_str(result).ok()?;
+    if let Some(a) = v.as_array() {
+        return Some(a.len() as u64);
+    }
+    for k in ["group_count", "matching"] {
+        if let Some(n) = v.get(k).and_then(Value::as_u64) {
+            return Some(n);
+        }
+    }
+    [
+        "groups",
+        "trades",
+        "fills",
+        "alerts",
+        "positions",
+        "checkins",
+    ]
+    .iter()
+    .find_map(|k| v.get(*k).and_then(Value::as_array))
+    .map(|a| a.len() as u64)
+}
+
+/// Passes tool calls through, telling the browser what is being looked up and what came back, and streams
+/// the answer's text; a closed page stops the run.
 struct Progress<'a> {
     inner: Runner<'a>,
     tx: Option<mpsc::UnboundedSender<Value>>,
@@ -68,10 +96,32 @@ impl LlmTools for Progress<'_> {
         if let Some(tx) = &self.tx {
             let _ = tx.send(json!({"type": "tool", "name": name, "args": args}));
         }
-        self.inner.run(name, args).await
+        let r = self.inner.run(name, args).await;
+        if let Some(tx) = &self.tx {
+            let mut done = json!({"type": "tool_done", "name": name});
+            if let Some(n) = r.as_ref().ok().and_then(|s| result_count(s)) {
+                done["count"] = json!(n);
+            }
+            let _ = tx.send(done);
+        }
+        r
     }
     fn stopped(&self) -> bool {
         self.tx.as_ref().is_some_and(|t| t.is_closed())
+    }
+    fn wants_text(&self) -> bool {
+        self.tx.is_some()
+    }
+    fn text(&self, delta: &str) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(json!({"type": "delta", "text": delta}));
+        }
+    }
+    async fn cancelled(&self) {
+        match &self.tx {
+            Some(tx) => tx.closed().await,
+            None => std::future::pending().await,
+        }
     }
 }
 
@@ -114,8 +164,8 @@ pub fn answer_json(a: &LlmAnswer) -> Value {
     json!({"text": a.text, "tools_used": a.tools_used, "usage": a.usage, "requests": a.requests, "truncated": a.truncated})
 }
 
-/// Streams one chat turn as newline-delimited JSON. The work runs in the background; closing the page stops it
-/// before the next model request.
+/// Streams one chat turn as newline-delimited JSON. The work runs in the background; closing the page closes
+/// the model request that is open and stops the run.
 pub fn stream(
     ctx: Ctx,
     data: Data,

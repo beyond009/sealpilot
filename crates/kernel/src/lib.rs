@@ -66,8 +66,8 @@ pub use llm::{
 };
 pub use llm_route::{
     llm_origin, provider_for, LlmAnswer, LlmChat, LlmConnection, LlmFailure, LlmFeature, LlmHttp,
-    LlmHttpRequest, LlmHttpResponse, LlmKey, LlmKeyAt, LlmMeter, LlmPolicy, LlmProvider, LlmRoute,
-    LlmToolDef, LlmTools, LlmUsage, NoLlmTools,
+    LlmHttpRequest, LlmHttpResponse, LlmHttpStream, LlmKey, LlmKeyAt, LlmMeter, LlmPolicy,
+    LlmProvider, LlmRoute, LlmToolDef, LlmTools, LlmUsage, NoLlmTools,
 };
 pub use manifest::{
     table_prefix, valid_adopted_table, valid_rpc_method, validate_id, EventDecls, EventRef, Inject,
@@ -92,7 +92,8 @@ pub use stores::{
 };
 pub use trade_write::{SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
 pub use transport::{
-    EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
+    EgressStream, EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire,
+    WireRequest,
 };
 pub use vault::{hmac_sha256, NoSecrets, SecretBackend, SecretBytes, SecretRef, VaultHandle};
 pub use ws::{TungsteniteWs, WsClient, WsConn, WsMessage, WsTarget, WsTransport, WsWire};

@@ -1,8 +1,8 @@
 //! OpenAI Chat Completions (`POST {base}/chat/completions`), the format most vendors and local servers accept.
 
 use crate::{
-    join, post, result_text, AiError, Call, Config, Http, KeyAt, Role, Step, Stop, Tool, Turn,
-    Usage,
+    join, post, result_text, stream, AiError, Call, Config, Http, KeyAt, Live, Role, Step, Stop,
+    Tool, Turn, Usage,
 };
 use serde_json::{json, Value};
 
@@ -32,7 +32,12 @@ impl Conv {
         Self { messages, tools }
     }
 
-    pub async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
+    pub async fn step(
+        &mut self,
+        http: &dyn Http,
+        cfg: &Config,
+        live: Option<&dyn Live>,
+    ) -> Result<Step, AiError> {
         let mut body = json!({"model": cfg.model, "messages": self.messages});
         if !self.tools.is_empty() {
             body["tools"] = Value::Array(self.tools.clone());
@@ -40,16 +45,24 @@ impl Conv {
         if cfg.max_tokens > 0 {
             body["max_tokens"] = json!(cfg.max_tokens);
         }
-        let v = post(
-            http,
-            cfg,
-            &join(&cfg.base_url, "/chat/completions"),
-            Vec::new(),
-            KeyAt::Bearer,
-            &body,
-        )
-        .await?;
+        let url = join(&cfg.base_url, "/chat/completions");
+        let (v, streamed) = match live {
+            None => (
+                post(http, cfg, &url, Vec::new(), KeyAt::Bearer, &body).await?,
+                true,
+            ),
+            Some(live) => {
+                body["stream"] = json!(true);
+                body["stream_options"] = json!({"include_usage": true});
+                let acc = stream::OpenAiAcc::default();
+                stream::post_stream(http, cfg, &url, Vec::new(), KeyAt::Bearer, &body, live, acc)
+                    .await?
+            }
+        };
         let (step, assistant) = parse(&v)?;
+        if let (false, Some(live)) = (streamed, live) {
+            live.text(&step.text);
+        }
         self.messages.push(assistant);
         Ok(step)
     }
