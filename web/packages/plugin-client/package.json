@@ -1,0 +1,18 @@
+{
+  "name": "@sealpilot/plugin-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SealPilot browser plugin runtime: definePlugin, slots, ctx, the in-page host and the sandboxed iframe host with its bridge.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./src/host/index.ts",
+    "./sandbox-assets": "./src/sandbox-assets.ts",
+    "./vite": "./vite/plugin.ts"
+  },
+  "peerDependencies": {
+    "@sealpilot/ui": "0.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

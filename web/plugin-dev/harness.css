@@ -1,0 +1,19 @@
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--font-size)/var(--line-height) var(--font-sans); -webkit-font-smoothing: antialiased; }
+* { box-sizing: border-box; }
+.h-page { max-width: 1180px; margin: 0 auto; padding: 32px 32px 80px; display: flex; flex-direction: column; gap: 22px; }
+.h-head h1 { margin: 0; font-size: 24px; letter-spacing: -0.015em; }
+.h-head p { margin: 6px 0 0; color: var(--muted); max-width: 75ch; }
+.h-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.h-seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.h-seg button { font: inherit; height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-weight: 550; cursor: pointer; }
+.h-seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.h-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px; align-items: start; }
+.h-section { display: flex; flex-direction: column; gap: 12px; }
+.h-section > h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--muted); }
+.h-plugins { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.h-plugins li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.h-plugins li:first-child { border-top: 0; }
+.h-plugins .h-name { flex: 1; min-width: 0; }
+.h-plugins code { font-size: 12px; color: var(--faint); }
+.h-err { color: var(--danger); font-size: 12.5px; }
+.h-stats { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
