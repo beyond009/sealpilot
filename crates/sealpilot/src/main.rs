@@ -1520,6 +1520,9 @@ mod tests {
                 rule_id: "no_stop".into(),
                 severity: sealpilot_kernel::events::Severity::Warn,
                 message: "[account]: BTC has no stop".into(),
+                alert_key: None,
+                ts: None,
+                detail: None,
             })
             .await
             .unwrap();
@@ -1554,6 +1557,7 @@ mod tests {
                 qty: 10.0,
                 notional: 1000.0,
                 leverage: Some(10.0),
+                first_seen_ms: None,
             })
             .await
             .unwrap();

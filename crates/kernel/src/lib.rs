@@ -15,6 +15,7 @@ mod effects;
 mod egress;
 mod error;
 pub mod events;
+pub mod exchange;
 mod http;
 pub mod journal;
 mod kernel;
@@ -24,15 +25,18 @@ pub mod llm_route;
 mod manifest;
 mod notify;
 mod permissions;
+pub mod rules;
 mod secret_use;
 mod services;
 mod smtp;
 mod storage;
 pub mod stores;
 pub mod testing;
+mod trade_write;
 mod transport;
 mod vault;
 mod webpush;
+mod ws;
 
 pub use adopt::{Adopted, AdoptedChanged, AdoptedRow, SealOps, SealedRows};
 pub use audit::{Audit, AuditEntry};
@@ -44,6 +48,7 @@ pub use egress::{
     SystemResolver, SECRET_PLACEHOLDER,
 };
 pub use error::{KernelError, Result};
+pub use exchange::{AdapterError, ExchangeAdapter, HistorySync};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
 pub use journal::{
     AlertQuery, AlertRecord, Journal, JournalStore, LiveView, LiveViewPosition, NoteRecord,
@@ -69,6 +74,7 @@ pub use manifest::{
 };
 pub use notify::{Notifier, NotifyReport};
 pub use permissions::{Grants, Permission, Risk, RouteKind, READ_OBJECTS, UI_SLOTS, WRITE_OBJECTS};
+pub use rules::{RuleEngine, RuleInfo, RuleSet, RULESET_VERSION};
 pub use secret_use::HeldSecret;
 pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInfo, DEFAULT_NAME};
 pub use smtp::{SmtpClient, SmtpRequest, Sourced};
@@ -78,10 +84,12 @@ pub use stores::{
     FillQuery, FillRecord, HealthDayRecord, HealthSend, HealthStore, LivePosition, Locale,
     TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS, TRADE_EVENTS,
 };
+pub use trade_write::{SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
 };
 pub use vault::{hmac_sha256, NoSecrets, SecretBackend, SecretBytes, SecretRef, VaultHandle};
+pub use ws::{TungsteniteWs, WsClient, WsConn, WsMessage, WsTarget, WsTransport, WsWire};
 
 #[doc(hidden)]
 pub use linkme;

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use ed25519_dalek::{Signer, SigningKey};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Sha256, Sha512};
 use zeroize::Zeroize;
 
 use crate::ctx::Ctx;
@@ -125,6 +125,13 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     mac.finalize().into_bytes().into()
 }
 
+/// HMAC-SHA512 of `msg` keyed by `key` (Gate.io signs with it).
+pub fn hmac_sha512(key: &[u8], msg: &[u8]) -> [u8; 64] {
+    let mut mac = <Hmac<Sha512> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    mac.update(msg);
+    mac.finalize().into_bytes().into()
+}
+
 fn ed25519_key(secret: &SecretBytes) -> Result<SigningKey> {
     let b = secret.expose();
     // A 32-byte seed, or a 64-byte keypair (seed then public key).
@@ -166,6 +173,24 @@ impl VaultHandle {
     pub async fn sign_hmac_sha256(&self, r: &SecretRef, msg: &[u8]) -> Result<[u8; 32]> {
         let s = self.load_for_signing(r).await?;
         Ok(hmac_sha256(s.expose(), msg))
+    }
+
+    pub async fn sign_hmac_sha512(&self, r: &SecretRef, msg: &[u8]) -> Result<[u8; 64]> {
+        let s = self.load_for_signing(r).await?;
+        Ok(hmac_sha512(s.expose(), msg))
+    }
+
+    /// The public API key of an exchange account (`exchange/<account>/key`): exchanges want it beside each
+    /// signature. Needs `secrets:sign:exchange`. Only the `key` field is returned this way; secrets and
+    /// passphrases never leave the vault.
+    pub async fn exchange_key(&self, account: i64) -> Result<String> {
+        let s = self
+            .load_for_signing(&SecretRef::exchange(account, "key"))
+            .await?;
+        Ok(String::from_utf8(s.expose().to_vec())
+            .map_err(|_| KernelError::Unavailable("the API key is not text".into()))?
+            .trim()
+            .to_string())
     }
 
     pub async fn sign_ed25519(&self, r: &SecretRef, msg: &[u8]) -> Result<[u8; 64]> {

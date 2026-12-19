@@ -239,10 +239,19 @@ impl EgressClient {
     /// Checks a URL and resolves it: https only, a manifest host, every resolved address public. Returns the
     /// URL and the addresses the request will connect to.
     pub async fn check(&self, url: &str) -> Result<(Url, Vec<SocketAddr>)> {
+        self.check_scheme(url, "https").await
+    }
+
+    /// [`EgressClient::check`] for another secure scheme (`wss` for [`crate::WsClient`]).
+    pub(crate) async fn check_scheme(
+        &self,
+        url: &str,
+        scheme: &str,
+    ) -> Result<(Url, Vec<SocketAddr>)> {
         let url =
             Url::parse(url).map_err(|e| KernelError::EgressRefused(format!("bad URL: {e}")))?;
-        if url.scheme() != "https" {
-            return Err(KernelError::EgressRefused("https only".into()).into());
+        if url.scheme() != scheme {
+            return Err(KernelError::EgressRefused(format!("{scheme} only")).into());
         }
         if !url.username().is_empty() || url.password().is_some() {
             return Err(KernelError::EgressRefused(

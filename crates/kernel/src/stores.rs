@@ -256,6 +256,8 @@ impl Service for AccountsAvailable {
 /// accounts' events.
 pub const TRADE_EVENTS: &[&str] = &[
     "fill",
+    "live.pass",
+    "account.event",
     "trade.opened",
     "trade.updated",
     "trade.closed",

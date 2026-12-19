@@ -622,6 +622,8 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
                 key: "MY-PRIVATE-LABEL c".into(),
                 ..serde_json::from_value(trip("c", 5.0, 0)).unwrap()
             },
+            history_key: None,
+            reported: None,
         })
         .await
         .unwrap();

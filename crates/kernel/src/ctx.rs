@@ -601,6 +601,16 @@ impl Ctx {
         EgressClient::new(self.clone())
     }
 
+    /// WebSocket egress with the same rules as [`Ctx::http`] (`wss://` to `net:` hosts only).
+    pub fn ws(&self) -> crate::ws::WsClient {
+        crate::ws::WsClient::new(self.clone())
+    }
+
+    /// The write side of trade storage (`write:trades`, official `sync.history` only).
+    pub fn trade_writer(&self) -> crate::trade_write::TradeWrites {
+        crate::trade_write::TradeWrites::new(self.clone())
+    }
+
     /// Signing with secrets the plugin never sees.
     pub fn vault(&self) -> VaultHandle {
         VaultHandle::new(self.clone())

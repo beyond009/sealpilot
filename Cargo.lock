@@ -4114,6 +4114,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tokio-tungstenite",
  "toml 0.8.23",
  "tower",
  "tracing",

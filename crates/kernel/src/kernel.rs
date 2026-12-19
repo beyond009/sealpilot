@@ -134,6 +134,11 @@ pub struct KernelConfig {
     pub llm_policy: Option<Arc<dyn crate::llm_route::LlmPolicy>>,
     /// Notes, plans, rules, alerts and the live view; plugins read them through `Ctx::journal`.
     pub journal: Option<Arc<dyn crate::journal::JournalStore>>,
+    /// The last hop of WebSocket egress (`Ctx::ws`), after every check. Tests use a fake.
+    pub ws: Arc<dyn crate::ws::WsTransport>,
+    /// The app's trade storage, write side; `sync.history` writes through `Ctx::trade_writer`
+    /// (`write:trades`).
+    pub trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
 }
 
 impl KernelConfig {
@@ -156,6 +161,8 @@ impl KernelConfig {
             accounts: None,
             llm_policy: None,
             journal: None,
+            ws: Arc::new(crate::ws::TungsteniteWs),
+            trade_writer: None,
         }
     }
 }
@@ -246,6 +253,8 @@ pub struct Kernel {
     pub(crate) accounts: Option<Arc<dyn AccountStore>>,
     pub(crate) llm_policy: Option<Arc<dyn crate::llm_route::LlmPolicy>>,
     pub(crate) journal: Option<Arc<dyn crate::journal::JournalStore>>,
+    pub(crate) ws: Arc<dyn crate::ws::WsTransport>,
+    pub(crate) trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
     reconcile: Arc<Notify>,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
@@ -290,6 +299,8 @@ impl Kernel {
             accounts: cfg.accounts,
             llm_policy: cfg.llm_policy,
             journal: cfg.journal,
+            ws: cfg.ws,
+            trade_writer: cfg.trade_writer,
             reconcile: Arc::new(Notify::new()),
             tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),

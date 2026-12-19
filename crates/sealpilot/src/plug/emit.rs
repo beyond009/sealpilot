@@ -46,6 +46,7 @@ pub async fn opened(s: &AppState, trips: &[LiveTrip]) {
                 qty: t.qty,
                 notional: t.notional,
                 leverage: None,
+                first_seen_ms: Some(t.first_seen),
             },
         )
         .await;
@@ -79,6 +80,11 @@ pub async fn closed(s: &AppState, t: &LiveTrip, r: Option<&CloseResult>) {
                 carried: false,
                 leverage: None,
             },
+            history_key: None,
+            reported: r.map(|r| sealpilot_kernel::exchange::CloseResult {
+                pnl: r.pnl,
+                liquidated: r.liquidated,
+            }),
         },
     )
     .await;
@@ -157,6 +163,9 @@ pub async fn rules(s: &AppState, alerts: &[Alert], names: &BTreeMap<i64, String>
                 rule_id: a.rule.clone(),
                 severity: severity(&a.rule),
                 message: message.as_str().unwrap_or_default().to_string(),
+                alert_key: Some(a.key.clone()),
+                ts: Some(a.ts),
+                detail: None,
             },
         )
         .await;
