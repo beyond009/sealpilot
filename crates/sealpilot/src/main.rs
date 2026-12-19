@@ -165,18 +165,25 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/push/{id}", axum::routing::delete(push::remove))
         .route("/push/{id}/test", post(push::test))
         .route("/trade/fills", get(history_api::trade_fills))
-        .route("/trade/notes", get(journal::list).put(journal::put))
+        // The journal plugins' old addresses (journal.notes, journal.plans).
+        .route(
+            "/trade/notes",
+            get(journal::notes_alias).put(journal::notes_alias),
+        )
         .route("/trade/observed-stops", get(journal::observed_stops))
-        .route("/plans", get(journal::plans).put(journal::put_plan))
+        .route(
+            "/plans",
+            get(journal::plans_alias).put(journal::plans_alias),
+        )
         .route(
             "/settings/app-url",
             axum::routing::put(journal::put_app_url),
         )
         .route(
             "/journal/tags",
-            get(journal::get_tags).put(journal::put_tags),
+            get(journal::tags_alias).put(journal::tags_alias),
         )
-        .route("/journal/tags/rename", post(journal::rename_tag))
+        .route("/journal/tags/rename", post(journal::rename_alias))
         .route("/health", get(plug::health::get))
         .route(
             "/health/token",
@@ -1452,6 +1459,27 @@ mod tests {
             sqlx::query("INSERT INTO trip_notes (account_id, trip_key, note, tags, plan, updated_at) VALUES (1, ?, 'MY-PRIVATE-LABEL again', '[\"fomo\"]', 0, 0)")
                 .bind(&trip.key).execute(&state.db).await.unwrap();
         }
+        // k0's note again, written through journal.notes (its old address), and a plan through journal.plans: the
+        // AI features read both through the kernel's facade, which masks the label.
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/trade/notes",
+            json!({"account_id": 1, "key": "k0", "note": "MY-PRIVATE-LABEL again, through the plugin", "tags": ["fomo"], "plan": false, "stop": 104.0}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/plans",
+            json!({"account_id": 1, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "opened_ms": now - 6 * 3_600_000,
+                "reason": "MY-PRIVATE-LABEL range low", "stop": 96.0}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
         let answer = json!({"summary": "Tighter loss cap.", "changes": [{"field": "max_loss_usd", "value": 40, "reason": "losses run long"}]}).to_string();
         let (base, seen) = scripted_model(answer).await;
         let set = json!({"enabled": true, "preset": "custom", "protocol": "openai", "base_url": base, "model": "m",
@@ -1642,6 +1670,10 @@ mod tests {
             "a label reached the model"
         );
         assert!(
+            sent.contains("[account] again, through the plugin"),
+            "the notes reach the models through journal.notes, masked"
+        );
+        assert!(
             !sent.contains("sk-test-KEY"),
             "the key is never in a prompt"
         );
@@ -1762,6 +1794,94 @@ mod tests {
         )
         .await;
         assert_eq!(listed(&v), bundle_built);
+    }
+
+    /// The journal plugins hot-toggle: off hides their routes (old and new addresses), the AI facade and the
+    /// report line read as empty, and the rows stay; on brings the same data back.
+    #[tokio::test]
+    async fn journal_plugins_hot_toggle() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'x', 'okx', '', 0)")
+            .execute(&state.db).await.unwrap();
+        let note = json!({"account_id": 1, "key": "t1", "note": "chased", "tags": ["fomo"], "plan": false});
+        let (st, _, _) = call(&app, "PUT", "/api/p/journal.notes/notes", note, Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        let plan = json!({"account_id": 1, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "opened_ms": 5, "reason": "range low"});
+        let (st, _, _) = call(&app, "PUT", "/api/p/journal.plans/plans", plan, Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        let today = vec![(1, "t1".to_string()), (1, "t2".to_string())];
+        assert!(journal::report_line(&state, &today, "en").await.is_some());
+        // Unauthenticated callers get nothing through the old address.
+        let (st, _, _) = call(&app, "GET", "/api/trade/notes", json!({}), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+        for id in ["journal.notes", "journal.plans"] {
+            let (st, v, _) = call(
+                &app,
+                "POST",
+                &format!("/api/kernel/plugins/{id}/disable"),
+                json!({}),
+                Some(&c),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK, "{v}");
+        }
+        for path in [
+            "/api/trade/notes",
+            "/api/journal/tags",
+            "/api/plans",
+            "/api/p/journal.notes/notes",
+        ] {
+            let (st, _, _) = call(&app, "GET", path, json!({}), Some(&c)).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{path}");
+        }
+        assert!(journal::report_line(&state, &today, "en").await.is_none());
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/kernel/client-plugins",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert!(
+            !v.to_string().contains("journal.notes"),
+            "the browser part goes too: {v}"
+        );
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM trip_notes) + (SELECT COUNT(*) FROM position_plans)",
+        )
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(rows, 2, "the data stays");
+
+        for id in ["journal.notes", "journal.plans"] {
+            let (st, v, _) = call(
+                &app,
+                "POST",
+                &format!("/api/kernel/plugins/{id}/enable"),
+                json!({}),
+                Some(&c),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK, "{v}");
+        }
+        state.kernel.settle().await;
+        let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
+        assert_eq!(v[0]["note"], "chased");
+        let (_, v, _) = call(&app, "GET", "/api/plans", json!({}), Some(&c)).await;
+        assert_eq!(v[0]["reason"], "range low");
+        assert!(journal::report_line(&state, &today, "en").await.is_some());
     }
 
     #[tokio::test]

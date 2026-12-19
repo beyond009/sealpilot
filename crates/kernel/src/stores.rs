@@ -262,7 +262,12 @@ pub const TRADE_EVENTS: &[&str] = &[
     "trade.updated",
     "trade.closed",
     "rule.broken",
+    "note.saved",
+    "plan.saved",
 ];
+
+/// Journal events and the object a listener must also be allowed to read.
+pub const JOURNAL_EVENTS: &[(&str, &str)] = &[("note.saved", "notes"), ("plan.saved", "plans")];
 
 /// Which accounts a plugin may read trades of: `None` when it lacks `read:trades`, `Some(None)` for every
 /// account, `Some(Some(ids))` for a filtered grant.

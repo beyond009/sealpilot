@@ -43,7 +43,26 @@ impl Namespace {
         let n = name.to_ascii_lowercase();
         self.adopted.contains(&n)
     }
+
+    /// May SQLite read `table.column` on this plugin's behalf to check a foreign key of an adopted table? Only the
+    /// parent keys listed in [`ADOPTED_FOREIGN_KEYS`]; plugin SQL still cannot name the parent table (the static
+    /// check refuses it), so this is reached only by SQLite's own constraint check.
+    pub fn reads_parent_key(&self, table: &str, column: &str) -> bool {
+        ADOPTED_FOREIGN_KEYS.iter().any(|(child, parent, col)| {
+            self.adopts(child)
+                && parent.eq_ignore_ascii_case(table)
+                && col.eq_ignore_ascii_case(column)
+        })
+    }
 }
+
+/// Foreign keys of adoptable app tables: `(child, parent, parent column)`. A write to the child makes SQLite read
+/// the parent key, which the authorizer then sees as a read of the parent.
+pub(crate) const ADOPTED_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
+    // Migrations 0009 and 0013: a note and a plan belong to an account.
+    ("trip_notes", "accounts", "id"),
+    ("position_plans", "accounts", "id"),
+];
 
 fn check_name(name: &ObjectName, ns: &Namespace, allow_adopted: bool) -> Result<(), KernelError> {
     let prefix = ns.prefix.as_str();

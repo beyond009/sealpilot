@@ -4000,9 +4000,9 @@ dependencies = [
  "sealpilot-kernel",
  "sealpilot-notify",
  "sealpilot-plugin-ai-all",
- "sealpilot-plugin-exchange-all",
  "sealpilot-plugin-health-ios-shortcut",
- "sealpilot-plugin-sync-history",
+ "sealpilot-plugin-journal-notes",
+ "sealpilot-plugin-journal-plans",
  "sealpilot-wasm-host",
  "semver",
  "serde",
@@ -4067,7 +4067,6 @@ dependencies = [
 name = "sealpilot-exchange"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "base64 0.22.1",
  "chrono",
  "csv",
@@ -4116,7 +4115,6 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
- "tokio-tungstenite",
  "toml 0.8.23",
  "tower",
  "tracing",
@@ -4298,69 +4296,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sealpilot-plugin-exchange-all"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-binance",
- "sealpilot-plugin-exchange-bybit",
- "sealpilot-plugin-exchange-common",
- "sealpilot-plugin-exchange-gate",
- "sealpilot-plugin-exchange-hyperliquid",
- "sealpilot-plugin-exchange-okx",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-binance"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-bybit"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-common"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.22.1",
- "sealpilot-core",
- "sealpilot-exchange",
- "sealpilot-kernel",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-gate"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-hyperliquid"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-okx"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [
@@ -4370,6 +4305,42 @@ dependencies = [
  "chrono",
  "http-body-util",
  "schemars",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-journal-notes"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-journal-plans"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
  "sealpilot-kernel",
  "serde",
  "serde_json",
@@ -4537,20 +4508,6 @@ version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
-]
-
-[[package]]
-name = "sealpilot-plugin-sync-history"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "sealpilot-core",
- "sealpilot-kernel",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
 ]
 
 [[package]]
