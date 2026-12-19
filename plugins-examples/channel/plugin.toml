@@ -1,0 +1,16 @@
+id = "acme.ntfy"
+name = { zh = "ntfy 推送", en = "ntfy push" }
+description = { zh = "把通知发到一个 ntfy 主题。", en = "Sends notifications to an ntfy topic." }
+version = "0.1.0"
+api = "1"
+kind = "wasm"
+world = "channel"
+default = "off"
+license = "MIT"
+repository = "https://github.com/example/acme-ntfy"
+
+[permissions]
+net = ["ntfy.sh"]
+
+[provides]
+services = ["notify:ntfy"]

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/ai", "crates/core", "crates/exchange", "crates/notify", "crates/sealpilot", "crates/sp-plugin"]
+members = ["crates/ai", "crates/core", "crates/exchange", "crates/kernel", "crates/notify", "crates/sealpilot", "crates/sp-plugin", "crates/wasm-host"]
+exclude = ["crates/plugin-guest", "crates/wasm-host/guests", "crates/wasm-host/fuzz", "plugins-examples"]
 
 [workspace.package]
 version = "0.1.0"

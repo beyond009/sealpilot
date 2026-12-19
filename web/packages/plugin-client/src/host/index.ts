@@ -1,0 +1,23 @@
+// @sealpilot/plugin-client/host: what the SealPilot shell (and the dev harness) imports.
+export { PluginHost } from "./PluginHost";
+export type { PluginHostOptions, PluginInput, PluginState, PluginStatus, SandboxAssets, EventSubscriber } from "./PluginHost";
+export { PluginHostProvider, usePluginHost, usePluginStatuses, useSlot, Slot, HostOverlay, frameProps } from "./react";
+export type { PluginHostProviderProps, SlotProps } from "./react";
+export { SlotRegistry, compareContributions } from "./slots";
+export type { Contribution } from "./slots";
+export { BridgeHost, BridgeFailure } from "./bridge";
+export type { BridgeDeps, BridgeOptions, FrameHooks, FrameRecord, MessageTarget, SandboxPluginInfo } from "./bridge";
+export { HostUi, DEFAULT_STRINGS } from "./ui";
+export type { DialogRequest, HostUiOptions, HostUiState, ToastItem } from "./ui";
+export { SANDBOX_CSP, SANDBOX_FLAGS, BOOTSTRAP, BOOTSTRAP_SHA256, buildSrcdoc } from "./srcdoc";
+export { EventStream, MockEventSource, toKernelEvent } from "../events";
+export type { EventSourceFactory, EventSourceLike, EventStreamOptions, StreamStatus } from "../events";
+export { EffectScope } from "../effects";
+export { Grants, rpcPath, eventMatches, parseEvent, isOfficialId, isValidPluginId, OFFICIAL_PREFIXES } from "../permissions";
+export { RemoteClient, RemoteCache, RemoteError } from "../remote";
+export { createRuntime } from "../ctx";
+export type { CtxBackend, PluginRuntime } from "../ctx";
+export { EnvStore } from "../env";
+export type { HostEnv } from "../env";
+export { PROTOCOL_VERSION, OPS, parseRequest, parseHostMessage } from "../protocol";
+export type { BridgeRequest, BridgeReply, BridgePush, BridgeError, HelloValue, FrameRole, Op } from "../protocol";

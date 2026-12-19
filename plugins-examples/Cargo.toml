@@ -1,0 +1,23 @@
+# Example WASM plugins. A separate workspace: these crates build for
+# wasm32-unknown-unknown and are turned into components by
+# scripts/build-wasm-plugins.sh. `cargo test` here runs their pure logic natively.
+[workspace]
+resolver = "2"
+members = ["analyzer", "channel"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+sealpilot-plugin = { path = "../crates/plugin-guest" }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false

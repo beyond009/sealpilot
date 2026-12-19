@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "build:demo": "tsc -b && VITE_DEMO=1 vite build --outDir dist-demo --emptyOutDir && cp demo-sw.js dist-demo/sw.js && cp vercel.json dist-demo/vercel.json"
+    "build:demo": "tsc -b && VITE_DEMO=1 vite build --outDir dist-demo --emptyOutDir && cp demo-sw.js dist-demo/sw.js && cp vercel.json dist-demo/vercel.json",
+    "test": "vitest run",
+    "typecheck:node": "tsc -p tsconfig.node.json",
+    "smoke:plugins": "vite build --config vite.plugin-dev.config.ts && node packages/plugin-client/smoke/run.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
@@ -16,10 +19,14 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
     "typescript": "^5.6.0",
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,0 +1,11 @@
+id = "kernel.fixture"
+name = { zh = "测试插件", en = "Fixture" }
+description = "A built-in used by the kernel's own tests."
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[events]
+listen = ["day.closed@1"]

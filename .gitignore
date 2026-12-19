@@ -7,3 +7,4 @@ secrets/
 *.db-*
 .env
 web/dist-demo/
+web/dist-plugin-dev/

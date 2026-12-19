@@ -11,6 +11,7 @@ FROM rust:1-bookworm AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY wit wit
 COPY --from=web /src/web/dist web/dist
 RUN cargo build --release --locked -p sealpilot
 
