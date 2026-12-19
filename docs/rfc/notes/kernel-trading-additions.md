@@ -71,10 +71,30 @@ New (both need `read:trades`, listed in `TRADE_EVENTS`; not durable):
 Additive fields:
 
 - `trade.opened@1`: `first_seen_ms`.
-- `trade.closed@1`: `history_key` (the synced trip's key; the trip then carries real fee/funding split) and
-  `reported` (the exchange's close result as the monitor got it).
+- `trade.closed@1`: `history_key` (the synced trip's key; the trip then carries real fee/funding split),
+  `reported` (the exchange's close result as the monitor got it) and `seen` (`SeenClose`: the position as the
+  monitor watched it, first and last sighting, largest notional, last mark). The monitor syncs the account
+  before it emits, so the event comes after the sync (up to the sync's time later than before). Rules about the
+  close judge `seen` (what the owner saw); `trip` is what the exchange booked.
 - `rule.broken@1`: `alert_key` (engine's de-duplication key, also the alert store key), `ts`, `detail` (the
   engine's structured message, labels masked).
+
+## Clock
+
+`KernelConfig::clock` (default `system_now_ms`) and `Ctx::now_ms()` / `Kernel::now_ms()`: plugins read the app's
+clock, so the golden tests' fixed clock reaches them.
+
+## Adapter: candles
+
+`ExchangeAdapter::candles(venue, inst, base, from, to, now)` (default: unsupported): public candles for the
+trade chart. Binance answers for its own instruments; OKX answers for any venue from its perpetuals. The app's
+`/api/candles` asks Binance first for Binance trades, then OKX, as before.
+
+## UI slot `accounts.exchange`
+
+Added to UI slots v1 (kernel, `sp-plugin`, `@sealpilot/plugin-client`, RFC §8). The `exchange.*` plugins bring the
+accounts page's key fields (key `fields`), the hint under them (`hint`) and a card's extra buttons (`actions`:
+Binance's history download and file import). Shared code: `plugins/exchange-common/client/kit.tsx`.
 
 ## `RuleSet@1`
 

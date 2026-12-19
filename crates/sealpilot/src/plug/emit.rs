@@ -2,7 +2,7 @@
 //! `rule.broken@1` and `day.closed@1`. They are emitted next to the monitor's own work, never instead of it, and
 //! a failure is logged, not returned.
 //!
-//! Also `live.pass@1` (each pass, for rule engines) and `account.event@1` (private stream events).
+//! (`live.pass@1` and `account.event@1` for the rules engines are in `plug::rules_sink`.)
 //!
 //! - The event key of a trade is the monitor's `<account>|<inst>|<dir>|<opened_ms>`; `trade.closed` also carries
 //!   the synced history's key and trip (real fee and funding split) once `sync.history` has it.
@@ -12,12 +12,12 @@ use std::collections::BTreeMap;
 
 use std::sync::Arc;
 
-use sealpilot_core::live::{render, Alert, LiveTrip, Snapshot};
+use sealpilot_core::live::{render, Alert, LiveTrip};
 use sealpilot_exchange::stream::{Event, OrderEvent};
 use sealpilot_kernel::events::{
-    AccountEvent, DayClosed, LivePass, RuleBroken, Severity, TradeClosed, TradeOpened, Trip,
+    DayClosed, RuleBroken, SeenClose, Severity, TradeClosed, TradeOpened, Trip,
 };
-use sealpilot_kernel::exchange::{AccountView, CloseResult, HistorySync, OrderUpdate, StreamEvent};
+use sealpilot_kernel::exchange::{AccountView, CloseResult, HistorySync, StreamEvent};
 
 pub use super::stores::dir;
 use crate::AppState;
@@ -58,10 +58,12 @@ pub async fn opened(s: &AppState, trips: &[LiveTrip]) {
 ///
 /// With a result, the account's history is synced first (`sync.history`) and the event carries the synced
 /// trip (real fees and funding, the history key). Without one, or when the sync cannot find the trip, it carries
-/// the live view's trip with the reported result as `net`. Emitted from a task: the monitor does not wait.
-pub fn closed(s: &Arc<AppState>, t: &LiveTrip, r: Option<&CloseResult>) {
+/// the live view's trip with the reported result as `net`. `seen` is the position as the monitor watched it, which
+/// the rules judge. Returns once the listeners (the rules engines) have handled it.
+pub async fn closed(s: &Arc<AppState>, t: &LiveTrip, r: Option<&CloseResult>) {
     let net = r.map(|r| r.pnl).unwrap_or(0.0);
-    let live = TradeClosed {
+    let closed_ms = t.closed_ms.unwrap_or_else(crate::now_ms);
+    let mut ev = TradeClosed {
         account: t.account,
         key: trip_key(t),
         trip: Trip {
@@ -70,7 +72,7 @@ pub fn closed(s: &Arc<AppState>, t: &LiveTrip, r: Option<&CloseResult>) {
             base: t.base.clone(),
             dir: dir(t.dir),
             opened_ms: t.opened_ms,
-            closed_ms: t.closed_ms.unwrap_or_else(crate::now_ms),
+            closed_ms,
             entry_px: t.entry,
             exit_px: t.mark,
             max_qty: t.max_qty,
@@ -85,32 +87,27 @@ pub fn closed(s: &Arc<AppState>, t: &LiveTrip, r: Option<&CloseResult>) {
         },
         history_key: None,
         reported: r.copied(),
+        seen: Some(SeenClose {
+            opened_ms: t.opened_ms,
+            closed_ms,
+            max_notional: t.max_notional,
+            last_px: t.mark,
+        }),
     };
-    let sync = match (r, s.kernel.service::<dyn HistorySync>()) {
-        (Some(_), Some(h)) => {
-            // Started now, so the history shows the trade (and a caller waiting on syncs sees it running).
-            h.spawn_sync(t.account);
-            Some(h)
-        }
-        _ => None,
-    };
-    let (s, t) = (s.clone(), t.clone());
-    tokio::spawn(async move {
-        let mut ev = live;
-        if let Some(h) = sync {
-            for _ in 0..1200 {
-                if !h.running(t.account).0 {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    if r.is_some() {
+        if let Some(h) = s.kernel.service::<dyn HistorySync>() {
+            if let Err(e) = h.sync_now(t.account).await {
+                tracing::warn!("sync of account {} after a close: {e:#}", t.account);
             }
-            if let Some((key, trip)) = synced_trip(&s, &t).await {
+            if let Some((key, trip)) = synced_trip(s, t).await {
                 ev.trip = trip;
                 ev.history_key = Some(key);
             }
         }
-        send(&s, ev).await;
-    });
+    }
+    if let Err(e) = s.kernel.parallel(ev).await {
+        tracing::warn!("event trade.closed not emitted: {e:#}");
+    }
 }
 
 /// The synced trip of a live position: same instrument and side, closed after it opened, nearest open time.
@@ -184,69 +181,6 @@ pub fn library_event(e: StreamEvent) -> Event {
         StreamEvent::RiskLevel { level } => Event::RiskLevel(level),
         StreamEvent::AccountChanged => Event::AccountChanged,
     }
-}
-
-/// `account.event@1`: what an account's private stream reported.
-pub async fn account_event(s: &AppState, account: i64, e: &Event) {
-    let event = match e.clone() {
-        Event::Order(o) => StreamEvent::Order(OrderUpdate {
-            ts: o.ts,
-            inst: o.inst,
-            side: o.side,
-            status: o.status,
-            kind: o.kind,
-            px: o.px,
-            qty: o.qty,
-            filled: o.filled,
-            avg: o.avg,
-            reduce_only: o.reduce_only,
-            pnl: o.pnl,
-            liquidation: o.liquidation,
-            id: o.id,
-        }),
-        Event::AlgoChanged => StreamEvent::AlgoChanged,
-        Event::NearLiquidation { inst, mark, liq } => {
-            StreamEvent::NearLiquidation { inst, mark, liq }
-        }
-        Event::RiskLevel(level) => StreamEvent::RiskLevel { level },
-        Event::AccountChanged => StreamEvent::AccountChanged,
-    };
-    send(
-        s,
-        AccountEvent {
-            account,
-            ts: crate::now_ms(),
-            event,
-        },
-    )
-    .await;
-}
-
-/// `live.pass@1`: one pass of the monitor, after tracking.
-pub async fn live_pass(
-    s: &AppState,
-    snap: &Snapshot,
-    day: i64,
-    trips: &BTreeMap<String, LiveTrip>,
-    opened: &[LiveTrip],
-    closed: &[LiveTrip],
-) {
-    let pass = LivePass {
-        ts: snap.ts,
-        day,
-        positions: snap.positions.iter().filter_map(conv).collect(),
-        stops: snap.stops.iter().filter_map(conv).collect(),
-        orders: snap.orders.iter().filter_map(conv).collect(),
-        day_pnl: snap.day_pnl.clone(),
-        failed: snap.failed.iter().copied().collect(),
-        trips: trips
-            .iter()
-            .filter_map(|(k, t)| Some((k.clone(), conv(t)?)))
-            .collect(),
-        opened: opened.iter().map(|t| t.key.clone()).collect(),
-        closed: closed.iter().filter_map(conv).collect(),
-    };
-    send(s, pass).await;
 }
 
 fn severity(rule: &str) -> Severity {

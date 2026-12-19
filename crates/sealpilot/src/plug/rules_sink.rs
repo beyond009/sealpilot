@@ -7,10 +7,6 @@
 //!   back and the text rendered in the owner's language (the kernel `Locale`, i.e. the Rules page's alert
 //!   language). [`spawn`] runs it for every `rule.broken@1` from a `rules.*` engine.
 //!
-//! Not started yet: the monitor still runs the rules itself until it is wired as the note says.
-
-// Called by the monitor once it is wired (docs/rfc/notes/rules-wiring.md); tested below until then.
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -132,6 +128,10 @@ pub fn alert_of(ev: &RuleBroken, labels: &BTreeMap<i64, String>) -> Alert {
 /// Stores and delivers one broken rule, unless an alert with its key is already stored (a reconnecting stream
 /// replays orders; a restarted engine may repeat itself).
 pub async fn store_and_send(s: &Arc<AppState>, ev: &RuleBroken) {
+    // The monitor sends its pass's alerts itself ([`take`]) while the spawned sink may see the same events: one
+    // at a time, so the second finds the first's row.
+    static SENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = SENDING.lock().await;
     let labels: BTreeMap<i64, String> =
         sqlx::query_as::<_, (i64, String)>("SELECT id, label FROM accounts")
             .fetch_all(&s.db)
@@ -155,6 +155,29 @@ pub async fn store_and_send(s: &Arc<AppState>, ev: &RuleBroken) {
         rules.alert_lang = l.lang().await;
     }
     crate::monitor::send(s, &rules, vec![a]).await;
+}
+
+/// The `rule.broken@1` events received so far on `rx` (the monitor subscribes before it emits a pass, then takes
+/// what the engines said, to send it in the pass's order).
+pub fn take(
+    rx: &mut tokio::sync::broadcast::Receiver<sealpilot_kernel::TappedEvent>,
+) -> Vec<RuleBroken> {
+    let mut out = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(e) if e.event == "rule.broken" => {
+                if let Ok(ev) = serde_json::from_value::<RuleBroken>(e.payload) {
+                    out.push(ev);
+                }
+            }
+            Ok(_) => {}
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => {
+                tracing::warn!("monitor missed {n} engine events (the rule sink sends them)")
+            }
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 /// Stores and sends every `rule.broken@1` that a `rules.*` engine emits.

@@ -69,6 +69,8 @@ pub async fn start(dir: &std::path::Path, mock_url: &str) -> Arc<AppState> {
     // The exchange plugins reach the exchanges through the kernel's egress: send their hosts to the mock.
     state.plug.exchange_mock.set(mock_url.to_string()).unwrap();
     crate::plug::ready(&state).await;
+    // As main does: the rules engines' alerts are stored and sent by the rule sink.
+    crate::plug::rules_sink::spawn(state.clone());
     state
 }
 
@@ -151,8 +153,10 @@ pub async fn put_rules(h: &Harness, rules: &Value) -> Value {
 
 /// A notification channel that delivers to the mock, so every alert and prompt text is recorded.
 pub async fn add_channel(h: &Harness, url: &str) {
+    // notify.discord sends to discord.com only; in tests that host goes to the mock (plug::tests_net).
+    let path = reqwest::Url::parse(url).unwrap().path().to_string();
     let cfg = sealpilot_notify::ChannelConfig::Discord {
-        webhook_url: url.to_string(),
+        webhook_url: format!("https://discord.com{path}"),
     };
     let plain = serde_json::to_vec(&cfg).unwrap();
     let id = sqlx::query("INSERT INTO channels (kind, label, enabled, secret, created_at) VALUES ('discord', 'golden', 1, '', 0)")
@@ -171,6 +175,8 @@ pub async fn add_channel(h: &Harness, url: &str) {
         .execute(&h.state.db)
         .await
         .unwrap();
+    // The notify.* plugins serve the channel rows; tell them a row was written (as the Channels page does).
+    crate::alert_sink::changed(&h.state, "channels").await;
 }
 
 pub async fn add_custom_rule(h: &Harness, source: &str) -> Value {
@@ -384,6 +390,48 @@ pub async fn monitor_state(h: &Harness, after_id: i64) -> (Value, i64) {
             .fetch_optional(&h.state.db)
             .await
             .unwrap();
+    // The rules' memory moved into the engines' storage (rules.core: sent keys, last win, daily stop;
+    // rules.custom: its sent keys): shown as part of the monitor's state, as before.
+    let live_state = live_state.map(|ls| {
+        let v: Value = serde_json::from_str(&ls).unwrap();
+        let kv = |plugin: &str, key: &str| {
+            let (plugin, key) = (plugin.to_string(), key.to_string());
+            async move {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT value FROM kernel_kv WHERE plugin = ? AND key = ?",
+                )
+                .bind(plugin)
+                .bind(key)
+                .fetch_optional(&h.state.db)
+                .await
+                .unwrap()
+                .map(|s| serde_json::from_str::<Value>(&s).unwrap())
+            }
+        };
+        (v, kv)
+    });
+    let live_state = match live_state {
+        None => None,
+        Some((mut v, kv)) => {
+            let core = kv("rules.core", "state").await;
+            let custom = kv("rules.custom", "sent").await;
+            let sent = v["sent"].as_object_mut().unwrap();
+            for (k, t) in core
+                .as_ref()
+                .and_then(|c| c["sent"].as_object())
+                .into_iter()
+                .chain(custom.as_ref().and_then(Value::as_object))
+                .flatten()
+            {
+                sent.insert(k.clone(), t.clone());
+            }
+            if let Some(c) = &core {
+                v["last_win"] = c["last_win"].clone();
+                v["day_stop_hit"] = c["day_stop_hit"].clone();
+            }
+            Some(v.to_string())
+        }
+    };
     let cover: Vec<CoverRow> =
         sqlx::query_as("SELECT account_id, inst, base, dir, opened_ms, first_seen, first_full_ms, closed_ms, first_stop_px FROM trip_stop_cover ORDER BY account_id, inst, dir, opened_ms")
             .fetch_all(&h.state.db)

@@ -1,7 +1,7 @@
 //! Model services in tests: `m<port>.test` resolves to a public address and is sent over plain HTTP to
 //! `127.0.0.1:<port>`, so the e2e tests reach a local fake through every check production makes.
 //!
-//! A test that sets [`ExchangeMock`] (the golden tests) gets the exchanges' real hosts the same way: they resolve
+//! A test that sets [`ExchangeMock`] (the golden tests) gets the exchanges' real hosts (and discord.com) the same way: they resolve
 //! to a public address and every request goes to the mock's URL with its path and query kept. Without it the
 //! exchanges cannot be reached from tests.
 
@@ -13,8 +13,9 @@ use sealpilot_kernel::{EgressResponse, EgressTransport, KernelConfig, Resolver, 
 /// Where this kernel's exchange requests go in tests (`http://127.0.0.1:<port>`), once set.
 pub type ExchangeMock = std::sync::Arc<std::sync::OnceLock<String>>;
 
-/// The exchanges' REST hosts.
+/// The exchanges' REST hosts, and Discord (the golden tests' notification channel).
 const EXCHANGE_HOSTS: &[&str] = &[
+    "discord.com",
     "www.okx.com",
     "api.binance.com",
     "papi.binance.com",

@@ -209,6 +209,7 @@ async fn trade_events_need_read_trades_and_follow_the_filter() {
             trip: trip("k", 5),
             history_key: None,
             reported: None,
+            seen: None,
         })
         .await
         .unwrap();
@@ -246,6 +247,9 @@ async fn tapped_events_follow_each_plugins_grants() {
             account: a,
             key: format!("k{a}"),
             trip: trip("k", 5),
+            history_key: None,
+            reported: None,
+            seen: None,
         })
         .await
         .unwrap();

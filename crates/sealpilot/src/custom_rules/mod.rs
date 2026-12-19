@@ -10,22 +10,18 @@ use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use engine::Engine;
-use sealpilot_core::live::{day_start, Alert, LiveState, Message, Snapshot};
+use sealpilot_core::live::{day_start, LiveState, Snapshot};
 use sealpilot_core::trips::Trip;
 use sealpilot_core::RuleSettings;
 use sealpilot_plugin_rules_custom::jsctx::{
     due, side, Ctx, CtxAccount, CtxOrder, CtxPosition, CtxStop, CtxTrade,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 pub const SPEC: &str = include_str!("../../../../docs/custom-rules.md");
-/// Failed runs in a row before a rule is turned off.
-const MAX_FAILURES: i64 = 10;
-/// Closed trades a live run sees (the most recent).
-const LIVE_TRADES: i64 = 3000;
 const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 
@@ -172,172 +168,10 @@ fn day_pnl_of(trades: &[CtxTrade], since: i64, until: i64) -> (f64, BTreeMap<Str
     (total, by)
 }
 
-#[derive(Debug, Clone, sqlx::FromRow)]
-struct RuleRow {
-    id: i64,
-    name: String,
-    source: String,
-    state: String,
-    failures: i64,
-}
-
-struct LiveResult {
-    id: i64,
-    out: Result<engine::RunOut, String>,
-}
-
-/// Keeps the monitor's last snapshot for the replay test's "current account" mode (the monitor calls this once
-/// `rules.custom` runs the rules; see docs/rfc/notes/rules-wiring.md).
+/// Keeps the monitor's last snapshot for the replay test's "current account" mode (the monitor calls it each
+/// pass; `rules.custom` runs the rules on `live.pass@1`).
 pub fn remember(snap: &Snapshot) {
     *LAST.lock().expect("last snapshot") = Some(snap.clone());
-}
-
-/// Run the enabled rules on this check. Called by the monitor after the built-in rules; returns the
-/// alerts to send and records their keys in `ls.sent`.
-pub async fn run_live(
-    s: &Arc<AppState>,
-    snap: &Snapshot,
-    ls: &mut LiveState,
-    rules: &RuleSettings,
-) -> Vec<Alert> {
-    remember(snap);
-    let rows: Vec<RuleRow> = match sqlx::query_as(
-        "SELECT id, name, source, state, failures FROM custom_rules WHERE enabled = 1 ORDER BY id",
-    )
-    .fetch_all(&s.db)
-    .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::warn!("custom rules: {e}");
-            return Vec::new();
-        }
-    };
-    if rows.is_empty() {
-        return Vec::new();
-    }
-    let (accounts, trips) = match (ctx_accounts(s).await, load_trades(s, LIVE_TRADES).await) {
-        (Ok(a), Ok(t)) => (a, t),
-        (Err(e), _) | (_, Err(e)) => {
-            tracing::warn!("custom rules: {e}");
-            return Vec::new();
-        }
-    };
-    let now = snap.ts;
-    let trades: Vec<CtxTrade> = trips
-        .iter()
-        .map(|(a, t)| ctx_trade(&accounts, *a, t))
-        .collect();
-    let day = day_start(now, rules.tz_offset_min);
-    let (positions, stops, orders) = live_parts(snap, ls, &accounts);
-    let ctx = Ctx {
-        now,
-        replay: false,
-        day_start: day,
-        tz_offset_min: rules.tz_offset_min,
-        lang: &rules.alert_lang,
-        accounts: &accounts,
-        positions,
-        stops,
-        orders,
-        day_pnl: snap.day_pnl.values().sum(),
-        day_pnl_by_account: snap
-            .day_pnl
-            .iter()
-            .map(|(k, v)| (k.to_string(), *v))
-            .collect(),
-        settings: rules,
-    };
-    let ctx_json = serde_json::to_string(&ctx).unwrap_or_default();
-    let trades_json = serde_json::to_string(&trades).unwrap_or_default();
-    let n = trades.len();
-    let jobs: Vec<(i64, String, Value)> = rows
-        .iter()
-        .map(|r| {
-            (
-                r.id,
-                r.source.clone(),
-                serde_json::from_str(&r.state).unwrap_or(json!({})),
-            )
-        })
-        .collect();
-    let results = tokio::task::spawn_blocking(move || {
-        jobs.into_iter()
-            .map(|(id, source, state)| LiveResult {
-                id,
-                out: Engine::load(&source).and_then(|e| {
-                    e.set_trades(&trades_json)?;
-                    e.run(&ctx_json, &state, n)
-                }),
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .unwrap_or_default();
-    let mut alerts = Vec::new();
-    for r in results {
-        let Some(row) = rows.iter().find(|x| x.id == r.id) else {
-            continue;
-        };
-        match r.out {
-            Ok(out) => {
-                let _ = sqlx::query(
-                    "UPDATE custom_rules SET state = ?, failures = 0, last_error = NULL, last_run_at = ? WHERE id = ?",
-                )
-                .bind(out.state.to_string())
-                .bind(now)
-                .bind(row.id)
-                .execute(&s.db)
-                .await;
-                for a in out.alerts {
-                    let key = format!("custom:{}:{}", row.id, a.key);
-                    if due(&mut ls.sent, &key, &a, now) {
-                        alerts.push(Alert {
-                            rule: "custom".into(),
-                            key,
-                            ts: now,
-                            message: Message::Custom {
-                                rule: row.name.clone(),
-                                text: a.text,
-                            },
-                        });
-                    }
-                }
-            }
-            Err(e) => {
-                let failures = row.failures + 1;
-                let off = failures >= MAX_FAILURES;
-                tracing::warn!("custom rule {} failed: {e}", row.id);
-                let _ = sqlx::query(
-                    "UPDATE custom_rules SET failures = ?, last_error = ?, last_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?",
-                )
-                .bind(failures)
-                .bind(&e)
-                .bind(now)
-                .bind(off)
-                .bind(row.id)
-                .execute(&s.db)
-                .await;
-                if off {
-                    let zh = rules.alert_lang == "zh";
-                    alerts.push(Alert {
-                        rule: "custom".into(),
-                        key: format!("custom:{}:off:{now}", row.id),
-                        ts: now,
-                        message: Message::Custom {
-                            rule: row.name.clone(),
-                            text: if zh {
-                                format!("连续 {MAX_FAILURES} 次运行出错，已停用。最后的错误：{e}")
-                            } else {
-                                format!("turned off after {MAX_FAILURES} failed runs in a row. Last error: {e}")
-                            },
-                        },
-                    });
-                }
-            }
-        }
-    }
-    alerts
 }
 
 // ---------- replay ----------

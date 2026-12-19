@@ -276,6 +276,8 @@ async fn main() -> anyhow::Result<()> {
     }
     let state = new_state(&cfg, db).await?;
     plug::ready(&state).await;
+    // Stores and delivers the rules engines' `rule.broken@1`.
+    plug::rules_sink::spawn(state.clone());
     tokio::spawn(monitor::run(state.clone()));
     tokio::spawn(bench::run(state.clone()));
     if !auth::user_exists(&state)

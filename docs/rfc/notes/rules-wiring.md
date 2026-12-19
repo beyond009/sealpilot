@@ -1,5 +1,13 @@
 # Wiring the monitor to the rules engines (for the trading session)
 
+> Done on branch `plug-trading` (monitor data plane). Differences from the plan below: the monitor takes the
+> engines' `rule.broken@1` itself after each pass and stream event (`rules_sink::take`) and sends them in the old
+> order (the pass's rules, the closes, the owner's own rules), so stored alerts and deliveries are unchanged;
+> the spawned sink still catches the rest, and `store_and_send` runs one at a time so nothing is sent twice.
+> `trade.closed@1` carries `seen` and `rules.core` judges it. `plug::emit::rules` stays for the trial's equity
+> floor until the trial plugin owns it; `evaluate` / `on_close` stay in `sealpilot_core` for `rules-core`'s
+> equivalence test.
+
 Branch `plug-rules`. The rules are plugins now; the monitor still runs them itself until `monitor.rs` is
 changed as below. Nothing in `monitor.rs` was edited on this branch. Everything it needs exists and is tested.
 

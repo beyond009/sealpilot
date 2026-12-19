@@ -148,9 +148,14 @@ async fn trade_closed_carries_the_synced_trip() {
         pnl: 97.2,
         liquidated: false,
     };
-    crate::plug::emit::closed(&state, &live, Some(&r));
-    crate::plug::emit::account_event(&state, 1, &sealpilot_exchange::stream::Event::AlgoChanged)
-        .await;
+    crate::plug::emit::closed(&state, &live, Some(&r)).await;
+    crate::plug::rules_sink::account_event(
+        &state,
+        1,
+        5,
+        &sealpilot_exchange::stream::Event::AlgoChanged,
+    )
+    .await;
     let mut closed = None;
     let mut account = None;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -172,5 +177,7 @@ async fn trade_closed_carries_the_synced_trip() {
     assert_eq!(c["trip"]["net"], 97.0);
     assert_eq!(c["reported"]["pnl"], 97.2);
     assert_eq!(c["key"], "1|ETH-USDT-SWAP|long|1000400");
+    assert_eq!(c["seen"]["closed_ms"], 2_000_100);
+    assert_eq!(c["seen"]["max_notional"], 2000.0);
     assert_eq!(account.unwrap()["event"]["type"], "algo_changed");
 }

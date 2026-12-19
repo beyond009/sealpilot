@@ -5,9 +5,7 @@ use sealpilot_core::live::{
 use sealpilot_core::Dir;
 use sealpilot_kernel::events::Trip;
 use sealpilot_kernel::exchange::{CloseResult, OrderUpdate};
-use sealpilot_kernel::journal::{
-    AlertQuery, AlertRecord, JournalStore, LiveView, NoteRecord, StopRecord,
-};
+use sealpilot_kernel::journal::{AlertQuery, AlertRecord, JournalStore, LiveView, StopRecord};
 use sealpilot_kernel::testing::{manifest_toml, test_kernel, FnPlugin, TestKernel};
 use std::sync::Mutex as StdMutex;
 use std::time::Duration;
@@ -160,6 +158,7 @@ fn live_pass_path_matches_the_monitor() {
                     pnl: -80.0,
                     liquidated: false,
                 }),
+                seen: None,
             };
             let (t, pnl, liq) = closed_trip(&ev);
             let got = on_close(&mut st, &t, pnl, liq, &r, MASK);
@@ -231,9 +230,6 @@ struct Journal {
 
 #[async_trait]
 impl JournalStore for Journal {
-    async fn notes(&self) -> Result<Vec<NoteRecord>> {
-        Ok(Vec::new())
-    }
     async fn stops(&self) -> Result<Vec<StopRecord>> {
         Ok(Vec::new())
     }
