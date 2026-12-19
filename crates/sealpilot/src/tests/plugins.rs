@@ -621,6 +621,8 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
             account: 2,
             key: "OTHER-ACCOUNT".into(),
             trip: serde_json::from_value(trip("OTHER-ACCOUNT", 1.0, 0)).unwrap(),
+            history_key: None,
+            reported: None,
         })
         .await
         .unwrap();

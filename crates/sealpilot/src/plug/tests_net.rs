@@ -91,9 +91,64 @@ impl EgressTransport for TestTransport {
     }
 }
 
+/// The network for the next kernel started on this thread, instead of the local-server one above: the notify
+/// tests use the kernel's fake transport, fake SMTP and fake DNS. (`#[tokio::test]` runs on one thread.)
+pub struct NetOverride {
+    pub resolver: std::sync::Arc<dyn Resolver>,
+    pub transport: std::sync::Arc<dyn EgressTransport>,
+    pub smtp: std::sync::Arc<dyn sealpilot_kernel::SmtpTransport>,
+}
+
+thread_local! {
+    static NEXT: std::cell::RefCell<Option<NetOverride>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn override_next(o: NetOverride) {
+    NEXT.with(|n| *n.borrow_mut() = Some(o));
+}
+
 pub fn install(cfg: &mut KernelConfig) -> ExchangeMock {
     let mock = ExchangeMock::default();
+    if let Some(o) = NEXT.with(|n| n.borrow_mut().take()) {
+        cfg.resolver = o.resolver;
+        cfg.transport = o.transport;
+        cfg.smtp = o.smtp;
+        return mock;
+    }
     cfg.resolver = std::sync::Arc::new(TestResolver { mock: mock.clone() });
     cfg.transport = std::sync::Arc::new(TestTransport { mock: mock.clone() });
     mock
+}
+
+/// The notification services' hosts, resolved to a public address by [`fake_notify_net`].
+pub const NOTIFY_HOSTS: &[&str] = &[
+    "api.telegram.org",
+    "discord.com",
+    "qyapi.weixin.qq.com",
+    "sctapi.ftqq.com",
+    "www.pushplus.plus",
+    "api.resend.com",
+    "smtp.example.com",
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+];
+
+/// The kernel's fake transport and fake SMTP (with fake DNS for [`NOTIFY_HOSTS`]) for the next kernel started on
+/// this thread: everything up to the wire is the real kernel and plugin code.
+pub fn fake_notify_net() -> (
+    std::sync::Arc<sealpilot_kernel::testing::FakeTransport>,
+    std::sync::Arc<sealpilot_kernel::testing::FakeSmtp>,
+) {
+    let resolver = sealpilot_kernel::testing::FakeResolver::default();
+    for h in NOTIFY_HOSTS {
+        resolver.set(h, &["93.184.216.34"]);
+    }
+    let transport = std::sync::Arc::new(sealpilot_kernel::testing::FakeTransport::default());
+    let smtp = std::sync::Arc::new(sealpilot_kernel::testing::FakeSmtp::default());
+    override_next(NetOverride {
+        resolver: std::sync::Arc::new(resolver),
+        transport: transport.clone(),
+        smtp: smtp.clone(),
+    });
+    (transport, smtp)
 }

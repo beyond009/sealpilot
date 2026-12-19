@@ -1,39 +1,16 @@
-//! Browser push: the server's VAPID key, device subscriptions and sending to them.
+//! Browser push: device subscriptions. The server's VAPID key, test messages and sending are `notify.webpush`'s
+//! (it reads the subscriptions and the `vapid` setting through the kernel); the app keeps the table and removes
+//! devices the plugin found unsubscribed.
 
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use sealpilot_notify::{web_push, PushError, Vapid};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-
-/// Push services ask for a contact; this one points nowhere and identifies nobody.
-const CONTACT: &str = "mailto:noreply@sealpilot.invalid";
-
-/// The VAPID key pair, created on first use and stored sealed.
-pub async fn vapid(s: &AppState) -> anyhow::Result<Vapid> {
-    let sealed: Option<String> =
-        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'vapid'")
-            .fetch_optional(&s.db)
-            .await?;
-    if let Some(v) = sealed {
-        let b = s.sealer.open("vapid", &v)?;
-        return Vapid::from_bytes(&b)
-            .ok_or_else(|| anyhow::anyhow!("stored push key is unreadable"));
-    }
-    let k = Vapid::generate();
-    let v = s.sealer.seal("vapid", &k.to_bytes())?;
-    // Two first requests at once: keep whichever was stored first.
-    sqlx::query("INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid', ?)")
-        .bind(v)
-        .execute(&s.db)
-        .await?;
-    Box::pin(vapid(s)).await
-}
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
     tracing::error!("push: {e}");
@@ -43,9 +20,11 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 pub async fn public_key(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let k = vapid(&s).await.map_err(internal)?;
-    Ok(Json(json!({"public_key": k.public_key()})))
+    let v =
+        crate::api::plugin_rpc(&s, &headers, crate::alert_sink::WEBPUSH, "key", json!({})).await?;
+    Ok(Json(json!({"public_key": v["public_key"]})))
 }
 
 #[derive(Deserialize)]
@@ -103,10 +82,12 @@ pub async fn subscribe(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::alert_sink::changed(&s, "push_subscriptions").await;
     Ok(Json(json!({"id": id, "label": label})))
 }
 
 pub async fn list(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    crate::alert_sink::sweep_gone_devices(&s).await;
     let rows: Vec<(i64, String, i64)> =
         sqlx::query_as("SELECT id, label, created_at FROM push_subscriptions ORDER BY id")
             .fetch_all(&s.db)
@@ -126,73 +107,36 @@ pub async fn remove(
         .bind(id)
         .execute(&s.db)
         .await?;
+    crate::alert_sink::changed(&s, "push_subscriptions").await;
     Ok(Json(json!({"ok": true})))
 }
 
 pub async fn test(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let n = send_to(
+    let r = crate::api::plugin_rpc(
         &s,
-        Some(id),
-        "SealPilot",
-        "Test message: notifications work on this device.",
+        &headers,
+        crate::alert_sink::WEBPUSH,
+        "test",
+        json!({"id": id, "text": "Test message: notifications work on this device."}),
     )
     .await;
-    if n == 0 {
+    if let Err(e) = r {
+        tracing::warn!("push device {id}: {}", e.message);
+        crate::alert_sink::sweep_gone_devices(&s).await;
+        if e.off {
+            return Err(e.into());
+        }
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "the push service did not accept the message",
         ));
     }
     Ok(Json(json!({"ok": true})))
-}
-
-/// Push to every subscribed device (or one). Returns how many accepted it. Devices that unsubscribed are removed.
-pub async fn send_to(s: &AppState, only: Option<i64>, title: &str, text: &str) -> usize {
-    let rows: Vec<(i64, String)> = match only {
-        Some(id) => {
-            sqlx::query_as("SELECT id, secret FROM push_subscriptions WHERE id = ?")
-                .bind(id)
-                .fetch_all(&s.db)
-                .await
-        }
-        None => {
-            sqlx::query_as("SELECT id, secret FROM push_subscriptions")
-                .fetch_all(&s.db)
-                .await
-        }
-    }
-    .unwrap_or_default();
-    if rows.is_empty() {
-        return 0;
-    }
-    let Ok(k) = vapid(s).await else { return 0 };
-    let mut ok = 0;
-    for (id, sealed) in rows {
-        let Some(sub) = s
-            .sealer
-            .open(&format!("push:{id}"), &sealed)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        else {
-            continue;
-        };
-        match web_push(&s.push_http, &k, CONTACT, &sub, title, text).await {
-            Ok(()) => ok += 1,
-            Err(PushError::Gone) => {
-                tracing::info!("push device {id} unsubscribed; removing it");
-                let _ = sqlx::query("DELETE FROM push_subscriptions WHERE id = ?")
-                    .bind(id)
-                    .execute(&s.db)
-                    .await;
-            }
-            Err(PushError::Other(e)) => tracing::warn!("push device {id}: {e}"),
-        }
-    }
-    ok
 }
 
 #[cfg(test)]
