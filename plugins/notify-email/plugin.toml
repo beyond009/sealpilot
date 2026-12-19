@@ -20,5 +20,11 @@ services = ["notify"]
 [storage]
 adopt = ["channels"]
 
+[secrets]
+# Fields of this kind's `channels` rows: `fields` only the kernel reads (to attach them); `public` the
+# plugin may read. Any other field is refused.
+fields = ["password"]
+public = ["smtp_host", "smtp_port", "username", "from", "to"]
+
 [client]
 remote = ["test", "channels"]

@@ -3,9 +3,11 @@
 //! place) and provides the `health` service that `ai.mind` reads.
 //!
 //! The Shortcut's old addresses keep working: `POST /hook/health` (token in `Authorization: Bearer`) and
-//! `POST /hook/health/{token}`. The app checks the token set on the iPhone Health page (only a hash is stored,
-//! compared in constant time) and hands the send to the plugin's hook, where the body cap (64 KiB) and the
-//! send limit (30 an hour) apply. The plugin's own address `/hook/health.ios-shortcut/` takes the plugin's hook
+//! `POST /hook/health/{token}`. The app checks the token through the plugin's `health.link` service (the
+//! plugin keeps only a hash, compared in constant time) and hands the send to the plugin's hook, where the body
+//! cap (64 KiB) and the send limit (30 an hour) apply. The token is set up from `ai.mind`'s iPhone Health card
+//! through that service (`write:health`); a token the app kept before the plugin moves into the plugin once,
+//! at start ([`migrate_token`]). The plugin's own address `/hook/health.ios-shortcut/` takes the plugin's hook
 //! token from the Plugins page. The figures are never logged; they reach a model only through the
 //! `ai.mind` plugin, with the owner's switch on.
 
@@ -16,18 +18,21 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use sealpilot_kernel::HealthStore;
+use sealpilot_kernel::{HealthLink, HealthStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 pub use sealpilot_plugin_health_ios_shortcut::{day_string, BODY_LIMIT, ID as PLUGIN_ID};
+use sealpilot_plugin_health_ios_shortcut::{TokenRecord, TOKEN_KEY};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct HealthSettings {
+    /// From before the plugin kept the token; moved into the plugin by [`migrate_token`].
+    #[serde(skip_serializing_if = "Option::is_none")]
     token_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     token_created_at: Option<i64>,
     /// From before the plugin; the plugin now keeps the last send.
     last_at: Option<i64>,
@@ -35,9 +40,9 @@ struct HealthSettings {
     last_parsed: Option<Value>,
 }
 
-async fn settings(s: &AppState) -> HealthSettings {
+async fn settings(db: &sqlx::SqlitePool) -> HealthSettings {
     let v: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'health'")
-        .fetch_optional(&s.db)
+        .fetch_optional(db)
         .await
         .ok()
         .flatten();
@@ -45,20 +50,44 @@ async fn settings(s: &AppState) -> HealthSettings {
         .unwrap_or_default()
 }
 
-async fn store(s: &AppState, h: &HealthSettings) -> Result<(), ApiError> {
-    sqlx::query("INSERT INTO settings (key, value) VALUES ('health', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-        .bind(serde_json::to_string(h).map_err(|_| ApiError::internal())?)
-        .execute(&s.db)
+/// Moves a Shortcut token the app kept (its hash, in `settings.health`) into the plugin's KV, where the
+/// `health.link` service reads it, unless the plugin already has one. Runs once at start, before the plugins
+/// apply; afterwards the app keeps no token.
+pub async fn migrate_token(db: &sqlx::SqlitePool) -> anyhow::Result<()> {
+    let mut h = settings(db).await;
+    let Some(hash) = h.token_hash.take() else {
+        return Ok(());
+    };
+    let rec = TokenRecord {
+        hash,
+        created_at: h.token_created_at.take().unwrap_or_else(now_ms),
+    };
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO kernel_kv (plugin, key, value, updated_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(PLUGIN_ID)
+    .bind(TOKEN_KEY)
+    .bind(serde_json::to_string(&rec)?)
+    .bind(now_ms())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE settings SET value = ? WHERE key = 'health'")
+        .bind(serde_json::to_string(&h)?)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
-fn hash(token: &str) -> String {
-    hex::encode(Sha256::digest(token.as_bytes()))
-}
-
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+/// The `health.link` service, if the plugin runs.
+fn link(s: &AppState) -> Result<Arc<dyn HealthLink>, ApiError> {
+    s.kernel.service::<dyn HealthLink>().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the iPhone Health plugin is turned off",
+        )
+    })
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -120,13 +149,18 @@ async fn receive(
     path_token: Option<&str>,
     body: String,
 ) -> Response {
-    let h = settings(s).await;
-    let Some(want) = h.token_hash.clone() else {
+    let Ok(link) = link(s) else {
+        return deny(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the iPhone Health plugin is turned off",
+        );
+    };
+    if !link.state().await.is_ok_and(|st| st.token_set) {
         return deny(
             StatusCode::UNAUTHORIZED,
             "iPhone Health is not set up in SealPilot",
         );
-    };
+    }
     let given = path_token.map(str::to_string).or_else(|| {
         headers
             .get(axum::http::header::AUTHORIZATION)
@@ -137,7 +171,11 @@ async fn receive(
             })
             .map(|t| t.trim().to_string())
     });
-    if !given.is_some_and(|t| same(&hash(&t), &want)) {
+    let ok = match given {
+        Some(t) => link.check_token(&t).await.unwrap_or(false),
+        None => false,
+    };
+    if !ok {
         return deny(StatusCode::UNAUTHORIZED, "missing or wrong token");
     }
     if s.kernel.state_of(PLUGIN_ID) != Some(sealpilot_kernel::PluginState::Active) {
@@ -154,10 +192,14 @@ async fn receive(
 }
 
 // ---------- settings endpoints ----------
+//
+// The page's iPhone Health card (in `ai.mind`) goes through `/api/p/ai.mind/health*`, which reaches the plugin
+// through the kernel with `read:health` and `write:health`. These app endpoints remain for scripts and use the
+// same services.
 
 /// GET /api/health: whether it is set up, the last send, and the recent days.
 pub async fn get(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
-    let h = settings(&s).await;
+    let h = settings(&s.db).await;
     let days = load(&s, 30).await.map_err(|_| ApiError::internal())?;
     let last = match service(&s) {
         Some(svc) => svc.last_send().await.ok().flatten(),
@@ -166,6 +208,10 @@ pub async fn get(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value
     let (last_at, last_raw, last_parsed) = match last {
         Some(l) => (Some(l.at), l.raw, l.parsed),
         None => (h.last_at, h.last_raw.clone(), h.last_parsed.clone()),
+    };
+    let state = match link(&s) {
+        Ok(l) => l.state().await.unwrap_or_default(),
+        Err(_) => Default::default(),
     };
     let days: Vec<Value> = days
         .iter()
@@ -176,8 +222,8 @@ pub async fn get(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value
         })
         .collect();
     Ok(Json(json!({
-        "token_set": h.token_hash.is_some(),
-        "token_created_at": h.token_created_at,
+        "token_set": state.token_set,
+        "token_created_at": state.created_at,
         "last_at": last_at,
         "last_raw": last_raw,
         "last_parsed": last_parsed,
@@ -190,11 +236,10 @@ pub async fn get(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value
 
 /// POST /api/health/token: a new token, replacing any old one. Shown once.
 pub async fn new_token(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
-    let token = format!("sph_{}", crate::auth::random_token());
-    let mut h = settings(&s).await;
-    h.token_hash = Some(hash(&token));
-    h.token_created_at = Some(now_ms());
-    store(&s, &h).await?;
+    let token = link(&s)?
+        .new_token()
+        .await
+        .map_err(|_| ApiError::internal())?;
     Ok(Json(json!({"token": token})))
 }
 
@@ -204,21 +249,18 @@ pub async fn delete_token(
     State(s): State<Arc<AppState>>,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let mut h = settings(&s).await;
-    h.token_hash = None;
-    h.token_created_at = None;
+    link(&s)?
+        .disconnect(q.get("data").is_some_and(|v| v == "1"))
+        .await
+        .map_err(|_| ApiError::internal())?;
+    // Anything the app kept from before the plugin goes too.
+    let mut h = settings(&s.db).await;
     h.last_raw = None;
     h.last_parsed = None;
-    store(&s, &h).await?;
-    // The plugin's copy of the last send goes too.
-    sqlx::query("DELETE FROM kernel_kv WHERE plugin = ? AND key = 'last_send'")
-        .bind(PLUGIN_ID)
+    h.last_at = None;
+    sqlx::query("UPDATE settings SET value = ? WHERE key = 'health'")
+        .bind(serde_json::to_string(&h).map_err(|_| ApiError::internal())?)
         .execute(&s.db)
         .await?;
-    if q.get("data").is_some_and(|v| v == "1") {
-        sqlx::query("DELETE FROM health_days")
-            .execute(&s.db)
-            .await?;
-    }
     Ok(Json(json!({"ok": true})))
 }

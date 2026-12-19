@@ -18,7 +18,8 @@ ui = ["settings.section"]
 emit = ["health.day@1"]
 
 [provides]
-services = ["health:ios-shortcut"]
+# `health.link`: the Shortcut's token. Consumers need `write:health` (the kernel checks it).
+services = ["health:ios-shortcut", "health.link:ios-shortcut"]
 
 [storage]
 # The app's table from migration 0016, taken over in place: no data moves.

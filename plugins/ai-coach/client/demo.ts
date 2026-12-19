@@ -2,13 +2,6 @@
 import type { PluginDemo } from "../../../web/src/demo/plugins";
 
 const demo: PluginDemo = {
-  id: "ai.coach",
-  name: { zh: "AI 定制规则", en: "AI: tailor rules" },
-  description: { zh: "你发起时，AI 读取你的交易历史，建议一套适合你的规则；应用哪些由你决定。", en: "On request, the model reads your trade history and proposes rule settings that fit you; you pick which to apply." },
-  purpose: { zh: "根据你的交易历史建议规则设置", en: "Propose rule settings from your trade history" },
-  permissions: [{ permission: "read:trades", risk: "medium" }, { permission: "read:notes", risk: "medium" }, { permission: "read:rules", risk: "medium" }, { permission: "write:rules", risk: "high" }, { permission: "llm:use", risk: "medium" }, { permission: "route:api", risk: "low" }, { permission: "ui:ai.tab", risk: "low" }, { permission: "ui:settings.section", risk: "low" }],
-  ui: ["ai.tab", "settings.section"],
-  remote: ["feature", "set_feature"],
   feature: "rule_coach",
   route(key, _q, b, env) {
     if (key === "POST /apply") {

@@ -27,14 +27,14 @@ function setup(opts: { now?: () => number } = {}) {
   const slots = new SlotRegistry();
   const ui = new HostUi({ openWindow: vi.fn() });
   const remote = vi.fn(async (_g: Grants, method: string, args: unknown) => ({ method, args }));
-  const listeners: { ref: EventRef; h: (e: KernelEvent) => void }[] = [];
+  const listeners: { ref: EventRef; h: (e: KernelEvent) => void; plugin: string }[] = [];
   const deps: BridgeDeps = {
     plugin: (id) => (id === manifest.id ? { grants: new Grants(manifest), name: "Heatmap", bundle: "export default 1" } : undefined),
     assets: async () => ({ runtime: "/*rt*/", css: "/*css*/" }),
     env: () => ({ lang: "en", theme: "dark" }),
     remote,
-    subscribe: (ref, h) => {
-      const e = { ref, h };
+    subscribe: (ref, h, plugin) => {
+      const e = { ref, h, plugin };
       listeners.push(e);
       return () => listeners.splice(listeners.indexOf(e), 1);
     },
@@ -150,6 +150,8 @@ describe("BridgeHost", () => {
     expect(r.ok).toBe(true);
     expect(t.listeners).toHaveLength(1);
     expect(t.listeners[0].ref).toEqual({ name: "trade.closed", version: 1 });
+    // Subscribed on the frame's plugin's behalf, so the stream delivers only events addressed to it.
+    expect(t.listeners[0].plugin).toBe("acme.heatmap");
     t.listeners[0].h({ type: "trade.closed@1", name: "trade.closed", version: 1, payload: { key: "k" } });
     expect(main.sent.at(-1)).toMatchObject({ push: "event", sub: r.value, event: { payload: { key: "k" } } });
     await req(main, 4, "events.unsubscribe", { sub: r.value });

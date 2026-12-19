@@ -45,4 +45,25 @@ describe("EventStream", () => {
     await vi.advanceTimersByTimeAsync(1000); // 500..1000 ms again: open() reset the backoff
     expect(MockEventSource.instances).toHaveLength(3);
   });
+
+  it("delivers a plugin's subscription only the events addressed to it, without the address list", async () => {
+    MockEventSource.instances.length = 0;
+    const s = new EventStream({ factory: MockEventSource.factory });
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    const any: unknown[] = [];
+    s.subscribe({ name: "trade.closed", version: 1 }, (e) => a.push(e), "acme.a");
+    s.subscribe({ name: "trade.closed", version: 1 }, (e) => b.push(e.payload), "acme.b");
+    s.subscribe({ name: "trade.closed", version: 1 }, (e) => any.push(e.payload));
+    await Promise.resolve();
+    const src = MockEventSource.latest()!;
+    src.emit("trade.closed@1", { key: 1 }, { to: ["acme.a"] });
+    src.emit("trade.closed@1", { key: 2 }, { to: ["acme.a", "acme.b"] });
+    src.emit("trade.closed@1", { key: 3 });
+    src.emit("trade.closed@1", { key: 4 }, { to: [] });
+    expect(a.map((e) => (e as { payload: { key: number } }).payload.key)).toEqual([1, 2]);
+    expect(a.every((e) => !("to" in (e as object)))).toBe(true);
+    expect(b).toEqual([{ key: 2 }]);
+    expect(any.length).toBe(4);
+  });
 });

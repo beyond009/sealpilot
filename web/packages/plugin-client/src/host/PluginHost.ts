@@ -21,7 +21,8 @@ export interface SandboxAssets {
 }
 
 export interface EventSubscriber {
-  subscribe(ref: EventRef, handler: (ev: KernelEvent) => void): Dispose;
+  /** Events for `plugin` only: the kernel tags each event with the plugins whose grants cover it. */
+  subscribe(ref: EventRef, handler: (ev: KernelEvent) => void, plugin?: string): Dispose;
 }
 
 export interface PluginHostOptions {
@@ -124,7 +125,7 @@ export class PluginHost {
         assets: () => this.assets(),
         env: () => this.fullEnv(),
         remote: (g, m, a) => this.remote.call(g, m, a),
-        subscribe: (ref, h) => this.events.subscribe(ref, h),
+        subscribe: (ref, h, plugin) => this.events.subscribe(ref, h, plugin),
         ui: this.ui,
         registerSlot: (pluginId, spec) => this.slots.add({ pluginId, ...spec, sandbox: true }),
         invalidate: (pluginId, key, from) => {
@@ -345,7 +346,7 @@ export class PluginHost {
     const backend: CtxBackend = {
       registerSlot: (spec, component) => this.slots.add({ pluginId: id, ...spec, component, runtime }),
       call: (method, args) => this.remote.call(r.grants, method, args),
-      subscribe: (ref, h) => this.events.subscribe(ref, h),
+      subscribe: (ref, h) => this.events.subscribe(ref, h, id),
       toast: (t) => live() && this.ui.toast(id, this.nameOf(r), t),
       dialog: (d) => (live() ? this.ui.dialog(id, this.nameOf(r), normalizeDialog(d)) : Promise.resolve(null)),
       open: (url) => (live() ? this.ui.open(id, this.nameOf(r), new URL(url)) : Promise.resolve(false)),

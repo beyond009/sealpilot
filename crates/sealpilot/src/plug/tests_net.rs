@@ -73,7 +73,7 @@ impl EgressTransport for TestTransport {
             .headers(req.headers.clone())
             .timeout(req.timeout);
         if let Some(b) = req.body {
-            r = r.body(b);
+            r = r.body(b.to_vec());
         }
         let resp = r.send().await?;
         let status = resp.status().as_u16();

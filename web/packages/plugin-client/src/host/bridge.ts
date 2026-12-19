@@ -52,7 +52,8 @@ export interface BridgeDeps {
   assets(): Promise<{ runtime: string; css: string }>;
   env(): HostEnv;
   remote(grants: Grants, method: string, args: unknown): Promise<unknown>;
-  subscribe(ref: EventRef, handler: (ev: KernelEvent) => void): Dispose;
+  /** Subscribes on behalf of `plugin`: only events the kernel addressed to it are delivered. */
+  subscribe(ref: EventRef, handler: (ev: KernelEvent) => void, plugin: string): Dispose;
   ui: HostUi;
   registerSlot(pluginId: string, spec: { name: string; key: string; order: number }): Dispose;
   /** ctx.invalidate in one frame: the host tells the plugin's other frames. */
@@ -251,7 +252,7 @@ export class BridgeHost {
         const ref = g.event(args.event);
         if (rec.subs.size >= this.maxSubs) throw new BridgeFailure("denied", "too many subscriptions");
         const sub = ++this.seq;
-        const undo = rec.scope.add(this.deps.subscribe(ref, (event) => this.push(rec, { v: 1, push: "event", sub, event })));
+        const undo = rec.scope.add(this.deps.subscribe(ref, (event) => this.push(rec, { v: 1, push: "event", sub, event }), rec.pluginId));
         rec.subs.set(sub, () => {
           rec.subs.delete(sub);
           undo();

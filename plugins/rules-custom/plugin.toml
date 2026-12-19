@@ -1,0 +1,29 @@
+id = "rules.custom"
+name = { zh = "自定义规则", en = "Custom rules" }
+description = { zh = "你用 JavaScript 自己写的规则（可以让任何 AI 来写），在沙箱里随每次检查运行，只能读数据、发提醒。AI 定制规则（ai.coach）给出的阈值建议也由你确认后写入规则。", en = "Rules you write in JavaScript (any AI can write them), run in a sandbox on every check; they can only read data and raise alerts. The AI rule coach's (ai.coach) threshold proposals are written to your rules only after you confirm them." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# A rule's ctx has the positions, stops, orders, the closed trades and the account names (docs/custom-rules.md).
+read = ["trades", "rules", "accounts", "accounts.labels"]
+routes = ["api"]
+ui = ["settings.section"]
+
+[events]
+listen = ["live.pass@1"]
+emit = ["rule.broken@1"]
+
+[provides]
+services = ["rules:custom"]
+
+[storage]
+# The app's table from migration 0006, taken over in place: no data moves.
+adopt = ["custom_rules"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["rules"]

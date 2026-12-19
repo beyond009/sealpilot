@@ -211,15 +211,21 @@ pub async fn alerts(
     State(s): State<Arc<AppState>>,
     Query(q): Query<AlertQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let rows: Vec<(i64, i64, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, ts, rule, text, advice FROM alerts WHERE id < ? ORDER BY id DESC LIMIT 100",
+    let rows: Vec<(i64, i64, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, ts, rule, text, advice, message FROM alerts WHERE id < ? ORDER BY id DESC LIMIT 100",
     )
     .bind(q.before.unwrap_or(i64::MAX))
     .fetch_all(&s.db)
     .await?;
+    // `text` is as it was sent (in the alert language); `msg_key` + `params` let the page show it in its own
+    // language. Alerts the browser cannot render (another engine, an older row) fall back to `text`.
     Ok(Json(json!(rows
         .into_iter()
-        .map(|(id, ts, rule, text, advice)| json!({"id": id, "ts": ts, "rule": rule, "text": text, "advice": advice}))
+        .map(|(id, ts, rule, text, advice, message)| {
+            let m = serde_json::from_str::<sealpilot_core::live::Message>(&message).ok();
+            json!({"id": id, "ts": ts, "rule": rule, "text": text, "advice": advice,
+                "msg_key": m.as_ref().map(|m| m.key()), "params": m.as_ref().map(|m| m.params())})
+        })
         .collect::<Vec<_>>())))
 }
 

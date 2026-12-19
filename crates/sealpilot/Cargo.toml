@@ -28,6 +28,8 @@ sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
 sealpilot-plugin-exchange-all = { path = "../../plugins/exchange-all" }
 sealpilot-plugin-sync-history = { path = "../../plugins/sync-history" }
+sealpilot-plugin-rules-core = { path = "../../plugins/rules-core" }
+sealpilot-plugin-rules-custom = { path = "../../plugins/rules-custom" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true
@@ -52,7 +54,6 @@ rand = "0.8"
 rust-embed = { version = "8", features = ["include-exclude"] }
 mime_guess = "2"
 time = "0.3"
-rquickjs = "0.15"
 chrono-tz = { version = "0.10", default-features = false }
 http-body-util = "0.1"
 bytes = "1"

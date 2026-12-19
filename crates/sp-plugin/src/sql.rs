@@ -21,7 +21,7 @@ use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
 static FILE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([0-9]{4})_([a-z0-9_]+)\.sql$").unwrap());
+    LazyLock::new(|| Regex::new(r"^([0-9]{4})_([a-z0-9_]+?)(\.down)?\.sql$").unwrap());
 
 /// SQLite functions that reach outside the database or the sandbox.
 const FORBIDDEN_FUNCTIONS: &[&str] = &[
@@ -37,7 +37,8 @@ const FORBIDDEN_FUNCTIONS: &[&str] = &[
 ];
 
 /// Check the files of a migrations directory: names `NNNN_name.sql`, numbered
-/// from 0001 without gaps, and each file's SQL. `files` is (file name, contents)
+/// from 0001 without gaps, each optionally with a `NNNN_name.down.sql` that undoes it
+/// on a rollback, and each file's SQL. `files` is (file name, contents)
 /// sorted by name; `dir` is used for diagnostics.
 pub fn check_migrations(dir: &str, files: &[(String, String)], prefix: &str) -> Vec<Diagnostic> {
     let mut d = Vec::new();
@@ -55,6 +56,20 @@ pub fn check_migrations(dir: &str, files: &[(String, String)], prefix: &str) -> 
             continue;
         };
         let n: u32 = c[1].parse().unwrap();
+        if c.get(3).is_some() {
+            let up = format!("{}_{}.sql", &c[1], &c[2]);
+            if !files.iter().any(|(f, _)| *f == up) {
+                d.push(
+                    Diagnostic::error(
+                        "migrations/down-without-up",
+                        format!("`{name}` undoes `{up}`, which is not there"),
+                    )
+                    .in_file(&path),
+                );
+            }
+            d.extend(check_sql(sql, prefix).into_iter().map(|x| x.in_file(&path)));
+            continue;
+        }
         if n != expected {
             d.push(
                 Diagnostic::error(
@@ -355,5 +370,31 @@ mod tests {
         let d = check_migrations("migrations", &files, P);
         assert!(d.iter().any(|x| x.code == "migrations/sequence"));
         assert!(d.iter().any(|x| x.code == "migrations/file-name"));
+    }
+
+    #[test]
+    fn down_files_pair_with_their_migration() {
+        let f = |n: &str, s: &str| (n.to_string(), s.to_string());
+        let files = vec![
+            f("0001_init.down.sql", "DROP TABLE p_acme_x__a;"),
+            f("0001_init.sql", "CREATE TABLE p_acme_x__a (x INTEGER);"),
+            f("0002_more.sql", "CREATE TABLE p_acme_x__b (x INTEGER);"),
+        ];
+        let d = check_migrations("migrations", &files, P);
+        assert!(
+            d.iter().all(|x| x.severity != crate::diag::Severity::Error),
+            "{d:?}"
+        );
+        let files = vec![
+            f("0001_init.sql", "CREATE TABLE p_acme_x__a (x INTEGER);"),
+            f("0002_gone.down.sql", "DROP TABLE p_acme_x__b;"),
+            f("0003_bad.down.sql", "DROP TABLE trades;"),
+            f("0003_bad.sql", "CREATE TABLE p_acme_x__c (x INTEGER);"),
+        ];
+        let d = check_migrations("migrations", &files, P);
+        assert!(d.iter().any(|x| x.code == "migrations/down-without-up"));
+        assert!(d
+            .iter()
+            .any(|x| x.file.as_deref() == Some("migrations/0003_bad.down.sql")));
     }
 }

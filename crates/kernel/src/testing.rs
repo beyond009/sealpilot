@@ -325,7 +325,7 @@ impl crate::transport::EgressTransport for FakeTransport {
                     )
                 })
                 .collect(),
-            body: req.body.clone().unwrap_or_default(),
+            body: req.body.as_deref().cloned().unwrap_or_default(),
         });
         if let Some(d) = reply.delay {
             tokio::time::sleep(d).await;

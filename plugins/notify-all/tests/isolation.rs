@@ -29,7 +29,7 @@ fn denied(e: &anyhow::Error) -> bool {
     )
 }
 
-const TG_PROBE: &str = "[permissions]\nnet = [\"api.telegram.org\", \"discord.com\"]\n[storage]\nadopt = [\"channels\"]";
+const TG_PROBE: &str = "[permissions]\nnet = [\"api.telegram.org\", \"discord.com\"]\n[storage]\nadopt = [\"channels\"]\n[secrets]\nfields = [\"bot_token\"]\npublic = [\"chat_id\"]";
 
 /// A kernel with stand-ins for `notify.telegram` (same id and grants shape) and a third-party plugin.
 async fn probes() -> (Harness, Ctx, Ctx, i64, i64, i64) {
@@ -163,16 +163,27 @@ async fn another_kinds_secret_cannot_be_attached() {
 async fn adoption_is_checked_in_the_manifest() {
     let base = "id = \"{id}\"\nname = \"x\"\nversion = \"0.1.0\"\napi = \"1\"\n[storage]\nadopt = [\"{t}\"]\n";
     let m = |id: &str, t: &str| Manifest::parse(&base.replace("{id}", id).replace("{t}", t));
-    assert!(m("notify.telegram", "channels").is_ok());
-    assert!(m("notify.sms", "channels").is_err(), "no such channel kind");
+    // Rows owned by kind name their secret and public fields in the manifest.
+    let secrets = "[secrets]\nfields = [\"token\"]\npublic = [\"chat_id\"]\n";
+    let ms = |id: &str, t: &str| {
+        Manifest::parse(&(base.replace("{id}", id).replace("{t}", t) + secrets))
+    };
+    assert!(ms("notify.telegram", "channels").is_ok());
+    assert!(m("notify.telegram", "channels").is_err(), "no [secrets]");
+    // A new channel kind needs no kernel change, only its manifest.
+    assert!(ms("notify.sms", "channels").is_ok());
     assert!(
-        m("acme.telegram", "channels").is_err(),
+        ms("acme.telegram", "channels").is_err(),
         "rows belong to notify.<kind>"
     );
     assert!(m("notify.telegram", "push_subscriptions").is_err());
     assert!(m("notify.webpush", "push_subscriptions").is_ok());
+    assert!(
+        ms("notify.webpush", "push_subscriptions").is_err(),
+        "[secrets] only with rows owned by kind"
+    );
     // notify.* is reserved: only official (built-in) plugins carry these ids.
-    let parsed = m("notify.telegram", "channels").unwrap();
+    let parsed = ms("notify.telegram", "channels").unwrap();
     assert!(parsed
         .check_trust(sealpilot_kernel::Trust::Reviewed)
         .is_err());

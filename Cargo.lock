@@ -3992,7 +3992,6 @@ dependencies = [
  "mime_guess",
  "rand 0.8.8",
  "reqwest 0.12.28",
- "rquickjs",
  "rust-embed",
  "sealpilot-ai",
  "sealpilot-core",
@@ -4000,11 +3999,11 @@ dependencies = [
  "sealpilot-kernel",
  "sealpilot-notify",
  "sealpilot-plugin-ai-all",
- "sealpilot-plugin-exchange-all",
  "sealpilot-plugin-health-ios-shortcut",
  "sealpilot-plugin-journal-notes",
  "sealpilot-plugin-journal-plans",
- "sealpilot-plugin-sync-history",
+ "sealpilot-plugin-rules-core",
+ "sealpilot-plugin-rules-custom",
  "sealpilot-wasm-host",
  "semver",
  "serde",
@@ -4061,6 +4060,7 @@ dependencies = [
 name = "sealpilot-core"
 version = "0.1.0"
 dependencies = [
+ "sealpilot-rules",
  "serde",
  "serde_json",
 ]
@@ -4300,69 +4300,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sealpilot-plugin-exchange-all"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-binance",
- "sealpilot-plugin-exchange-bybit",
- "sealpilot-plugin-exchange-common",
- "sealpilot-plugin-exchange-gate",
- "sealpilot-plugin-exchange-hyperliquid",
- "sealpilot-plugin-exchange-okx",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-binance"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-bybit"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-common"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.22.1",
- "sealpilot-core",
- "sealpilot-exchange",
- "sealpilot-kernel",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-gate"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-hyperliquid"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
-name = "sealpilot-plugin-exchange-okx"
-version = "0.1.0"
-dependencies = [
- "sealpilot-plugin-exchange-common",
-]
-
-[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [
@@ -4370,11 +4307,14 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "hex",
  "http-body-util",
+ "rand 0.8.8",
  "schemars",
  "sealpilot-kernel",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "tokio",
  "tower",
@@ -4578,17 +4518,48 @@ dependencies = [
 ]
 
 [[package]]
-name = "sealpilot-plugin-sync-history"
+name = "sealpilot-plugin-rules-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
  "sealpilot-core",
  "sealpilot-kernel",
+ "sealpilot-rules",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-rules-custom"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "rquickjs",
+ "sealpilot-kernel",
+ "sealpilot-rules",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-rules"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

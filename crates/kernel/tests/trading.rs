@@ -370,6 +370,8 @@ async fn trading_events_need_read_trades() {
                             alert_key: Some("daily_limit|1".into()),
                             ts: Some(p.ts),
                             detail: None,
+                            msg_key: None,
+                            params: None,
                         })
                         .await;
                     })

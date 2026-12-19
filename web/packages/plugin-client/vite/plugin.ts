@@ -2,7 +2,8 @@
 //
 //  - bundlePlugin(entry): builds a plugin's browser entry into the module text a sandbox frame
 //    runs. React, ReactDOM, @sealpilot/ui and @sealpilot/plugin-client are not bundled: they
-//    resolve to the copies the sandbox runtime provides.
+//    resolve to the copies the sandbox runtime provides. A plugin's own stylesheet (`import
+//    "./x.css"`) is bundled as code that adds it to the document once, as a <style> element.
 //  - buildSandboxRuntime(): the runtime script every frame loads (React + ReactDOM + UI + guest ctx).
 //  - sealpilotPlugins(): a Vite plugin exposing both as imports:
 //      import sandboxAssets from "@sealpilot/plugin-client/sandbox-assets"   (virtual:sealpilot/sandbox-assets)
@@ -57,6 +58,34 @@ module.exports = m;`,
   };
 }
 
+/**
+ * `import "./x.css"` in a plugin: the bundle adds the stylesheet to the document it runs in (the page
+ * for official plugins, the frame for sandboxed ones) as a <style> element at the end of <head>, so it
+ * comes after the app's own stylesheet in the cascade. A stylesheet shared by several plugins (one
+ * file, bundled into each) is added once: the element carries a hash of the text.
+ */
+function cssAsStyle(): EsbuildPlugin {
+  return {
+    name: "sealpilot-css",
+    setup(b) {
+      b.onLoad({ filter: /\.css$/ }, async (a) => {
+        const css = readFileSync(a.path, "utf8");
+        const { createHash } = await import("node:crypto");
+        const id = createHash("sha256").update(css).digest("hex").slice(0, 16);
+        return {
+          contents: `if (typeof document !== "undefined" && !document.querySelector('style[data-sp-css="${id}"]')) {
+  const s = document.createElement("style");
+  s.setAttribute("data-sp-css", "${id}");
+  s.textContent = ${JSON.stringify(css)};
+  document.head.appendChild(s);
+}`,
+          loader: "js",
+        };
+      });
+    },
+  };
+}
+
 export interface BuildResult {
   code: string;
   /** Source files that went into the build (for watch mode). */
@@ -83,7 +112,7 @@ export async function bundlePlugin(entry: string, opts: { minify?: boolean } = {
     metafile: true,
     absWorkingDir: webRoot,
     define: { "process.env.NODE_ENV": '"production"' },
-    plugins: [sharedGlobals()],
+    plugins: [sharedGlobals(), cssAsStyle()],
     logLevel: "silent",
   });
   return { code: r.outputFiles[0].text, files: inputs(r.metafile) };

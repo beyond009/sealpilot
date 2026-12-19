@@ -3,13 +3,6 @@ import type { PluginDemo } from "../../../web/src/demo/plugins";
 import { NOW, TRIPS } from "../../../web/src/demo/data";
 
 const demo: PluginDemo = {
-  id: "ai.review",
-  name: { zh: "AI 单笔复盘", en: "AI: trade review" },
-  description: { zh: "在交易页点开一笔交易生成复盘：过程、违规、可以改进的地方。", en: "Review one closed trade from the trades page: what happened, the rules it broke, what to improve." },
-  purpose: { zh: "复盘一笔已平仓的交易", en: "Review one closed trade" },
-  permissions: [{ permission: "read:trades", risk: "medium" }, { permission: "read:notes", risk: "medium" }, { permission: "read:plans", risk: "medium" }, { permission: "llm:use", risk: "medium" }, { permission: "route:api", risk: "low" }, { permission: "ui:trade.panel", risk: "low" }, { permission: "ui:settings.section", risk: "low" }],
-  ui: ["trade.panel", "settings.section"],
-  remote: ["feature", "set_feature"],
   feature: "trade_review",
   route(key, q, b) {
     if (key !== "GET /review" && key !== "POST /review") return undefined;

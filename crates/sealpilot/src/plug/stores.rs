@@ -231,6 +231,17 @@ impl Locale for AppLocale {
         }
     }
 
+    /// The language the owner chose for alerts and the daily report (the Rules page's alert language).
+    async fn lang(&self) -> String {
+        match self.cell.get() {
+            Ok(s) => crate::api::load_rules(&s)
+                .await
+                .map(|r| r.alert_lang)
+                .unwrap_or_else(|_| "en".into()),
+            Err(_) => "en".into(),
+        }
+    }
+
     async fn tz_name(&self) -> String {
         let Ok(s) = self.cell.get() else {
             return "UTC".into();
@@ -242,6 +253,10 @@ impl Locale for AppLocale {
                 .unwrap_or_else(|| offset_label(r.tz_offset_min)),
             Err(_) => "UTC".into(),
         }
+    }
+
+    async fn app_url(&self) -> Option<String> {
+        crate::journal::app_url(&*self.cell.get().ok()?).await
     }
 }
 

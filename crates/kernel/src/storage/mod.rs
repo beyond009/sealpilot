@@ -34,6 +34,11 @@ const KERNEL_MIGRATIONS: &[(i64, &str, &str)] = &[
         "table_owner",
         include_str!("../../migrations/0002_table_owner.sql"),
     ),
+    (
+        3,
+        "migration_down",
+        include_str!("../../migrations/0003_migration_down.sql"),
+    ),
 ];
 
 fn now_ms() -> i64 {
@@ -309,6 +314,17 @@ pub struct Migration {
     pub version: i64,
     pub name: String,
     pub sql: String,
+    /// `NNNN_name.down.sql`: undoes this migration when the owner rolls back to a version without it. Kept
+    /// with the applied migration; without one the migration is irreversible.
+    pub down: Option<String>,
+}
+
+/// An applied plugin migration, as a rollback sees it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AppliedMigration {
+    pub version: i64,
+    /// A down script was declared when it was applied.
+    pub reversible: bool,
 }
 
 impl Migration {
@@ -317,32 +333,166 @@ impl Migration {
             version,
             name: name.into(),
             sql: sql.into(),
+            down: None,
         }
     }
 
-    /// Reads `NNNN_name.sql` files from a directory (WASM and process plugins ship them in their pack).
+    pub fn with_down(mut self, down: impl Into<String>) -> Migration {
+        self.down = Some(down.into());
+        self
+    }
+
+    /// Builds migrations from `(file name, text)` pairs of a migrations directory: `NNNN_name.sql` and
+    /// optional `NNNN_name.down.sql`. Other files are ignored. A down script without its migration, or two
+    /// files for one version, is an error.
+    pub fn from_files<'a>(
+        files: impl IntoIterator<Item = (&'a str, String)>,
+    ) -> Result<Vec<Migration>> {
+        let mut ups: std::collections::BTreeMap<i64, Migration> = Default::default();
+        let mut downs: std::collections::BTreeMap<i64, (String, String)> = Default::default();
+        for (file, text) in files {
+            let Some(stem) = file.strip_suffix(".sql") else {
+                continue;
+            };
+            let (stem, down) = match stem.strip_suffix(".down") {
+                Some(s) => (s, true),
+                None => (stem, false),
+            };
+            let (num, name) = stem.split_once('_').unwrap_or((stem, ""));
+            let version: i64 = num.parse().map_err(|_| {
+                anyhow::anyhow!(
+                    "migration file {file}: expected NNNN_name.sql or NNNN_name.down.sql"
+                )
+            })?;
+            let dup = if down {
+                downs.insert(version, (name.to_string(), text)).is_some()
+            } else {
+                ups.insert(version, Migration::new(version, name, text))
+                    .is_some()
+            };
+            if dup {
+                return Err(anyhow::anyhow!("two migration files for version {version}"));
+            }
+        }
+        for (version, (name, text)) in downs {
+            match ups.get_mut(&version) {
+                Some(m) if m.name == name => m.down = Some(text),
+                _ => {
+                    return Err(anyhow::anyhow!(
+                        "{version:04}_{name}.down.sql has no {version:04}_{name}.sql"
+                    ))
+                }
+            }
+        }
+        Ok(ups.into_values().collect())
+    }
+
+    /// Reads `NNNN_name.sql` (and `NNNN_name.down.sql`) files from a directory (WASM and process plugins ship
+    /// them in their pack).
     pub fn load_dir(dir: &Path) -> Result<Vec<Migration>> {
-        let mut out = Vec::new();
+        let mut files = Vec::new();
         for entry in std::fs::read_dir(dir)? {
             let path = entry?.path();
             let Some(file) = path.file_name().and_then(|f| f.to_str()) else {
                 continue;
             };
-            let Some(stem) = file.strip_suffix(".sql") else {
-                continue;
-            };
-            let (num, name) = stem.split_once('_').unwrap_or((stem, ""));
-            let version: i64 = num
-                .parse()
-                .map_err(|_| anyhow::anyhow!("migration file {file}: expected NNNN_name.sql"))?;
-            out.push(Migration::new(
-                version,
-                name,
-                std::fs::read_to_string(&path)?,
-            ));
+            if file.ends_with(".sql") {
+                files.push((file.to_string(), std::fs::read_to_string(&path)?));
+            }
         }
-        out.sort_by_key(|m| m.version);
-        Ok(out)
+        Migration::from_files(files.iter().map(|(f, t)| (f.as_str(), t.clone())))
+    }
+}
+
+/// The plugin's applied migrations, oldest first.
+pub(crate) async fn applied_migrations(
+    main: &SqlitePool,
+    id: &str,
+) -> Result<Vec<AppliedMigration>> {
+    let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "SELECT version, down FROM kernel_plugin_migrations WHERE plugin = ? ORDER BY version",
+    )
+    .bind(id)
+    .fetch_all(main)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(version, down)| AppliedMigration {
+            version,
+            reversible: down.is_some(),
+        })
+        .collect())
+}
+
+/// Undoes the plugin's applied migrations above `keep_through`, newest first, with their stored down scripts,
+/// all in one transaction. Each script passes the same static check and runs under the same authorizer
+/// policy as the migration did, so it can only touch the plugin's own tables. If any of them has no down
+/// script nothing is changed. Returns the versions undone.
+pub(crate) async fn revert_migrations(
+    main: &SqlitePool,
+    plugin_pool: &SqlitePool,
+    id: &str,
+    ns: std::sync::Arc<Namespace>,
+    keep_through: i64,
+) -> Result<Vec<i64>> {
+    let rows: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "SELECT version, down FROM kernel_plugin_migrations WHERE plugin = ? AND version > ? ORDER BY version DESC",
+    )
+    .bind(id)
+    .bind(keep_through)
+    .fetch_all(main)
+    .await?;
+    let irreversible: Vec<String> = rows
+        .iter()
+        .filter(|(_, d)| d.is_none())
+        .map(|(v, _)| v.to_string())
+        .collect();
+    if !irreversible.is_empty() {
+        return Err(KernelError::Conflict(format!(
+            "migrations {} of {id} have no down script",
+            irreversible.join(", ")
+        ))
+        .into());
+    }
+    for (_, down) in &rows {
+        if let Err(e) = check_sql_in(down.as_deref().unwrap_or_default(), &ns, SqlMode::Script) {
+            return Err(e.into());
+        }
+    }
+    let mut conn = plugin_pool.acquire().await?;
+    let guard = PolicyGuard::new(&mut conn, Policy::Plugin(ns.clone())).await?;
+    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let done = async {
+        let mut done = Vec::new();
+        for (version, down) in &rows {
+            guard.switch(Policy::Plugin(ns.clone()));
+            sqlx::Executor::execute(
+                &mut *conn,
+                sqlx::raw_sql(down.as_deref().unwrap_or_default()),
+            )
+            .await
+            .map_err(map_sql_err)?;
+            guard.switch(Policy::Kernel);
+            sqlx::query("DELETE FROM kernel_plugin_migrations WHERE plugin = ? AND version = ?")
+                .bind(id)
+                .bind(version)
+                .execute(&mut *conn)
+                .await?;
+            done.push(*version);
+        }
+        Ok::<_, anyhow::Error>(done)
+    }
+    .await;
+    match done {
+        Ok(done) => {
+            sqlx::query("COMMIT").execute(&mut *conn).await?;
+            drop(guard);
+            Ok(done)
+        }
+        Err(e) => {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+            Err(e)
+        }
     }
 }
 
@@ -397,6 +547,9 @@ impl PluginDb {
             }
             last = m.version;
             self.check(&m.sql, SqlMode::Script)?;
+            if let Some(d) = &m.down {
+                self.check(d, SqlMode::Script)?;
+            }
         }
         let k = self.ctx.kernel()?;
         let applied: HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>(
@@ -421,6 +574,17 @@ impl PluginDb {
                     ))
                     .into());
                 }
+                // A later version may add (or fix) the down script of an applied migration.
+                if let Some(d) = &m.down {
+                    sqlx::query(
+                        "UPDATE kernel_plugin_migrations SET down = ? WHERE plugin = ? AND version = ?",
+                    )
+                    .bind(d)
+                    .bind(self.ctx.id())
+                    .bind(m.version)
+                    .execute(&k.pool)
+                    .await?;
+                }
                 continue;
             }
             let mut conn = pool.acquire().await?;
@@ -430,12 +594,13 @@ impl PluginDb {
                 sqlx::Executor::execute(&mut *conn, sqlx::raw_sql(&m.sql)).await.map_err(map_sql_err)?;
                 guard.switch(Policy::Kernel);
                 sqlx::query(
-                    "INSERT INTO kernel_plugin_migrations (plugin, version, checksum, applied_at) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO kernel_plugin_migrations (plugin, version, checksum, applied_at, down) VALUES (?, ?, ?, ?, ?)",
                 )
                 .bind(self.ctx.id())
                 .bind(m.version)
                 .bind(&sum)
                 .bind(now_ms())
+                .bind(m.down.as_deref())
                 .execute(&mut *conn)
                 .await?;
                 Ok::<_, anyhow::Error>(())
@@ -719,6 +884,36 @@ mod tests {
         exec(&mut conn, "CREATE INDEX p_a_b__t_v ON p_a_b__t (v)")
             .await
             .unwrap();
+        // TEXT PRIMARY KEY and UNIQUE make implicit indexes (sqlite_autoindex_<table>_<n>): allowed on the
+        // plugin's own tables, and they work.
+        exec(
+            &mut conn,
+            "CREATE TABLE p_a_b__k (k TEXT PRIMARY KEY, u TEXT UNIQUE, v TEXT, UNIQUE (v, u))",
+        )
+        .await
+        .unwrap();
+        exec(
+            &mut conn,
+            "INSERT INTO p_a_b__k (k, u, v) VALUES ('a', 'x', 'y')",
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            exec(&mut conn, "INSERT INTO p_a_b__k (k, u, v) VALUES ('a', 'z', 'w')").await,
+            Err(sqlx::Error::Database(d)) if d.message().contains("UNIQUE")
+        ));
+        exec(&mut conn, "ALTER TABLE p_a_b__k ADD COLUMN w TEXT")
+            .await
+            .unwrap();
+        exec(&mut conn, "DROP TABLE p_a_b__k").await.unwrap();
+        // The name itself stays SQLite's: a plugin cannot make an index called that.
+        let e = exec(
+            &mut conn,
+            "CREATE INDEX sqlite_autoindex_p_a_b__t_9 ON p_a_b__t (v)",
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("reserved"), "{e}");
         exec(&mut conn, "INSERT INTO p_a_b__t (v) VALUES ('x')")
             .await
             .unwrap();
@@ -739,6 +934,7 @@ mod tests {
             "INSERT INTO p_a_b__t (v) SELECT secret FROM trades",
             "DELETE FROM kernel_kv",
             "CREATE TABLE other (id INTEGER)",
+            "CREATE TABLE other_k (k TEXT PRIMARY KEY)",
             "CREATE INDEX p_a_b__i ON trades (id)",
             "ALTER TABLE trades ADD COLUMN x TEXT",
             "DROP TABLE trades",

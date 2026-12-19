@@ -4,6 +4,7 @@ import { definePlugin, usePlugin, useT } from "@sealpilot/plugin-client";
 import { useEffect, useState } from "react";
 import { dateTime } from "../../../web/src/format";
 import { strings } from "./i18n";
+import "./mcp.css";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

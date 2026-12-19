@@ -4,6 +4,7 @@ import { definePlugin, useHostEnv, useT } from "@sealpilot/plugin-client";
 import { useEffect, useState } from "react";
 import { api, errorText, FeatureRow, FeatureTab, type RowProps } from "../../ai-all/client/kit";
 import { strings } from "./i18n";
+import "./coach.css";
 
 type CoachChange = { field: string; from: unknown; to: unknown; reason: string };
 type Proposal = { summary: string; changes: CoachChange[]; rejected: { field: string; why: string }[]; trades: number; model: string; created_at: number };
