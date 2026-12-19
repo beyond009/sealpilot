@@ -63,11 +63,17 @@ fn tools() -> Vec<Tool> {
     }]
 }
 
+fn direct() -> Direct {
+    Direct {
+        client: reqwest::Client::new(),
+        api_key: "KEY-123".into(),
+    }
+}
+
 fn cfg(protocol: Protocol, base: &str) -> Config {
     Config {
         protocol,
         base_url: format!("{base}/"),
-        api_key: "KEY-123".into(),
         model: "m1".into(),
         max_tokens: 0,
         timeout: Duration::from_secs(5),
@@ -78,7 +84,7 @@ async fn run(c: &Config) -> Answer {
     let used = Mutex::new(Usage::default());
     let meter = |u: Usage| *used.lock().unwrap() += u;
     let ans = ask(
-        &reqwest::Client::new(),
+        &direct(),
         c,
         "You are a test.",
         &[Turn {
@@ -220,7 +226,7 @@ async fn errors_carry_the_service_message_and_no_key() {
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     let c = cfg(Protocol::OpenAi, &format!("http://{addr}"));
-    let e = complete(&reqwest::Client::new(), &c, "s", "p", &|| Ok(()), &|_| {})
+    let e = complete(&direct(), &c, "s", "p", &|| Ok(()), &|_| {})
         .await
         .unwrap_err();
     let text = e.to_string();
@@ -236,7 +242,7 @@ async fn errors_carry_the_service_message_and_no_key() {
 async fn gate_stops_before_any_request() {
     let c = cfg(Protocol::OpenAi, "http://127.0.0.1:9");
     let e = complete(
-        &reqwest::Client::new(),
+        &direct(),
         &c,
         "s",
         "p",
@@ -277,11 +283,11 @@ async fn model_lists() {
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     let base = format!("http://{addr}");
-    let ids = list_models(&reqwest::Client::new(), &cfg(Protocol::OpenAi, &base))
+    let ids = list_models(&direct(), &cfg(Protocol::OpenAi, &base))
         .await
         .unwrap();
     assert_eq!(ids, ["a-model", "b-model"]);
-    let ids = list_models(&reqwest::Client::new(), &cfg(Protocol::Gemini, &base))
+    let ids = list_models(&direct(), &cfg(Protocol::Gemini, &base))
         .await
         .unwrap();
     assert_eq!(

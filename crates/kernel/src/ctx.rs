@@ -632,6 +632,16 @@ impl Ctx {
         crate::stores::Trades::new(self.clone())
     }
 
+    /// Notes, plans, rules, alerts and the live view, as far as the grants allow (see [`crate::Journal`]).
+    pub fn journal(&self) -> crate::journal::Journal {
+        crate::journal::Journal::new(self.clone())
+    }
+
+    /// A row of the app's `settings` table this official plugin took over (see `legacy::SETTINGS_ROWS`).
+    pub fn legacy_setting(&self, key: &str) -> Result<crate::legacy::LegacySetting> {
+        crate::legacy::LegacySetting::open(self, key)
+    }
+
     /// The account list (`read:accounts`); labels masked without `read:accounts.labels`.
     pub fn accounts(&self) -> crate::stores::Accounts {
         crate::stores::Accounts::new(self.clone())

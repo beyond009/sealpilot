@@ -302,3 +302,31 @@ export const ALERTS: AlertRow[] = [
   { id: 2, ts: NOW - 4 * DAY, rule: "loss_cap", text: "Closed DOGE long lost 84 (limit 50).", advice: null },
   { id: 1, ts: NOW - 6 * DAY, rule: "daily_limit", text: "Daily loss limit reached (−152 of 150). New trades today break the rule.", advice: null },
 ];
+
+/** Whether the demo's iPhone Health is connected (the AI page's Health card turns it off and on). */
+export const HEALTH = { on: true };
+
+/** iPhone Health: a week of made-up mornings. */
+export function demoHealth() {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const sleep = [372, 445, 318, 468, 401, 289, 430];
+  const days = sleep.map((m, i) => ({
+    day: today - i,
+    date: new Date((today - i) * 86_400_000).toISOString().slice(0, 10),
+    ts: (today - i) * 86_400_000 + 8.5 * 3_600_000,
+    sleep_min: m,
+    hrv_ms: [38, 52, 31, 55, 47, 29, 50][i],
+    resting_hr: [61, 56, 64, 55, 57, 66, 56][i],
+    steps: [8412, 10230, 4120, 12011, 7310, 3302, 9876][i],
+  }));
+  return HEALTH.on
+    ? {
+        token_set: true,
+        last_at: days[0].ts,
+        last_raw: '{"sleep":"1 hr 32 min\\n2 hr 6 min\\n2 hr 34 min","hrv":"38 ms","resting_hr":"61 count/min","steps":"8,412"}',
+        last_parsed: { day: days[0].date, sleep_min: 372, hrv_ms: 38, resting_hr: 61, steps: 8412, dropped: [] },
+        days,
+        app_url: null,
+      }
+    : { token_set: false, last_at: null, last_raw: null, last_parsed: null, days: [], app_url: null };
+}

@@ -1,0 +1,22 @@
+[package]
+name = "sealpilot-plugin-ai-all"
+description = "The model providers (llm.*), the AI features (ai.*) and the MCP connector, for the app to link in one line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-plugin-llm-openai-compat = { path = "../llm-openai-compat" }
+sealpilot-plugin-llm-anthropic = { path = "../llm-anthropic" }
+sealpilot-plugin-llm-gemini = { path = "../llm-gemini" }
+sealpilot-plugin-ai-chat = { path = "../ai-chat" }
+sealpilot-plugin-ai-review = { path = "../ai-review" }
+sealpilot-plugin-ai-daily = { path = "../ai-daily" }
+sealpilot-plugin-ai-weekly = { path = "../ai-weekly" }
+sealpilot-plugin-ai-alert-advice = { path = "../ai-alert-advice" }
+sealpilot-plugin-ai-coach = { path = "../ai-coach" }
+sealpilot-plugin-ai-precedent = { path = "../ai-precedent" }
+sealpilot-plugin-ai-mind = { path = "../ai-mind" }
+sealpilot-plugin-mcp-server = { path = "../mcp-server" }

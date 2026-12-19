@@ -1,4 +1,42 @@
-// Demo answers for the plugin manager (/api/kernel/*) and the built-in plugin's rpc. State lives until reload.
+// Demo answers for the plugin manager (/api/kernel/*) and the built-in plugins' routes. State lives until reload.
+// Each built-in plugin with a browser part may bring plugins/<dir>/client/demo.ts (default export: PluginDemo):
+// its entry on the Plugins page and its answers under /api/p/<id>/. They are gathered here for the demo build.
+import type { AiView, RuleSettings } from "../api";
+
+type Localized = { zh: string; en: string };
+
+/** A built-in plugin in the demo: what the Plugins page and the page's plugin host are told about it. */
+export interface PluginDemo {
+  id: string;
+  name: Localized;
+  description: Localized;
+  /** The permissions as the Plugins page lists them. */
+  permissions: { permission: string; risk: "low" | "medium" | "high" }[];
+  ui: string[];
+  remote: string[];
+  listen?: string[];
+  emit?: string[];
+  /** Why the plugin uses the model (llm:use). */
+  purpose?: Localized;
+  /** The plugin's switch in the owner's AI settings: the demo answers rpc feature and set_feature with it. */
+  feature?: string;
+  /** Answers `${method} ${path}` under /api/p/<id> (path "/mind", "/rpc/settings"); undefined: not handled. */
+  route?(key: string, q: URLSearchParams, body: Record<string, unknown>, env: DemoEnv): unknown;
+}
+
+/** The made-up state of the demo page that plugin demos may use. */
+export interface DemoEnv {
+  ai(): AiView;
+  setAi(v: AiView): void;
+  rules(): RuleSettings;
+  setRules(r: RuleSettings): void;
+  /** A newline-delimited JSON answer (a streamed chat). */
+  ndjson(lines: unknown[]): unknown;
+  /** Refuses politely (the demo reaches no service). */
+  refuse(msg?: string): never;
+}
+
+const DEMOS: PluginDemo[] = Object.values(import.meta.glob<{ default: PluginDemo }>("../../../plugins/*/client/demo.ts", { eager: true })).map((m) => m.default);
 const NOW = Date.now();
 const DAY = 86_400_000;
 
@@ -102,7 +140,52 @@ const stats = (): Plugin => ({
   client: null,
 });
 
-let plugins: Plugin[] = [health(), stats()];
+const official = (d: PluginDemo): Plugin => ({
+  id: d.id,
+  name: d.name,
+  description: d.description,
+  version: "1.0.0",
+  kind: "builtin",
+  trust: "official",
+  default_on: true,
+  status: { state: "active" },
+  enabled: true,
+  auto_disabled: false,
+  failures: 0,
+  last_error: null,
+  permissions: d.permissions,
+  events: { listen: d.listen ?? [], emit: d.emit ?? [], waterfall: [], answer: [] },
+  llm: d.purpose ? { purpose: d.purpose } : null,
+  inject: { required: [], optional: [] },
+  config: null,
+  secret_fields: [],
+  config_schema: null,
+  hook: null,
+  extensions: { effects: d.permissions.map((p) => p.permission), live_effects: d.permissions.length, live_tasks: 0, routes: 1, hooks: 0, handlers: d.listen?.length ?? 0, services: [], ui: d.ui, rpc: d.remote, tables: [] },
+  client: { bundle: `/plugins/${d.id}/client.js`, sandbox: false },
+});
+
+let plugins: Plugin[] = [health(), ...DEMOS.map(official), stats()];
+
+/** The AI feature rpcs, answered from the owner's demo AI settings as the server would. */
+function featureRpc(d: PluginDemo, method: string, b: Record<string, unknown>, env: DemoEnv): unknown {
+  const f = d.feature as keyof AiView["settings"]["features"];
+  const view = () => {
+    const s = env.ai().settings;
+    const settings = f === "weekly_review" ? { weekly_day: s.weekly_day } : f === "alert_advice" ? { alert_hourly_limit: s.alert_hourly_limit } : {};
+    return { on: s.enabled && s.features[f], ai_on: s.enabled, model: s.model, settings, ready: true, why: null };
+  };
+  if (method === "feature") return view();
+  if (method !== "set_feature") return undefined;
+  const ai = env.ai();
+  let s = { ...ai.settings, ...((b.settings as object) ?? {}) };
+  // With AI off, the switches left from before do not come back on with this one.
+  const base = s.enabled ? s.features : (Object.fromEntries(Object.keys(s.features).map((k) => [k, false])) as typeof s.features);
+  const features = { ...base, [f]: typeof b.on === "boolean" ? b.on : s.enabled && s.features[f] };
+  s = { ...s, features, enabled: Object.values(features).some(Boolean) };
+  env.setAi({ ...ai, settings: s });
+  return view();
+}
 let devMode = false;
 
 export class DemoRefused extends Error {}
@@ -429,10 +512,18 @@ function marketRoute(key: string, b: Record<string, unknown>): unknown {
 }
 
 /** Returns undefined when the path is not a plugin route. */
-export function pluginRoute(method: string, path: string, q: URLSearchParams, b: Record<string, unknown>): unknown {
+export function pluginRoute(method: string, path: string, q: URLSearchParams, b: Record<string, unknown>, env: DemoEnv): unknown {
   const key = `${method} ${path}`;
   const mk = marketRoute(key, b ?? {});
   if (mk !== undefined) return mk;
+  const own = /^\/p\/([^/]+)(\/.*)$/.exec(path);
+  const demo = own && DEMOS.find((d) => d.id === own[1]);
+  if (own && demo) {
+    if (!plugins.some((p) => p.id === demo.id && p.enabled)) throw Object.assign(new DemoRefused("not found"), { status: 404 });
+    const rpc = /^\/rpc\/(\w+)$/.exec(own[2]);
+    const r = rpc && demo.feature && method === "POST" ? featureRpc(demo, rpc[1], b, env) : undefined;
+    return r !== undefined ? r : demo.route?.(`${method} ${own[2]}`, q, b, env);
+  }
   if (key === "GET /kernel/plugins")
     return { plugins: devMode ? plugins : plugins.filter((p) => p.trust !== "developer"), services: [{ kind: "health", name: "ios-shortcut", provider: "health.ios-shortcut" }], dev_mode: devMode, rejected: [] };
   if (key === "GET /kernel/client-plugins")
@@ -440,7 +531,15 @@ export function pluginRoute(method: string, path: string, q: URLSearchParams, b:
       plugins: plugins
         .filter((p) => p.enabled && p.client)
         .map((p) => ({
-          manifest: { id: p.id, name: p.name, version: p.version, sandbox: false, permissions: { ui: ["settings.section"] }, events: { listen: [] }, client: { remote: ["status"] } },
+          manifest: {
+            id: p.id,
+            name: p.name,
+            version: p.version,
+            sandbox: false,
+            permissions: { ui: (p.extensions as { ui: string[] }).ui },
+            events: { listen: (p.events as { listen: string[] }).listen },
+            client: { remote: (p.extensions as { rpc: string[] }).rpc },
+          },
           bundle: (p.client as { bundle: string }).bundle,
           trust: p.trust,
           inject: [],

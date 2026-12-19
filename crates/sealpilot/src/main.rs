@@ -1,6 +1,5 @@
 //! SealPilot server: API + embedded web UI + (later) the live monitor, one SQLite file.
 
-mod ai;
 mod api;
 mod auth;
 mod bench;
@@ -9,7 +8,6 @@ mod crypto;
 mod custom_rules;
 mod history_api;
 mod journal;
-mod mcp;
 mod monitor;
 mod plug;
 mod push;
@@ -30,6 +28,7 @@ use tokio::sync::Mutex;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 // Built-in plugins register themselves at link time; this keeps them linked.
+use sealpilot_plugin_ai_all as _;
 use sealpilot_plugin_health_ios_shortcut as _;
 
 /// The page's Content-Security-Policy. The script hash is the plugin sandbox bootstrap
@@ -173,30 +172,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(journal::get_tags).put(journal::put_tags),
         )
         .route("/journal/tags/rename", post(journal::rename_tag))
-        .route("/ai/settings", get(ai::get_settings).put(ai::put_settings))
-        .route("/ai/test", post(ai::test))
-        .route("/ai/models", post(ai::models))
-        .route("/ai/ask", post(ai::ask))
-        .route("/ai/ask/stream", post(ai::ask_stream))
-        .route("/ai/rules/suggest", post(ai::coach::suggest))
-        .route("/ai/precedents", get(ai::precedent::list))
-        .route("/mind", get(ai::mind::get))
-        .route("/mind/checkin", axum::routing::put(ai::mind::put_checkin))
-        .route("/health", get(ai::health::get))
+        .route("/health", get(plug::health::get))
         .route(
             "/health/token",
-            post(ai::health::new_token).delete(ai::health::delete_token),
+            post(plug::health::new_token).delete(plug::health::delete_token),
         )
-        .route("/ai/precedents/preview", post(ai::precedent::preview))
-        .route("/ai/review", get(ai::review_get).post(ai::review_post))
-        .route("/ai/weekly", post(ai::weekly))
-        .route("/mcp", get(mcp::get_settings).put(mcp::put_settings))
-        .route("/mcp/token", post(mcp::new_token).delete(mcp::delete_token))
         .route(
             "/report",
             get(history_api::report_preview).post(history_api::report_send),
         )
-        .nest("/kernel", plug::api::routes())
+        .nest("/kernel", plug::api::routes().merge(plug::llm::routes()))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -208,18 +193,20 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .nest("/api", api)
         // The MCP connector for outside agents: its own token, no session cookie.
-        .route("/mcp", get(mcp::get).post(mcp::post))
-        .route("/mcp/{token}", get(mcp::get).post(mcp::post_with_token))
+        .route("/mcp", axum::routing::any(plug::mcp_alias))
+        .route("/mcp/{token}", axum::routing::any(plug::mcp_alias))
         // iPhone Health, sent by a Shortcut: its own token, no session cookie, a small body.
         .route(
             "/hook/health",
-            post(ai::health::hook)
-                .layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
+            post(plug::health::hook).layer(axum::extract::DefaultBodyLimit::max(
+                plug::health::BODY_LIMIT,
+            )),
         )
         .route(
             "/hook/health/{token}",
-            post(ai::health::hook_with_token)
-                .layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
+            post(plug::health::hook_with_token).layer(axum::extract::DefaultBodyLimit::max(
+                plug::health::BODY_LIMIT,
+            )),
         )
         // Plugin browser bundles, for enabled plugins only.
         .route("/plugins/{id}/{*file}", get(plug::api::bundle))
@@ -849,12 +836,12 @@ mod tests {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-        (format!("http://{addr}/v1"), seen)
+        // `m<port>.test`: a public name to every check, sent to the local server by the test transport.
+        (format!("https://m{}.test/v1", addr.port()), seen)
     }
 
     #[tokio::test]
     async fn ai_settings_key_and_ask() {
-        crate::ai::ALLOW_LOCAL.store(true, std::sync::atomic::Ordering::Relaxed);
         let (app, state, _d) = app().await;
         let (_, _, cookie) = call(
             &app,
@@ -868,6 +855,7 @@ mod tests {
         // An account with a private label and one losing BTC trade.
         sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'MY-PRIVATE-LABEL', 'okx', '', 0)")
             .execute(&state.db).await.unwrap();
+        state.plug.labels.refresh(&state.db).await;
         let trip = sealpilot_core::Trip {
             key: "k1".into(),
             inst: "BTC-USDT-SWAP".into(),
@@ -892,14 +880,14 @@ mod tests {
             .bind(trip.opened_ms).bind(trip.closed_ms).bind(serde_json::to_string(&trip).unwrap())
             .execute(&state.db).await.unwrap();
 
-        let (st, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
+        let (st, v, _) = call(&app, "GET", "/api/kernel/llm", json!({}), Some(&c)).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["settings"]["enabled"], false, "off by default");
         assert_eq!(v["key_set"], false);
         let (st, v, _) = call(
             &app,
             "POST",
-            "/api/ai/ask",
+            "/api/p/ai.chat/ask",
             json!({"messages": [{"role": "user", "content": "hi"}]}),
             Some(&c),
         )
@@ -917,7 +905,7 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "PUT",
-            "/api/ai/settings",
+            "/api/kernel/llm",
             json!({"settings": set, "api_key": "sk-test-KEY"}),
             Some(&c),
         )
@@ -934,7 +922,7 @@ mod tests {
             .unwrap();
         assert!(!stored.contains("sk-test-KEY"), "the key is sealed");
 
-        let (st, v, _) = call(&app, "POST", "/api/ai/ask",
+        let (st, v, _) = call(&app, "POST", "/api/p/ai.chat/ask",
             json!({"messages": [{"role": "user", "content": "How do my BTC longs do?"}], "lang": "en"}), Some(&c)).await;
         assert_eq!(st, StatusCode::OK, "{v}");
         assert_eq!(v["text"], "BTC longs lost 40.");
@@ -957,7 +945,7 @@ mod tests {
                 "{tool_result}"
             );
         }
-        let (_, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
+        let (_, v, _) = call(&app, "GET", "/api/kernel/llm", json!({}), Some(&c)).await;
         assert_eq!(v["usage"]["today_requests"], 2);
 
         // The streaming form reports each lookup, then the answer.
@@ -967,7 +955,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/api/ai/ask/stream")
+                    .uri("/api/p/ai.chat/ask/stream")
                     .header("content-type", "application/json")
                     .header("cookie", &c)
                     .body(Body::from(
@@ -1000,7 +988,7 @@ mod tests {
         let (st, _, _) = call(
             &app,
             "POST",
-            "/api/ai/review",
+            "/api/p/ai.review/review",
             json!({"account": 1, "key": "k1"}),
             Some(&c),
         )
@@ -1010,7 +998,7 @@ mod tests {
         call(
             &app,
             "PUT",
-            "/api/ai/settings",
+            "/api/kernel/llm",
             json!({"settings": set}),
             Some(&c),
         )
@@ -1018,7 +1006,7 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "POST",
-            "/api/ai/review",
+            "/api/p/ai.review/review",
             json!({"account": 1, "key": "k1", "lang": "en"}),
             Some(&c),
         )
@@ -1028,7 +1016,7 @@ mod tests {
         let (_, v, _) = call(
             &app,
             "GET",
-            "/api/ai/review?account=1&key=k1&lang=en",
+            "/api/p/ai.review/review?account=1&key=k1&lang=en",
             json!({}),
             Some(&c),
         )
@@ -1100,7 +1088,7 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "PUT",
-            "/api/mind/checkin",
+            "/api/p/ai.mind/checkin",
             json!({"mood": 2, "sleep": 1, "stress": 5, "tags": ["tired", " tired "], "note": "MY-PRIVATE-LABEL is down again"}),
             Some(&c),
         )
@@ -1110,29 +1098,29 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "PUT",
-            "/api/mind/checkin",
+            "/api/p/ai.mind/checkin",
             json!({"mood": 9, "sleep": 1, "stress": 1}),
             Some(&c),
         )
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
-        let (_, v, _) = call(&app, "GET", "/api/mind", json!({}), Some(&c)).await;
+        let (_, v, _) = call(&app, "GET", "/api/p/ai.mind/mind", json!({}), Some(&c)).await;
         assert_eq!(v["today"]["mood"], 2, "{v}");
         let calm =
             json!({"messages": [{"role": "user", "content": "I keep losing"}], "mode": "calm"});
-        let (st, _, _) = call(&app, "POST", "/api/ai/ask", calm.clone(), Some(&c)).await;
+        let (st, _, _) = call(&app, "POST", "/api/p/ai.mind/ask", calm.clone(), Some(&c)).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "off until switched on");
         set["features"]["mind"] = json!(true);
         call(
             &app,
             "PUT",
-            "/api/ai/settings",
+            "/api/kernel/llm",
             json!({"settings": set}),
             Some(&c),
         )
         .await;
         seen.lock().unwrap().clear();
-        let (st, v, _) = call(&app, "POST", "/api/ai/ask", calm, Some(&c)).await;
+        let (st, v, _) = call(&app, "POST", "/api/p/ai.mind/ask", calm, Some(&c)).await;
         assert_eq!(st, StatusCode::OK, "{v}");
         {
             let sent = serde_json::to_string(&*seen.lock().unwrap()).unwrap();
@@ -1159,7 +1147,7 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "PUT",
-            "/api/ai/settings",
+            "/api/kernel/llm",
             json!({"settings": set}),
             Some(&c),
         )
@@ -1168,7 +1156,7 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "POST",
-            "/api/ai/test",
+            "/api/kernel/llm/test",
             json!({"settings": set}),
             Some(&c),
         )
@@ -1182,7 +1170,7 @@ mod tests {
         call(
             &app,
             "PUT",
-            "/api/ai/settings",
+            "/api/kernel/llm",
             json!({"settings": set}),
             Some(&c),
         )
@@ -1190,7 +1178,7 @@ mod tests {
         let (st, v, _) = call(
             &app,
             "POST",
-            "/api/ai/ask",
+            "/api/p/ai.chat/ask",
             json!({"messages": [{"role": "user", "content": "again"}]}),
             Some(&c),
         )
@@ -1233,19 +1221,34 @@ mod tests {
         let c = cookie.unwrap();
         sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'MY-PRIVATE-LABEL', 'okx', '', 0)")
             .execute(&state.db).await.unwrap();
+        state.plug.labels.refresh(&state.db).await;
         let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
         // Off by default.
         let (st, _) = rpc(&app, "/mcp", Some("x"), init.clone()).await;
         assert_eq!(st, StatusCode::NOT_FOUND);
-        let (st, v, _) = call(&app, "PUT", "/api/mcp", json!({"enabled": true}), Some(&c)).await;
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/mcp.server/rpc/set_enabled",
+            json!({"enabled": true}),
+            Some(&c),
+        )
+        .await;
         assert_eq!(
             (st, v["token_set"].as_bool()),
             (StatusCode::OK, Some(false))
         );
         let (st, _) = rpc(&app, "/mcp", Some("x"), init.clone()).await;
         assert_eq!(st, StatusCode::UNAUTHORIZED, "no token yet");
-        let (_, v, _) = call(&app, "POST", "/api/mcp/token", json!({}), Some(&c)).await;
+        let (_, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/mcp.server/rpc/new_token",
+            json!({}),
+            Some(&c),
+        )
+        .await;
         let token = v["token"].as_str().unwrap().to_string();
         assert!(token.starts_with("spm_"));
         let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'mcp'")
@@ -1253,7 +1256,14 @@ mod tests {
             .await
             .unwrap();
         assert!(!stored.contains(&token[4..]), "only a hash is stored");
-        let (_, v, _) = call(&app, "GET", "/api/mcp", json!({}), Some(&c)).await;
+        let (_, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/mcp.server/rpc/settings",
+            json!({}),
+            Some(&c),
+        )
+        .await;
         assert!(v.get("token").is_none());
 
         let (st, _) = rpc(&app, "/mcp", Some("spm_wrong"), init.clone()).await;
@@ -1270,13 +1280,14 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::ACCEPTED);
-        let (_, v) = rpc(
+        let (st, v) = rpc(
             &app,
             &format!("/mcp/{token}"),
             None,
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
         )
         .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
         let names: Vec<&str> = v["result"]["tools"]
             .as_array()
             .unwrap()
@@ -1314,17 +1325,430 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::FORBIDDEN);
-        let (_, v, _) = call(&app, "GET", "/api/mcp", json!({}), Some(&c)).await;
+        let (_, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/mcp.server/rpc/settings",
+            json!({}),
+            Some(&c),
+        )
+        .await;
         assert_eq!(v["calls_30_days"], 2);
-        let (_, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
+        let (_, v, _) = call(&app, "GET", "/api/kernel/llm", json!({}), Some(&c)).await;
         assert_eq!(
             v["usage"]["today_requests"], 0,
             "MCP calls are not model requests"
         );
         // Revoking the token locks it out.
-        call(&app, "DELETE", "/api/mcp/token", json!({}), Some(&c)).await;
+        call(
+            &app,
+            "POST",
+            "/api/p/mcp.server/rpc/delete_token",
+            json!({}),
+            Some(&c),
+        )
+        .await;
         let (st, _) = rpc(&app, "/mcp", Some(&token), init).await;
         assert_eq!(st, StatusCode::UNAUTHORIZED);
+    }
+
+    /// A stand-in OpenAI-protocol model that always answers `answer`; returns its address and the bodies.
+    async fn scripted_model(answer: String) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+        let seen: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+        let s2 = seen.clone();
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let seen = s2.clone();
+                let answer = answer.clone();
+                async move {
+                    seen.lock().unwrap().push(body);
+                    Json(json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": answer}}],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": 5}}))
+                }
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        (format!("https://m{}.test/v1", addr.port()), seen)
+    }
+
+    async fn wait_for(
+        mut f: impl FnMut() -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>,
+    ) -> bool {
+        for _ in 0..200 {
+            if f().await {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        false
+    }
+
+    /// Every AI plugin goes through the kernel: none of them lets an account label reach the model.
+    #[tokio::test]
+    async fn ai_plugins_never_send_labels() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'MY-PRIVATE-LABEL', 'okx', '', 0)")
+            .execute(&state.db).await.unwrap();
+        state.plug.labels.refresh(&state.db).await;
+        // 24 losing BTC longs and 24 winning ETH shorts over the last weeks; notes that quote the label.
+        let now = now_ms();
+        for i in 0..48i64 {
+            let btc = i % 2 == 0;
+            let opened = now - (i + 1) * 6 * 3_600_000;
+            let net = if btc { -50.0 } else { 30.0 };
+            let trip = sealpilot_core::Trip {
+                key: format!("k{i}"),
+                inst: if btc {
+                    "BTC-USDT-SWAP"
+                } else {
+                    "ETH-USDT-SWAP"
+                }
+                .into(),
+                base: if btc { "BTC" } else { "ETH" }.into(),
+                dir: if btc {
+                    sealpilot_core::Dir::Long
+                } else {
+                    sealpilot_core::Dir::Short
+                },
+                opened_ms: opened,
+                closed_ms: opened + 3_600_000,
+                entry_px: 100.0,
+                exit_px: if btc { 95.0 } else { 97.0 },
+                max_qty: 10.0,
+                notional: 1000.0,
+                gross: net,
+                fee: 0.0,
+                funding: 0.0,
+                net,
+                liquidated: false,
+                carried: false,
+                leverage: Some(10.0),
+                facts: None,
+            };
+            sqlx::query("INSERT INTO trips (account_id, key, source, opened_ms, closed_ms, net, data) VALUES (1, ?, 'test', ?, ?, ?, ?)")
+                .bind(&trip.key).bind(trip.opened_ms).bind(trip.closed_ms).bind(net).bind(serde_json::to_string(&trip).unwrap())
+                .execute(&state.db).await.unwrap();
+            sqlx::query("INSERT INTO trip_notes (account_id, trip_key, note, tags, plan, updated_at) VALUES (1, ?, 'MY-PRIVATE-LABEL again', '[\"fomo\"]', 0, 0)")
+                .bind(&trip.key).execute(&state.db).await.unwrap();
+        }
+        let answer = json!({"summary": "Tighter loss cap.", "changes": [{"field": "max_loss_usd", "value": 40, "reason": "losses run long"}]}).to_string();
+        let (base, seen) = scripted_model(answer).await;
+        let set = json!({"enabled": true, "preset": "custom", "protocol": "openai", "base_url": base, "model": "m",
+            "features": {"ask": true, "trade_review": true, "daily_note": true, "weekly_review": true, "alert_advice": true,
+                "rule_coach": true, "precedent": true, "mind": true}});
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/kernel/llm",
+            json!({"settings": set, "api_key": "sk-test-KEY"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+
+        // ai.coach: a checked proposal; nothing is written until the owner applies it.
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.coach/suggest",
+            json!({"lang": "en"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["changes"][0]["field"], "max_loss_usd", "{v}");
+        let (_, r, _) = call(&app, "GET", "/api/settings/rules", json!({}), Some(&c)).await;
+        assert_ne!(r["max_loss_usd"], 40.0);
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.coach/apply",
+            json!({"changes": [{"field": "max_loss_usd", "to": 40}]}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let (_, r, _) = call(&app, "GET", "/api/settings/rules", json!({}), Some(&c)).await;
+        assert_eq!(r["max_loss_usd"], 40.0);
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.coach/apply",
+            json!({"changes": [{"field": "max_loss_usd", "to": -5}]}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "values are checked again");
+
+        // ai.weekly and ai.daily.
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.weekly/weekly",
+            json!({"send": false}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert!(
+            v["title"].as_str().unwrap().contains("weekly review"),
+            "{v}"
+        );
+        assert!(plug::daily_note(&state, now).await.is_some());
+
+        // ai.alert-advice: on rule.broken, advice is written onto the stored alert.
+        let msg = json!({"account": "MY-PRIVATE-LABEL", "inst": "BTC-USDT-SWAP"});
+        sqlx::query("INSERT INTO alerts (ts, rule, key, message, text) VALUES (?, 'no_stop', 'no_stop|1|BTC', ?, 'MY-PRIVATE-LABEL: BTC has no stop')")
+            .bind(now_ms()).bind(msg.to_string()).execute(&state.db).await.unwrap();
+        state
+            .kernel
+            .emit(sealpilot_kernel::events::RuleBroken {
+                account: 1,
+                key: None,
+                rule_id: "no_stop".into(),
+                severity: sealpilot_kernel::events::Severity::Warn,
+                message: "[account]: BTC has no stop".into(),
+            })
+            .await
+            .unwrap();
+        let db = state.db.clone();
+        assert!(
+            wait_for(|| {
+                let db = db.clone();
+                Box::pin(async move {
+                    sqlx::query_scalar::<_, Option<String>>("SELECT advice FROM alerts LIMIT 1")
+                        .fetch_one(&db)
+                        .await
+                        .ok()
+                        .flatten()
+                        .is_some()
+                })
+            })
+            .await,
+            "advice written"
+        );
+
+        // ai.precedent: a fresh BTC long, like the losing ones, is judged once and gets a note.
+        let opened = now_ms() - 60_000;
+        state
+            .kernel
+            .emit(sealpilot_kernel::events::TradeOpened {
+                account: 1,
+                key: format!("1|BTC-USDT-SWAP|long|{opened}"),
+                base: "BTC".into(),
+                dir: sealpilot_kernel::events::Dir::Long,
+                opened_ms: opened,
+                entry_px: 100.0,
+                qty: 10.0,
+                notional: 1000.0,
+                leverage: Some(10.0),
+            })
+            .await
+            .unwrap();
+        let db = state.db.clone();
+        assert!(
+            wait_for(|| {
+                let db = db.clone();
+                Box::pin(async move {
+                    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM ai_precedents")
+                        .fetch_one(&db)
+                        .await
+                        .unwrap_or(0)
+                        == 1
+                })
+            })
+            .await,
+            "opening judged"
+        );
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/p/ai.precedent/precedents",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(v["items"][0]["result"]["bad"], true, "{v}");
+        let db = state.db.clone();
+        assert!(
+            wait_for(|| {
+                let db = db.clone();
+                Box::pin(async move {
+                    sqlx::query_scalar::<_, i64>("SELECT sent FROM ai_precedents")
+                        .fetch_one(&db)
+                        .await
+                        .unwrap_or(0)
+                        == 1
+                })
+            })
+            .await,
+            "precedent note sent"
+        );
+
+        // Review and the calm-down chat, for completeness.
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.review/review",
+            json!({"account": 1, "key": "k0", "lang": "en"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.mind/ask",
+            json!({"messages": [{"role": "user", "content": "MY-PRIVATE-LABEL is killing me"}]}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+
+        let sent = serde_json::to_string(&*seen.lock().unwrap()).unwrap();
+        assert!(
+            seen.lock().unwrap().len() >= 7,
+            "{}",
+            seen.lock().unwrap().len()
+        );
+        assert!(
+            !sent.contains("MY-PRIVATE-LABEL"),
+            "a label reached the model"
+        );
+        assert!(
+            !sent.contains("sk-test-KEY"),
+            "the key is never in a prompt"
+        );
+        // Usage is recorded under each feature's name.
+        let features: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT feature FROM ai_usage ORDER BY feature")
+                .fetch_all(&state.db)
+                .await
+                .unwrap();
+        for f in [
+            "alert_advice",
+            "daily_note",
+            "mind",
+            "precedent",
+            "rule_coach",
+            "trade_review",
+            "weekly_review",
+        ] {
+            assert!(features.iter().any(|x| x == f), "{f} in {features:?}");
+        }
+    }
+
+    /// Turning a feature plugin off takes its routes and its browser part away; on brings them back.
+    #[tokio::test]
+    async fn ai_chat_hot_toggle() {
+        let (app, _state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let ask = json!({"messages": [{"role": "user", "content": "hi"}]});
+        let listed = |v: &Value| {
+            v["plugins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["manifest"]["id"] == "ai.chat")
+        };
+        let bundle_built = std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../web/dist/plugins/ai.chat/client.js"
+        ))
+        .exists();
+        let (st, _, _) = call(&app, "POST", "/api/p/ai.chat/ask", ask.clone(), Some(&c)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "mounted; AI is off");
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/kernel/client-plugins",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(listed(&v), bundle_built);
+
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/kernel/plugins/ai.chat/disable",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, _) = call(&app, "POST", "/api/p/ai.chat/ask", ask.clone(), Some(&c)).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "routes gone");
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.chat/rpc/feature",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/kernel/client-plugins",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert!(!listed(&v), "the tab goes with it");
+
+        let (st, _, _) = call(
+            &app,
+            "POST",
+            "/api/kernel/plugins/ai.chat/enable",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, _) = call(&app, "POST", "/api/p/ai.chat/ask", ask, Some(&c)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "back");
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/p/ai.chat/rpc/feature",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["on"], false);
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/kernel/client-plugins",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(listed(&v), bundle_built);
     }
 
     #[tokio::test]

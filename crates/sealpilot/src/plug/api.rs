@@ -536,7 +536,7 @@ async fn events(
             }
             let mut payload = ev.payload;
             let labels = s.plug.labels.current();
-            crate::ai::tools::strip_labels(&mut payload, &labels);
+            crate::plug::strip_labels(&mut payload, &labels);
             let data = json!({
                 "type": format!("{}@{}", ev.event, ev.version),
                 "seq": ev.seq,

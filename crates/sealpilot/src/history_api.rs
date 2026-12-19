@@ -273,11 +273,42 @@ pub async fn trade_fills(
         .iter()
         .find(|t| t.key == q.key)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such trade"))?;
-    let fills = crate::ai::trade_fills(&s, q.account, t, q.tz.clamp(-14 * 60, 14 * 60))
+    let fills = fills_of(&s, q.account, t, q.tz.clamp(-14 * 60, 14 * 60))
         .await
         .map_err(|e| {
             tracing::error!("fills: {e:#}");
             ApiError::internal()
         })?;
     Ok(Json(json!({"fills": fills})))
+}
+
+type FillRow = (i64, String, String, f64, f64, f64, f64, bool);
+
+fn round(x: f64, d: i32) -> f64 {
+    let m = 10f64.powi(d);
+    // + 0.0 turns -0.0 into 0.0.
+    (x * m).round() / m + 0.0
+}
+
+/// Fills of one trade (same instrument, within its open–close window), oldest first, at most 200.
+async fn fills_of(s: &AppState, account: i64, t: &Trip, tz: i32) -> anyhow::Result<Vec<Value>> {
+    let rows: Vec<FillRow> = sqlx::query_as(
+        "SELECT ts, side, pos_side, px, qty, fee, realized, maker FROM fills
+         WHERE account_id = ? AND inst = ? AND ts >= ? AND ts <= ? ORDER BY ts LIMIT 200",
+    )
+    .bind(account)
+    .bind(&t.inst)
+    .bind(t.opened_ms)
+    .bind(t.closed_ms)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(ts, side, pos, px, qty, fee, realized, maker)| {
+            json!({
+                "ts": ts, "time": sealpilot_core::query::local_time(ts, tz), "side": side, "pos_side": pos,
+                "px": px, "qty": qty, "fee_usd": round(fee, 4), "realized_usd": round(realized, 2), "maker": maker,
+            })
+        })
+        .collect())
 }

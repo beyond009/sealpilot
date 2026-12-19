@@ -1,6 +1,9 @@
 //! Google Gemini (`POST {base}/models/{model}:generateContent`).
 
-use crate::{join, post, result_text, AiError, Call, Config, Role, Step, Stop, Tool, Turn, Usage};
+use crate::{
+    join, post, result_text, AiError, Call, Config, Http, KeyAt, Role, Step, Stop, Tool, Turn,
+    Usage,
+};
 use serde_json::{json, Value};
 
 pub(crate) struct Conv {
@@ -37,7 +40,7 @@ impl Conv {
         }
     }
 
-    pub async fn step(&mut self, http: &reqwest::Client, cfg: &Config) -> Result<Step, AiError> {
+    pub async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
         let mut body = json!({
             "systemInstruction": {"parts": [{"text": self.system}]},
             "contents": self.contents,
@@ -48,13 +51,17 @@ impl Conv {
         if cfg.max_tokens > 0 {
             body["generationConfig"] = json!({"maxOutputTokens": cfg.max_tokens});
         }
-        let mut headers = Vec::new();
-        if !cfg.api_key.is_empty() {
-            headers.push(("x-goog-api-key", cfg.api_key.clone()));
-        }
         let model = cfg.model.trim().trim_start_matches("models/");
         let url = join(&cfg.base_url, &format!("/models/{model}:generateContent"));
-        let v = post(http, cfg, &url, &headers, &body).await?;
+        let v = post(
+            http,
+            cfg,
+            &url,
+            Vec::new(),
+            KeyAt::Header("x-goog-api-key"),
+            &body,
+        )
+        .await?;
         let step = parse(&v)?;
         // Parts go back unchanged: thought signatures must be returned with them.
         if let Some(c) = v.pointer("/candidates/0/content").filter(|c| {

@@ -1,12 +1,11 @@
 import { Slot } from "@sealpilot/plugin-client/host";
-import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from "react";
-import { api, errorText, type Account, type TripRow } from "./api";
+import { Fragment, Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, errorText, type Account, type FillView, type TripRow } from "./api";
 import { ViewFilters, viewQuery, type View } from "./Dashboard";
 import { dateTime, holdText, money, tone, price } from "./format";
 import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
-import { TradeDetail, useAiView } from "./Ai";
 import { formatR, isReviewed, matchOpen, noteId, riskOf, useJournal } from "./journal";
 
 /** `#trades/t/<account>/<base>/<dir>/<opened_ms>`: the trade to open (from a "closed" message). */
@@ -58,8 +57,6 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
-  const [ai] = useAiView();
-  const reviewOn = !!ai?.settings.enabled && !!ai.settings.features.trade_review;
   useEffect(() => setLimit(PAGE), [view, search, rule, noted, sort]);
   useEffect(() => {
     api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
@@ -321,7 +318,6 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                     <TradeDetail
                       account={r.account_id}
                       tradeKey={r.key}
-                      reviewOn={reviewOn}
                       chart={(marks) => (
                         <>
                           <Suspense fallback={<p className="muted small">…</p>}>
@@ -341,7 +337,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                             </div>
                           )}
                           <TradeNotes journal={journal} trip={r} />
-                          <Slot name="trade.panel" className="plugin-sections" props={{ account: r.account_id, key: r.key }} />
+                          <Slot name="trade.panel" className="plugin-sections" filter={(c) => c.key !== "detail"} props={{ account: r.account_id, trade: r.key }} />
                         </>
                       )}
                     />
@@ -362,5 +358,65 @@ export function Trades({ accounts }: { accounts: Account[] }) {
         ) : null}
       </div>
     </section>
+  );
+}
+
+export type FillMark = { ts: number; px: number; side: "buy" | "sell" };
+
+/**
+ * One trade's fills, beside them the `trade.panel` contributions keyed "detail" (ai.review's review), and the
+ * rest of the row's detail from `chart`, which draws the trade's chart with the fills marked on it.
+ */
+function TradeDetail({ account, tradeKey, chart }: { account: number; tradeKey: string; chart?: (marks: FillMark[] | undefined) => ReactNode }) {
+  const t = useT();
+  const [fills, setFills] = useState<FillView[] | null>(null);
+  const [err, setErr] = useState("");
+  const q = `account=${account}&key=${encodeURIComponent(tradeKey)}`;
+  useEffect(() => {
+    api<{ fills: FillView[] }>("GET", `/trade/fills?${q}&tz=${-new Date().getTimezoneOffset()}`).then((r) => setFills(r.fills), (e) => setErr(errorText(e)));
+  }, [q]);
+  const marks = useMemo(() => fills?.map((f) => ({ ts: f.ts, px: f.px, side: f.side === "sell" ? ("sell" as const) : ("buy" as const) })), [fills]);
+  return (
+    <>
+      {chart?.(marks)}
+      <div className="trade-detail">
+        <div className="fills">
+          <h4>{t("fillsTitle")}</h4>
+          {fills === null ? null : fills.length === 0 ? (
+            <p className="muted small">{t("noFills")}</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>{t("time")}</th>
+                  <th>{t("side")}</th>
+                  <th className="r">{t("price")}</th>
+                  <th className="r">{t("qty")}</th>
+                  <th className="r">{t("fees")}</th>
+                  <th className="r">{t("realized")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fills.map((f, i) => (
+                  <tr key={i}>
+                    <td className="nowrap">{f.time}</td>
+                    <td>
+                      {f.side === "sell" ? t("fillSell") : t("fillBuy")}
+                      {f.maker ? <span className="muted small"> {t("fillMaker")}</span> : null}
+                    </td>
+                    <td className="r">{price(f.px, 6)}</td>
+                    <td className="r">{f.qty}</td>
+                    <td className="r">{money(-Math.abs(f.fee_usd))}</td>
+                    <td className="r">{f.realized_usd ? money(f.realized_usd) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <Slot name="trade.panel" filter={(c) => c.key === "detail"} props={{ account, trade: tradeKey }} />
+        {err && <p className="error">{err}</p>}
+      </div>
+    </>
   );
 }

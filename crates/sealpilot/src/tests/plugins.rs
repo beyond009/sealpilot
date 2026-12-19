@@ -313,7 +313,7 @@ async fn health_through_the_plugin_and_the_old_paths() {
     assert_eq!(v["last_parsed"]["resting_hr"], 58.0, "{v}");
     assert_eq!(v["plugin_on"], true);
     // The AI side reads through the plugin's service; the table is the app's own, adopted in place.
-    let days = crate::ai::health::load(&state, 5).await.unwrap();
+    let days = crate::plug::health::load(&state, 5).await.unwrap();
     assert_eq!(days.len(), 1);
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM health_days")
         .fetch_one(&state.db)
@@ -345,7 +345,10 @@ async fn health_through_the_plugin_and_the_old_paths() {
     )
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    assert!(crate::ai::health::load(&state, 5).await.unwrap().is_empty());
+    assert!(crate::plug::health::load(&state, 5)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 fn fixture(name: &str) -> std::path::PathBuf {

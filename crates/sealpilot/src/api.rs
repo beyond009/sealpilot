@@ -257,8 +257,25 @@ pub async fn get_rules(
 pub async fn put_rules(
     _: Authed,
     State(s): State<Arc<AppState>>,
-    Json(mut r): Json<RuleSettings>,
+    Json(r): Json<RuleSettings>,
 ) -> Result<Json<RuleSettings>, ApiError> {
+    match update_rules(&s, r).await {
+        Ok(r) => Ok(Json(r)),
+        Err(problems) if problems.is_empty() => Err(ApiError::internal()),
+        Err(problems) => Err(ApiError::with_details(
+            StatusCode::BAD_REQUEST,
+            "invalid settings",
+            json!(problems),
+        )),
+    }
+}
+
+/// Checks and saves new rules, as the Rules page does (also for `ai.coach` through the kernel's journal store).
+/// `Err` lists the problems; empty when the database failed.
+pub(crate) async fn update_rules(
+    s: &AppState,
+    mut r: RuleSettings,
+) -> Result<RuleSettings, Vec<&'static str>> {
     let mut problems = r.problems();
     if let Some(n) = r.tz_name.as_deref() {
         match zone_offset(n, now_ms()) {
@@ -267,15 +284,11 @@ pub async fn put_rules(
         }
     }
     if !problems.is_empty() {
-        return Err(ApiError::with_details(
-            StatusCode::BAD_REQUEST,
-            "invalid settings",
-            json!(problems),
-        ));
+        return Err(problems);
     }
-    let old = load_rules(&s).await?;
-    save_rules(&s, &old, &r).await?;
-    Ok(Json(r))
+    let old = load_rules(s).await.map_err(|_| Vec::new())?;
+    save_rules(s, &old, &r).await.map_err(|_| Vec::new())?;
+    Ok(r)
 }
 
 #[derive(Deserialize)]

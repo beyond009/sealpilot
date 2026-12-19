@@ -1,0 +1,13 @@
+[package]
+name = "sealpilot-plugin-llm-anthropic"
+description = "SealPilot built-in plugin llm.anthropic: the Claude (Anthropic) model protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-ai = { path = "../../crates/ai" }
+sealpilot-ai-kit = { path = "../../crates/ai-kit" }
+serde_json.workspace = true

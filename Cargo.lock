@@ -3999,6 +3999,7 @@ dependencies = [
  "sealpilot-exchange",
  "sealpilot-kernel",
  "sealpilot-notify",
+ "sealpilot-plugin-ai-all",
  "sealpilot-plugin-health-ios-shortcut",
  "sealpilot-wasm-host",
  "semver",
@@ -4031,6 +4032,25 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "sealpilot-ai-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "futures-util",
+ "reqwest",
+ "sealpilot-ai",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -4119,6 +4139,161 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealpilot-plugin-ai-alert-advice"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-all"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-kernel",
+ "sealpilot-plugin-ai-alert-advice",
+ "sealpilot-plugin-ai-chat",
+ "sealpilot-plugin-ai-coach",
+ "sealpilot-plugin-ai-daily",
+ "sealpilot-plugin-ai-mind",
+ "sealpilot-plugin-ai-precedent",
+ "sealpilot-plugin-ai-review",
+ "sealpilot-plugin-ai-weekly",
+ "sealpilot-plugin-llm-anthropic",
+ "sealpilot-plugin-llm-gemini",
+ "sealpilot-plugin-llm-openai-compat",
+ "sealpilot-plugin-mcp-server",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-chat"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-coach"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-daily"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-mind"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-precedent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-review"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-ai-weekly"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [
@@ -4134,6 +4309,56 @@ dependencies = [
  "sqlx",
  "tokio",
  "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-llm-anthropic"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-ai",
+ "sealpilot-ai-kit",
+ "sealpilot-kernel",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-llm-gemini"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-ai",
+ "sealpilot-ai-kit",
+ "sealpilot-kernel",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-llm-openai-compat"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-ai",
+ "sealpilot-ai-kit",
+ "sealpilot-kernel",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-mcp-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "hex",
+ "rand 0.8.8",
+ "sealpilot-ai-kit",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
  "tracing",
 ]
 

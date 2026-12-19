@@ -135,6 +135,16 @@ pub trait TradeStore: Send + Sync + 'static {
     async fn fills(&self, q: &FillQuery) -> Result<Vec<FillRecord>>;
     /// Open positions of these accounts (all when empty).
     async fn live(&self, accounts: &[i64]) -> Result<Vec<LivePosition>>;
+
+    /// Closed trips as the app stores them (the [`Trip`] fields plus the app's own, such as `facts`), oldest
+    /// open first: `(account, trip JSON)`. The default serializes [`TradeStore::trips`].
+    async fn trips_json(&self, q: &TradeQuery) -> Result<Vec<(i64, serde_json::Value)>> {
+        let mut rows = self.trips(q).await?;
+        rows.sort_by_key(|r| r.trip.opened_ms);
+        rows.into_iter()
+            .map(|r| Ok((r.account, serde_json::to_value(&r.trip)?)))
+            .collect()
+    }
 }
 
 /// The exchange accounts. Implemented by the app; plugins read through [`Accounts`].
@@ -177,6 +187,45 @@ pub trait HealthStore: Send + Sync + 'static {
 
 impl Service for dyn HealthStore {
     const NAME: &'static str = "health";
+}
+
+/// One daily state check-in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CheckinRecord {
+    /// When it was saved, ms.
+    pub ts: i64,
+    /// Local day, days since 1970-01-01.
+    pub day: i64,
+    /// 1–5.
+    pub mood: u8,
+    pub sleep: u8,
+    pub stress: u8,
+    pub tags: Vec<String>,
+    pub note: String,
+}
+
+/// Daily state check-ins (kind `checkins`), provided by `ai.mind`. Consumers need `read:checkins`.
+#[async_trait]
+pub trait CheckinStore: Send + Sync + 'static {
+    /// The latest check-ins, newest first.
+    async fn checkins(&self, limit: u32) -> Result<Vec<CheckinRecord>>;
+    /// Whether the owner has check-ins turned on.
+    async fn enabled(&self) -> bool;
+}
+
+impl Service for dyn CheckinStore {
+    const NAME: &'static str = "checkins";
+}
+
+/// A short note for the end-of-day report (kind `daily-note`), provided by `ai.daily` and read by the app.
+#[async_trait]
+pub trait DailyNote: Send + Sync + 'static {
+    /// The note for the local day of `now_ms`, or `None` (off, nothing to say, the model failed).
+    async fn note(&self, now_ms: i64) -> Option<String>;
+}
+
+impl Service for dyn DailyNote {
+    const NAME: &'static str = "daily-note";
 }
 
 /// The owner's time zone (kind `locale`), provided by the app.
@@ -308,6 +357,21 @@ impl Trades {
         let show = self.show_labels();
         for r in &mut rows {
             mask(&mut r.account_label, show);
+        }
+        Ok(rows)
+    }
+
+    /// Closed trips with every stored field, oldest open first: `(account, trip JSON)`. No labels in them.
+    pub async fn trips_json(&self, mut q: TradeQuery) -> Result<Vec<(i64, serde_json::Value)>> {
+        let allowed = self.narrow(&mut q.accounts)?;
+        q.limit = Some(q.cap() as u32);
+        let mut rows = self.store()?.trips_json(&q).await?;
+        if let Some(allowed) = &allowed {
+            rows.retain(|r| allowed.contains(&r.0));
+        }
+        let cap = q.cap();
+        if rows.len() > cap {
+            rows.drain(..rows.len() - cap);
         }
         Ok(rows)
     }

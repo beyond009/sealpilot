@@ -1,6 +1,9 @@
 //! OpenAI Chat Completions (`POST {base}/chat/completions`), the format most vendors and local servers accept.
 
-use crate::{join, post, result_text, AiError, Call, Config, Role, Step, Stop, Tool, Turn, Usage};
+use crate::{
+    join, post, result_text, AiError, Call, Config, Http, KeyAt, Role, Step, Stop, Tool, Turn,
+    Usage,
+};
 use serde_json::{json, Value};
 
 pub(crate) struct Conv {
@@ -29,7 +32,7 @@ impl Conv {
         Self { messages, tools }
     }
 
-    pub async fn step(&mut self, http: &reqwest::Client, cfg: &Config) -> Result<Step, AiError> {
+    pub async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
         let mut body = json!({"model": cfg.model, "messages": self.messages});
         if !self.tools.is_empty() {
             body["tools"] = Value::Array(self.tools.clone());
@@ -37,15 +40,12 @@ impl Conv {
         if cfg.max_tokens > 0 {
             body["max_tokens"] = json!(cfg.max_tokens);
         }
-        let mut headers = Vec::new();
-        if !cfg.api_key.is_empty() {
-            headers.push(("authorization", format!("Bearer {}", cfg.api_key)));
-        }
         let v = post(
             http,
             cfg,
             &join(&cfg.base_url, "/chat/completions"),
-            &headers,
+            Vec::new(),
+            KeyAt::Bearer,
             &body,
         )
         .await?;

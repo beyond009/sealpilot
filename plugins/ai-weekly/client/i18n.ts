@@ -1,0 +1,46 @@
+// Strings of this plugin's browser part (definePlugin i18n). The keys match the app's old ones, so the text is
+// unchanged; "slot.<slot>.<key>" names a contribution where the host shows a label (an AI page tab).
+import type { I18nBundles } from "@sealpilot/plugin-client";
+
+export const strings: I18nBundles = {
+  en: {
+    aiAutoSaved: "Saved",
+    aiCopied: "Copied",
+    aiCopy: "Copy",
+    aiF_weekly_review: "Weekly review",
+    aiF_weekly_review_desc: "A review of the past 7 days, sent to your channels on the chosen day at the daily report time.",
+    aiOpenSettings: "Open AI settings",
+    aiWeeklyDay: "Send on",
+    aiWeeklyPreview: "Write one now",
+    aiWeeklySend: "Write and send now",
+    aiWriting: "Writing…",
+    reportSent: "Sent to {n} channels and devices.",
+    wd_1: "Monday",
+    wd_2: "Tuesday",
+    wd_3: "Wednesday",
+    wd_4: "Thursday",
+    wd_5: "Friday",
+    wd_6: "Saturday",
+    wd_7: "Sunday",
+  },
+  zh: {
+    aiAutoSaved: "已保存",
+    aiCopied: "已复制",
+    aiCopy: "复制",
+    aiF_weekly_review: "周复盘",
+    aiF_weekly_review_desc: "复盘过去 7 天，在选定的那天、日报时间发到你的通知渠道。",
+    aiOpenSettings: "打开 AI 设置",
+    aiWeeklyDay: "发送日",
+    aiWeeklyPreview: "现在生成一份",
+    aiWeeklySend: "生成并发送",
+    aiWriting: "正在写……",
+    reportSent: "已发送到 {n} 个渠道和设备。",
+    wd_1: "周一",
+    wd_2: "周二",
+    wd_3: "周三",
+    wd_4: "周四",
+    wd_5: "周五",
+    wd_6: "周六",
+    wd_7: "周日",
+  },
+};

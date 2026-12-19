@@ -1,0 +1,15 @@
+id = "llm.gemini"
+name = { zh = "模型协议：Google Gemini", en = "Model protocol: Google Gemini" }
+description = { zh = "Google Gemini generateContent 协议。密钥由内核在请求时附加，插件本身拿不到。", en = "Google Gemini generateContent. The kernel attaches the key to each request; the plugin never sees it." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# The kernel attaches the owner's model key for this provider; the plugin never reads it.
+secrets = ["llm"]
+
+[provides]
+services = ["llm:gemini"]

@@ -1,0 +1,23 @@
+id = "ai.chat"
+name = { zh = "AI 问答", en = "AI: ask your history" }
+description = { zh = "在 AI 页面和自己的交易记录对话：AI 只读查询你的交易、成交、提醒和当前持仓。", en = "Chat with your own trading history on the AI page: the model can only read your trades, fills, alerts and open positions." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[inject]
+optional = ["checkins", "health"]
+
+[permissions]
+# The history tools: trades and fills, notes, tags and planned stops, the rules, alerts, accounts (no labels),
+# and the state check-ins and iPhone Health figures for `my_state`.
+read = ["trades", "notes", "tags", "plans", "rules", "alerts", "accounts", "checkins", "health"]
+llm = { use = true, purpose = { zh = "回答你关于自己交易记录的问题", en = "Answer your questions about your own trading history" } }
+routes = ["api"]
+ui = ["ai.tab", "settings.section"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["feature", "set_feature"]

@@ -210,7 +210,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         )
         .await;
     }
-    // "前车之鉴": positions that opened since the last check, judged against the history in the background.
+    // Positions that opened since the last check: `trade.opened` (ai.precedent judges them).
     let open_now: Vec<LiveTrip> = ls
         .trips
         .values()
@@ -223,7 +223,6 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         .cloned()
         .collect();
     crate::plug::emit::opened(state, &opened).await;
-    crate::ai::precedent::on_open(state.clone(), opened, open_now, rules.clone());
     // Plan and note prompts go out after the rule alerts. A position first seen long after it was
     // opened (a fresh install, a new account) gets no plan prompt.
     let url = crate::journal::app_url(state).await;
@@ -383,8 +382,8 @@ async fn equity_floor(
 }
 
 /// Store alerts and push them to every enabled channel.
-/// Store alerts and push them to every enabled channel. With AI alert advice on, advice follows as a second
-/// message: the alert itself is never held up.
+/// Store alerts and push them to every enabled channel. With AI alert advice on, `ai.alert-advice` (on
+/// `rule.broken`) sends advice as a second message: the alert itself is never held up.
 pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert>) {
     for a in alerts {
         let mut text = render(&a.message, &rules.alert_lang);
@@ -401,10 +400,10 @@ pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert
                 .execute(&state.db)
                 .await
                 .map(|r| r.last_insert_rowid());
-        deliver(state, "SealPilot", &text).await;
-        if let Ok(id) = id {
-            crate::ai::alert_advice(state.clone(), id, a, text, rules.clone());
+        if let Err(e) = id {
+            tracing::warn!("alert not stored: {e}");
         }
+        deliver(state, "SealPilot", &text).await;
     }
 }
 
@@ -555,7 +554,7 @@ pub async fn with_ai_note(
     now: i64,
     text: String,
 ) -> String {
-    match crate::ai::report_note(state, rules, now).await {
+    match crate::plug::daily_note(state, now).await {
         Some(note) => {
             let head = if rules.alert_lang == "zh" {
                 "AI 点评"
@@ -818,9 +817,6 @@ pub async fn run(state: Arc<AppState>) {
         }
         if let Err(e) = maybe_report(&state).await {
             tracing::warn!("daily report failed: {e:#}");
-        }
-        if let Err(e) = crate::ai::weekly_due(&state).await {
-            tracing::warn!("weekly review failed: {e:#}");
         }
         tokio::select! {
             _ = tokio::time::sleep(POLL) => {}

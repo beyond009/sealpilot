@@ -124,6 +124,16 @@ impl Services {
     }
 
     /// The default provider: the configured default name for the kind, then `default`, then the oldest.
+    /// The plugin that provides `S` under `name` (`None` when the app does, or nobody).
+    pub(crate) fn provider_of<S: ?Sized + Service>(&self, name: &str) -> Option<String> {
+        let map = read(&self.map);
+        map.get(&TypeId::of::<S>())?
+            .get(name)?
+            .provider
+            .as_deref()
+            .map(str::to_string)
+    }
+
     pub(crate) fn get<S: ?Sized + Service>(&self) -> Option<Arc<S>> {
         let map = read(&self.map);
         let slot = map.get(&TypeId::of::<S>())?;

@@ -19,6 +19,7 @@ semver = "1"
 url = "2"
 toml = "0.8"
 sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortcut" }
+sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true

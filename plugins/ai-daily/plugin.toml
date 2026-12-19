@@ -1,0 +1,22 @@
+id = "ai.daily"
+name = { zh = "AI 日报点评", en = "AI: daily report note" }
+description = { zh = "在每日报告末尾加 2–3 句当天点评（每天一次请求）。", en = "Adds 2–3 sentences on the day to the end of the daily report (one request a day)." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# The day's closed trades with notes, tags and stops, the alerts sent, open positions, the rules.
+read = ["trades", "notes", "tags", "plans", "rules", "alerts"]
+llm = { use = true, purpose = { zh = "为每日报告写一段当天点评", en = "Write a note on the day for the daily report" } }
+routes = ["api"]
+ui = ["settings.section"]
+
+[provides]
+services = ["daily-note:ai"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["feature", "set_feature"]

@@ -1,0 +1,33 @@
+id = "ai.mind"
+name = { zh = "AI 心态教练", en = "AI: state of mind" }
+description = { zh = "每天 10 秒心态打卡（心情、睡眠、压力），和你的交易结果对照；情绪上头时，可以和 AI 聊几句冷静下来。", en = "A 10-second daily check-in (mood, sleep, stress) set against how your trading went, and a calm-down chat for when the day gets to you." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[inject]
+optional = ["health"]
+
+[permissions]
+# Check-ins against results need the trades, notes, tags and stops, and the rules (for the day's cut); the
+# calm-down chat uses the same history tools as ai.chat; iPhone Health is read when a provider runs.
+read = ["trades", "notes", "tags", "plans", "rules", "alerts", "accounts", "health"]
+llm = { use = true, purpose = { zh = "情绪上头时陪你冷静下来，并参考你自己的历史", en = "Help you calm down when trading gets to you, using your own history" } }
+routes = ["api"]
+ui = ["ai.tab", "live.banner", "settings.section"]
+
+[events]
+emit = ["checkin.saved@1"]
+
+[provides]
+services = ["checkins:mind"]
+
+[storage]
+# The app's check-in table, taken over in place: no data moves.
+adopt = ["mind_checkins"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["feature", "set_feature"]

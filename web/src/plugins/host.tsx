@@ -66,9 +66,11 @@ interface Ctl {
   /** Re-reads the list from the kernel (after a plugin is turned on or off). */
   reload: () => Promise<void>;
   devMode: boolean;
+  /** The first list has been loaded (or failed): the slots hold what the enabled plugins contribute. */
+  loaded: boolean;
 }
 
-const CtlContext = createContext<Ctl>({ reload: async () => {}, devMode: false });
+const CtlContext = createContext<Ctl>({ reload: async () => {}, devMode: false, loaded: true });
 
 export const usePlugins = () => useContext(CtlContext);
 
@@ -100,6 +102,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
   }, [host]);
   useEffect(() => host.setEnv({ lang }), [host, lang]);
   const [devMode, setDevMode] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
     let list: ClientPlugins;
@@ -107,6 +110,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
       list = await api<ClientPlugins>("GET", "/kernel/client-plugins");
     } catch (e) {
       log("cannot list plugins", e);
+      setLoaded(true);
       return;
     }
     setDevMode(list.dev_mode);
@@ -129,12 +133,13 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
       }),
     );
     await host.setServices(list.services);
+    setLoaded(true);
   }, [host]);
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  const ctl = useMemo(() => ({ reload, devMode }), [reload, devMode]);
+  const ctl = useMemo(() => ({ reload, devMode, loaded }), [reload, devMode, loaded]);
   return (
     <CtlContext.Provider value={ctl}>
       <PluginHostProvider host={host}>{children}</PluginHostProvider>

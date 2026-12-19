@@ -60,7 +60,8 @@ pub struct HookLimits {
     /// Requests per rolling hour (429 above it).
     pub per_hour: u32,
     /// Require the plugin's hook token (401 without it). The token is sent as `Authorization: Bearer <token>`,
-    /// or as a `token` query parameter for senders that cannot set headers.
+    /// or as a `token` query parameter for senders that cannot set headers. Without it the plugin authenticates
+    /// callers itself and sees their `Authorization` header and query unchanged.
     pub require_token: bool,
 }
 
@@ -301,7 +302,8 @@ fn split(uri: &Uri) -> Option<(String, Uri)> {
     ))
 }
 
-/// Headers a plugin route never sees: the owner's session and the hook token.
+/// Headers a plugin route never sees: the owner's session and the hook token. (A hook mounted without the
+/// kernel's token keeps `Authorization`: the owner's session is never sent that way.)
 fn strip_credentials(parts: &mut axum::http::request::Parts) {
     parts.headers.remove(header::COOKIE);
     parts.headers.remove(header::AUTHORIZATION);
@@ -406,9 +408,10 @@ async fn hook_inner(
         Ok(c) => c.to_bytes(),
         Err(_) => return status(StatusCode::PAYLOAD_TOO_LARGE, "body too large"),
     };
-    // Drop the token from the query too, so the plugin never sees it.
+    // Drop the token from the query too, so the plugin never sees it. A hook that does not use the kernel's
+    // token gets its own `Authorization` header and query as sent: it authenticates the caller itself.
     let uri = match uri.query() {
-        Some(q) if q.split('&').any(|kv| kv.starts_with("token=")) => {
+        Some(q) if limits.require_token && q.split('&').any(|kv| kv.starts_with("token=")) => {
             let kept: Vec<&str> = q
                 .split('&')
                 .filter(|kv| !kv.starts_with("token="))
@@ -423,7 +426,11 @@ async fn hook_inner(
         _ => uri,
     };
     parts.uri = uri;
-    strip_credentials(&mut parts);
+    if limits.require_token {
+        strip_credentials(&mut parts);
+    } else {
+        parts.headers.remove(header::COOKIE);
+    }
     match router
         .oneshot(Request::from_parts(parts, Body::from(bytes)))
         .await

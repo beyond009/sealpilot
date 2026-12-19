@@ -1,0 +1,22 @@
+id = "mcp.server"
+name = { zh = "MCP 连接器", en = "MCP connector" }
+description = { zh = "让外部 AI 代理（Claude 自定义连接器、Grok 等）通过 MCP 只读查看你的交易历史。默认关闭，需要你创建的访问令牌。", en = "Lets outside AI agents (Claude custom connectors, Grok and others) read your trading history over MCP. Off until you turn it on, and only with an access token you create." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[inject]
+optional = ["checkins", "health"]
+
+[permissions]
+# The same read-only history tools as the built-in chat (no account labels, keys or channel settings).
+read = ["trades", "notes", "tags", "plans", "rules", "alerts", "accounts", "checkins", "health"]
+# hook: the MCP endpoint (its own hashed token, checked here); api: the settings card's rpc.
+routes = ["hook", "api"]
+ui = ["settings.section"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["settings", "set_enabled", "new_token", "delete_token"]

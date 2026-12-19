@@ -25,36 +25,16 @@ pub enum Protocol {
     Gemini,
 }
 
-/// Where and how to reach the model.
-#[derive(Clone)]
+/// Where and how to reach the model. The key is not part of it: the [`Http`] transport attaches it.
+#[derive(Clone, Debug)]
 pub struct Config {
     pub protocol: Protocol,
     /// e.g. `https://api.openai.com/v1`, `https://api.anthropic.com`, `https://generativelanguage.googleapis.com/v1beta`.
     pub base_url: String,
-    pub api_key: String,
     pub model: String,
     /// Output cap. Required by the Anthropic protocol (a default is used when 0); sent to the others only when set.
     pub max_tokens: u32,
     pub timeout: Duration,
-}
-
-impl std::fmt::Debug for Config {
-    // The key is never printed.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Config")
-            .field("protocol", &self.protocol)
-            .field("base_url", &self.base_url)
-            .field("model", &self.model)
-            .field(
-                "api_key",
-                &if self.api_key.is_empty() {
-                    "unset"
-                } else {
-                    "set"
-                },
-            )
-            .finish()
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +125,80 @@ pub enum AiError {
     Stopped(String),
 }
 
+/// Where the transport puts the API key, if one is set (with no key, nothing is added).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyAt {
+    /// `Authorization: Bearer <key>`.
+    Bearer,
+    /// The key as the value of this header.
+    Header(&'static str),
+}
+
+/// One HTTP request to the model service, without the key.
+#[derive(Debug)]
+pub struct Req<'a> {
+    /// GET when true, else POST with a JSON body.
+    pub get: bool,
+    pub url: String,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Option<&'a Value>,
+    pub key: KeyAt,
+    pub timeout: Duration,
+}
+
+/// Sends requests to the model service and attaches the key. The answer is the status and the body text.
+/// Errors are [`AiError::Network`].
+#[async_trait::async_trait]
+pub trait Http: Send + Sync {
+    async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError>;
+}
+
+/// Sends with reqwest, holding the key itself (tests, and callers that own the key).
+pub struct Direct {
+    pub client: reqwest::Client,
+    pub api_key: String,
+}
+
+#[async_trait::async_trait]
+impl Http for Direct {
+    async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError> {
+        let mut rb = if req.get {
+            self.client.get(&req.url)
+        } else {
+            self.client.post(&req.url)
+        }
+        .timeout(req.timeout);
+        if let Some(b) = req.body {
+            rb = rb.json(b);
+        }
+        for (k, v) in &req.headers {
+            rb = rb.header(*k, v);
+        }
+        if !self.api_key.is_empty() {
+            rb = match req.key {
+                KeyAt::Bearer => rb.bearer_auth(&self.api_key),
+                KeyAt::Header(h) => rb.header(h, &self.api_key),
+            };
+        }
+        let res = rb.send().await.map_err(|e| {
+            AiError::Network(if e.is_timeout() {
+                "timed out".into()
+            } else if e.is_connect() {
+                "connection failed".into()
+            } else {
+                // Without the URL; the key is never in it (keys go in headers), but stay safe.
+                e.without_url().to_string()
+            })
+        })?;
+        let status = res.status().as_u16();
+        let text = res
+            .text()
+            .await
+            .map_err(|e| AiError::Network(e.without_url().to_string()))?;
+        Ok((status, text))
+    }
+}
+
 /// Runs the tools the model calls. An `Err` goes back to the model as a failed tool result.
 #[async_trait::async_trait]
 pub trait Tools: Send + Sync {
@@ -183,7 +237,7 @@ impl Conv {
         }
     }
 
-    async fn step(&mut self, http: &reqwest::Client, cfg: &Config) -> Result<Step, AiError> {
+    async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
         match self {
             Conv::OpenAi(c) => c.step(http, cfg).await,
             Conv::Anthropic(c) => c.step(http, cfg).await,
@@ -203,7 +257,7 @@ impl Conv {
 /// Ask once, with earlier turns and tools; runs tool calls until the model answers or `max_steps` requests were made.
 #[allow(clippy::too_many_arguments)]
 pub async fn ask(
-    http: &reqwest::Client,
+    http: &dyn Http,
     cfg: &Config,
     system: &str,
     history: &[Turn],
@@ -259,7 +313,7 @@ pub async fn ask(
 
 /// One question, no tools: the answer's text.
 pub async fn complete(
-    http: &reqwest::Client,
+    http: &dyn Http,
     cfg: &Config,
     system: &str,
     prompt: &str,
@@ -274,33 +328,29 @@ pub async fn complete(
 }
 
 /// Model ids the service offers (`GET /models`, `/v1/models` or Gemini's `/models`), sorted.
-pub async fn list_models(http: &reqwest::Client, cfg: &Config) -> Result<Vec<String>, AiError> {
-    let (url, headers): (String, Vec<(&str, String)>) = match cfg.protocol {
-        Protocol::OpenAi => (
-            join(&cfg.base_url, "/models"),
-            if cfg.api_key.is_empty() {
-                vec![]
-            } else {
-                vec![("authorization", format!("Bearer {}", cfg.api_key))]
-            },
-        ),
+pub async fn list_models(http: &dyn Http, cfg: &Config) -> Result<Vec<String>, AiError> {
+    let (url, headers, key): (String, Vec<(&'static str, String)>, KeyAt) = match cfg.protocol {
+        Protocol::OpenAi => (join(&cfg.base_url, "/models"), vec![], KeyAt::Bearer),
         Protocol::Anthropic => (
             join(&cfg.base_url, "/v1/models?limit=1000"),
-            vec![
-                ("anthropic-version", "2023-06-01".into()),
-                ("x-api-key", cfg.api_key.clone()),
-            ],
+            vec![("anthropic-version", "2023-06-01".into())],
+            KeyAt::Header("x-api-key"),
         ),
         Protocol::Gemini => (
             join(&cfg.base_url, "/models?pageSize=1000"),
-            vec![("x-goog-api-key", cfg.api_key.clone())],
+            vec![],
+            KeyAt::Header("x-goog-api-key"),
         ),
     };
-    let mut req = http.get(&url).timeout(cfg.timeout);
-    for (k, v) in &headers {
-        req = req.header(*k, v);
-    }
-    let v = read(req).await?;
+    let req = Req {
+        get: true,
+        url,
+        headers,
+        body: None,
+        key,
+        timeout: cfg.timeout,
+    };
+    let v = read(http.send(req).await?)?;
     let list = v
         .get("data")
         .or_else(|| v.get("models"))
@@ -328,38 +378,30 @@ pub async fn list_models(http: &reqwest::Client, cfg: &Config) -> Result<Vec<Str
 
 /// POST JSON and read JSON back; errors carry the service's own message, never the request headers.
 pub(crate) async fn post(
-    http: &reqwest::Client,
+    http: &dyn Http,
     cfg: &Config,
     url: &str,
-    headers: &[(&str, String)],
+    headers: Vec<(&'static str, String)>,
+    key: KeyAt,
     body: &Value,
 ) -> Result<Value, AiError> {
-    let mut req = http.post(url).timeout(cfg.timeout).json(body);
-    for (k, v) in headers {
-        req = req.header(*k, v);
-    }
-    read(req).await
+    read(
+        http.send(Req {
+            get: false,
+            url: url.to_string(),
+            headers,
+            body: Some(body),
+            key,
+            timeout: cfg.timeout,
+        })
+        .await?,
+    )
 }
 
-async fn read(req: reqwest::RequestBuilder) -> Result<Value, AiError> {
-    let res = req.send().await.map_err(|e| {
-        AiError::Network(if e.is_timeout() {
-            "timed out".into()
-        } else if e.is_connect() {
-            "connection failed".into()
-        } else {
-            // reqwest errors may include the URL; the URL never holds the key (keys go in headers).
-            e.to_string()
-        })
-    })?;
-    let status = res.status();
-    let text = res
-        .text()
-        .await
-        .map_err(|e| AiError::Network(e.to_string()))?;
-    if !status.is_success() {
+fn read((status, text): (u16, String)) -> Result<Value, AiError> {
+    if !(200..300).contains(&status) {
         return Err(AiError::Http {
-            status: status.as_u16(),
+            status,
             message: error_message(&text),
         });
     }
