@@ -623,3 +623,6 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
   table.reflow tr.detail-row > td { display: block; }
 }
 
+/* Quiet footer under the Plugins page: third-party licences. */
+.app-foot { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--faint); }
+.app-foot a { color: var(--muted); }

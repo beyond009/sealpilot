@@ -336,6 +336,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         ) : (
           <Channels />
         )}
+        {/* The bundled typeface's licence (SIL OFL 1.1) travels with it: web/public/licenses, in every build. */}
+        {page === "plugins" && (
+          <footer className="app-foot">
+            <a href="/licenses/archivo-OFL.txt" target="_blank" rel="noreferrer">
+              {t("fontLicense")}
+            </a>
+          </footer>
+        )}
       </main>
     </div>
   );
