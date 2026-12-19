@@ -9,6 +9,7 @@ import { FlagGlyph } from "./RuleFlag";
 import { alertText } from "./alertText";
 import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
+import { LiveKeyBanners } from "./KeyCheck";
 
 // The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
 const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
@@ -113,6 +114,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </span>
         </p>
       )}
+      <LiveKeyBanners accounts={accounts} />
       <Slot name="live.banner" className="plugin-banners" />
       <header className="finding">
         <h1>

@@ -7,6 +7,9 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
+  on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
+  Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.
 - **Plugin architecture** ([RFC 0001](docs/rfc/0001-plugins.md)): a kernel that owns identity, sealed secrets,
   storage, the trade data, events, permissions and audit; everything else is a plugin that can be turned on and off
   without a restart.
