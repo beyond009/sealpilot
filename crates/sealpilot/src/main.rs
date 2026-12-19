@@ -171,6 +171,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ai/precedents", get(ai::precedent::list))
         .route("/mind", get(ai::mind::get))
         .route("/mind/checkin", axum::routing::put(ai::mind::put_checkin))
+        .route("/health", get(ai::health::get))
+        .route(
+            "/health/token",
+            post(ai::health::new_token).delete(ai::health::delete_token),
+        )
         .route("/ai/precedents/preview", post(ai::precedent::preview))
         .route("/ai/review", get(ai::review_get).post(ai::review_post))
         .route("/ai/weekly", post(ai::weekly))
@@ -190,6 +195,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         // The MCP connector for outside agents: its own token, no session cookie.
         .route("/mcp", get(mcp::get).post(mcp::post))
         .route("/mcp/{token}", get(mcp::get).post(mcp::post_with_token))
+        // iPhone Health, sent by a Shortcut: its own token, no session cookie, a small body.
+        .route(
+            "/hook/health",
+            post(ai::health::hook).layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
+        )
+        .route(
+            "/hook/health/{token}",
+            post(ai::health::hook_with_token)
+                .layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
+        )
         .fallback(web::serve)
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
@@ -968,6 +983,67 @@ mod tests {
         .await;
         assert_eq!(v["text"], "BTC longs lost 40.", "saved");
 
+        // iPhone Health: a token of its own, read leniently, range-checked, one row a day.
+        let hook = |auth: Option<String>, body: String| {
+            let app = app.clone();
+            async move {
+                let mut r = Request::builder()
+                    .method("POST")
+                    .uri("/hook/health")
+                    .header("content-type", "application/json");
+                if let Some(a) = auth {
+                    r = r.header("authorization", a);
+                }
+                let res = app
+                    .oneshot(r.body(Body::from(body)).unwrap())
+                    .await
+                    .unwrap();
+                let st = res.status();
+                let b = axum::body::to_bytes(res.into_body(), 1 << 20)
+                    .await
+                    .unwrap();
+                (
+                    st,
+                    serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null),
+                )
+            }
+        };
+        let (st, _) = hook(Some("Bearer sph_x".into()), "{}".into()).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "not set up");
+        let (_, v, _) = call(&app, "POST", "/api/health/token", json!({}), Some(&c)).await;
+        let token = v["token"].as_str().unwrap().to_string();
+        let (st, _) = hook(Some("Bearer sph_wrong".into()), "{}".into()).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, _) = hook(None, "{}".into()).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (st, _) = hook(Some(format!("Bearer {token}")), "x".repeat(70_000)).await;
+        assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+        let (st, v) = hook(
+            Some(format!("Bearer {token}")),
+            json!({"sleep": "6 hr 10 min", "hrv": "38 ms", "steps": "8,412"}).to_string(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["parsed"]["sleep_min"], 370.0);
+        // A second send the same day fills in, never doubles.
+        let (st, _) = hook(
+            Some(format!("Bearer {token}")),
+            json!({"resting_hr": 61}).to_string(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, v, _) = call(&app, "GET", "/api/health", json!({}), Some(&c)).await;
+        assert_eq!(v["days"].as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(v["days"][0]["sleep_min"], 370.0);
+        assert_eq!(v["days"][0]["resting_hr"], 61.0);
+        assert_eq!(v["days"][0]["steps"], 8412.0);
+        let (st, v) = hook(
+            Some(format!("Bearer {token}")),
+            json!({"sleep": "40 hr"}).to_string(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+
         // State check-in, and the calm-down chat behind its own switch.
         let (st, v, _) = call(
             &app,
@@ -1019,6 +1095,10 @@ mod tests {
             assert!(
                 !sent.contains("MY-PRIVATE-LABEL"),
                 "labels stay out of check-in notes"
+            );
+            assert!(
+                sent.contains("health_today") && sent.contains("370"),
+                "today's sleep reaches the coach"
             );
         }
 

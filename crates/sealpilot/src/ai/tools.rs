@@ -438,7 +438,8 @@ pub fn definitions() -> Vec<Tool> {
         },
         Tool {
             name: "my_state".into(),
-            description: "The user's daily state check-ins (mood, sleep, stress 1-5, their emotion tags, a note), newest first, \
+            description: "The user's daily state check-ins (mood, sleep, stress 1-5, their emotion tags, a note) and iPhone Health figures \
+                (hours slept, HRV, resting heart rate, steps), newest first, \
                 and how their trading went on days in each state (result per day, trades per day, share breaking a rule). \
                 Only if they turned check-ins on."
                 .into(),
@@ -531,7 +532,18 @@ impl Runner<'_> {
             strip_labels(&mut v, &labels);
             c.note = v.as_str().unwrap_or_default().to_string();
         }
-        let insights = super::mind::insights(self.data, &cs);
+        let health = super::health::load(self.s, 60)
+            .await
+            .map_err(|e| e.to_string())?;
+        let insights = super::mind::insights(self.data, &cs, &health);
+        let health_recent: Vec<Value> = health
+            .iter()
+            .take(30)
+            .map(|h| {
+                json!({"day": super::health::day_string(h.day), "sleep_hours": h.sleep_min.map(|m| round(m / 60.0, 1)),
+                    "hrv_ms": h.hrv_ms, "resting_hr": h.resting_hr, "steps": h.steps})
+            })
+            .collect();
         let recent: Vec<Value> = cs
             .iter()
             .take(30)
@@ -540,7 +552,7 @@ impl Runner<'_> {
                     "stress": c.stress, "tags": c.tags, "note": c.note})
             })
             .collect();
-        Ok(json!({"checkins": recent, "insights": insights}))
+        Ok(json!({"checkins": recent, "iphone_health": health_recent, "insights": insights}))
     }
 
     fn stats(&self, a: StatsArgs) -> Result<Value, String> {

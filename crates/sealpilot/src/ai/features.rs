@@ -177,6 +177,7 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
     let tz = data.tz;
     if feature == Feature::Mind {
         let mut checkins = super::mind::load(s, 1).await.map_err(internal)?;
+        let health = super::health::load(s, 1).await.map_err(internal)?;
         let labels = tools::account_labels(s).await;
         for c in &mut checkins {
             let mut v = Value::String(std::mem::take(&mut c.note));
@@ -185,11 +186,11 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
         }
         let system = format!(
             "{calm}\n\nTimes are local ({tz_name}). Now: {now}.\nToday so far: {today}\nThe user's rules: {rules}\n{glossary}\n\
-             {journal}\nUse my_state for their check-ins and how days in each state went. Plain short Markdown at most. {lang}",
+             {journal}\nUse my_state for their check-ins, iPhone Health figures and how days in each state went. Plain short Markdown at most. {lang}",
             calm = super::mind::CALM_PROMPT,
             tz_name = tz_label(&rules, tz),
             now = local_time(now_ms(), tz),
-            today = super::mind::today(&data, checkins.first(), now_ms()),
+            today = super::mind::today(&data, checkins.first(), health.first(), now_ms()),
             rules = rules_json(&rules),
             glossary = RULE_GLOSSARY,
             journal = journal_line(&data),

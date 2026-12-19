@@ -424,6 +424,16 @@ tr.detail-row:hover td, tr.detail-row td { background: var(--bg); }
 .mind-note { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 11px; resize: vertical; }
 .mind-table td:first-child { white-space: nowrap; }
 .mind-safety { margin: 0; }
+.health p { margin: 0; }
+.health-hint { margin: -4px 0 0 76px; }
+@media (max-width: 720px) { .health-hint { margin-left: 0; } }
+.health-setup { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+.health-setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.copy-field { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.copy-field code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
+.health-last { display: flex; flex-direction: column; gap: 6px; }
+.health-figs { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
+.health-figs b { font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { .scale { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 .precedents { display: flex; flex-direction: column; gap: 14px; }
 .prec-intro h3, .precedent-off h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }

@@ -4,6 +4,7 @@
 //! The figures are SealPilot's own. The model sees check-ins only through the `my_state` tool, the
 //! calm-down chat, or MCP, and only when the user turned the feature on.
 
+use super::health::HealthDay;
 use super::tools::{round, Data};
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};
@@ -97,7 +98,7 @@ fn level(v: i64, low: &'static str, mid: &'static str, high: &'static str) -> &'
 /// How the days in each state went: per group of check-in days, the days, the average result per
 /// day, trades per day and the share of trades that broke a rule. Days are local; a day counts the
 /// trades opened on it.
-pub fn insights(data: &Data, checkins: &[Checkin]) -> Value {
+pub fn insights(data: &Data, checkins: &[Checkin], health: &[HealthDay]) -> Value {
     #[derive(Default)]
     struct Day {
         net: f64,
@@ -136,6 +137,61 @@ pub fn insights(data: &Data, checkins: &[Checkin]) -> Value {
             add("tag", t);
         }
     }
+    // iPhone Health: hours slept, and HRV / resting heart rate against the user's own median
+    // (a personal baseline needs at least 7 days).
+    let median = |xs: Vec<f64>| -> Option<f64> {
+        let mut xs: Vec<f64> = xs.into_iter().filter(|x| x.is_finite()).collect();
+        if xs.len() < 7 {
+            return None;
+        }
+        xs.sort_by(f64::total_cmp);
+        Some(xs[xs.len() / 2])
+    };
+    let hrv_mid = median(health.iter().filter_map(|h| h.hrv_ms).collect());
+    let rhr_mid = median(health.iter().filter_map(|h| h.resting_hr).collect());
+    for h in health {
+        let d = days.get(&h.day).unwrap_or(&empty);
+        let mut add = |by: &str, k: &str| {
+            groups
+                .entry((by.to_string(), k.to_string()))
+                .or_default()
+                .push(d);
+        };
+        if let Some(m) = h.sleep_min {
+            add(
+                "sleep_hours",
+                if m < 360.0 {
+                    "under 6 h"
+                } else if m < 420.0 {
+                    "6-7 h"
+                } else {
+                    "7 h or more"
+                },
+            );
+        }
+        if let (Some(x), Some(mid)) = (h.hrv_ms, hrv_mid) {
+            add(
+                "hrv",
+                if x < mid * 0.85 {
+                    "low (below 85% of usual)"
+                } else if x > mid * 1.15 {
+                    "high (above 115% of usual)"
+                } else {
+                    "usual"
+                },
+            );
+        }
+        if let (Some(x), Some(mid)) = (h.resting_hr, rhr_mid) {
+            add(
+                "resting_hr",
+                if x > mid * 1.05 {
+                    "raised (5%+ above usual)"
+                } else {
+                    "usual"
+                },
+            );
+        }
+    }
     let all: Vec<&Day> = checkins
         .iter()
         .map(|c| days.get(&c.day).unwrap_or(&empty))
@@ -161,12 +217,18 @@ pub fn insights(data: &Data, checkins: &[Checkin]) -> Value {
             g
         })
         .collect();
-    json!({"checkin_days": checkins.len(), "all_checkin_days": stat(&all), "groups": groups})
+    json!({"checkin_days": checkins.len(), "health_days": health.len(), "all_checkin_days": stat(&all),
+        "usual_hrv_ms": hrv_mid, "usual_resting_hr": rhr_mid, "groups": groups})
 }
 
 /// What happened today so far, for the calm-down chat: closed results in order, the losing streak
 /// running now, rules broken today and the check-in.
-pub fn today(data: &Data, checkin: Option<&Checkin>, now: i64) -> Value {
+pub fn today(
+    data: &Data,
+    checkin: Option<&Checkin>,
+    health: Option<&HealthDay>,
+    now: i64,
+) -> Value {
     let tz = data.tz;
     let day = local_day(now, tz);
     let mut closed: Vec<(i64, f64, &[&str])> = data
@@ -197,6 +259,7 @@ pub fn today(data: &Data, checkin: Option<&Checkin>, now: i64) -> Value {
         "losing_streak_now": losing_streak,
         "rules_broken_today": broken,
         "checkin_today": checkin.filter(|c| c.day == day),
+        "health_today": health.filter(|h| h.day == day),
     })
 }
 
@@ -242,12 +305,17 @@ pub async fn get(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value
         tracing::warn!("mind data: {e}");
         ApiError::internal()
     })?;
+    let health = super::health::load(&s, 120).await.map_err(|e| {
+        tracing::warn!("health days: {e}");
+        ApiError::internal()
+    })?;
     let day = local_day(now_ms(), rules.tz_offset_min);
     Ok(Json(json!({
         "today": checkins.iter().find(|c| c.day == day),
+        "health_today": health.iter().find(|h| h.day == day),
         "recent": checkins.iter().take(30).collect::<Vec<_>>(),
-        "insights": insights(&data, &checkins),
-        "today_facts": today(&data, None, now_ms()),
+        "insights": insights(&data, &checkins, &health),
+        "today_facts": today(&data, None, None, now_ms()),
         "preset_tags": PRESET_TAGS,
     })))
 }
@@ -364,7 +432,7 @@ mod tests {
             .map(|d| checkin(d, 1, &["tired"]))
             .chain((3..6).map(|d| checkin(d, 5, &[])))
             .collect();
-        let v = insights(&data, &cs);
+        let v = insights(&data, &cs, &[]);
         let g = |by: &str, k: &str| {
             v["groups"]
                 .as_array()
@@ -383,7 +451,7 @@ mod tests {
         assert_eq!(g("sleep", "good (4-5)")["avg_net_per_day"], 80.0);
         assert_eq!(g("tag", "tired")["days"], 3);
 
-        let t = today(&data, cs.last(), 2 * DAY + 7_200_000);
+        let t = today(&data, cs.last(), None, 2 * DAY + 7_200_000);
         assert_eq!(t["closed_today"], 2);
         assert_eq!(t["net_today"], -150.0);
         assert_eq!(t["rules_broken_today"]["loss_cap"], 1);

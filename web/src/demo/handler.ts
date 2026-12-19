@@ -172,15 +172,43 @@ function demoPrecedents() {
 }
 
 let DEMO_CHECKIN: Record<string, unknown> | null = null;
+let DEMO_HEALTH_ON = true;
+
+/** iPhone Health: a week of made-up mornings. */
+function demoHealth() {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const sleep = [372, 445, 318, 468, 401, 289, 430];
+  const days = sleep.map((m, i) => ({
+    day: today - i,
+    date: new Date((today - i) * 86_400_000).toISOString().slice(0, 10),
+    ts: (today - i) * 86_400_000 + 8.5 * 3_600_000,
+    sleep_min: m,
+    hrv_ms: [38, 52, 31, 55, 47, 29, 50][i],
+    resting_hr: [61, 56, 64, 55, 57, 66, 56][i],
+    steps: [8412, 10230, 4120, 12011, 7310, 3302, 9876][i],
+  }));
+  return DEMO_HEALTH_ON
+    ? {
+        token_set: true,
+        last_at: days[0].ts,
+        last_raw: '{"sleep":"1 hr 32 min\\n2 hr 6 min\\n2 hr 34 min","hrv":"38 ms","resting_hr":"61 count/min","steps":"8,412"}',
+        last_parsed: { day: days[0].date, sleep_min: 372, hrv_ms: 38, resting_hr: 61, steps: 8412, dropped: [] },
+        days,
+        app_url: null,
+      }
+    : { token_set: false, last_at: null, last_raw: null, last_parsed: null, days: [], app_url: null };
+}
 
 /** State of mind: three weeks of made-up check-ins and how those days went. */
 function demoMind() {
   const g = (by: string, group: string, days: number, avg: number, tpd: number, brk: number) => ({ by, group, days, avg_net_per_day: avg, trades_per_day: tpd, rule_break_share: brk, enough: days >= 3 });
   return {
     today: DEMO_CHECKIN,
+    health_today: DEMO_HEALTH_ON ? demoHealth().days[0] : null,
     recent: [],
     insights: {
       checkin_days: 21,
+      health_days: 19,
       all_checkin_days: { avg_net_per_day: -12 },
       groups: [
         g("sleep", "poor (1-2)", 6, -186, 7.5, 0.41),
@@ -189,6 +217,10 @@ function demoMind() {
         g("stress", "low (1-2)", 8, 51, 3.0, 0.1),
         g("tag", "revenge", 4, -233, 8.3, 0.52),
         g("tag", "calm", 7, 72, 2.9, 0.08),
+        g("sleep_hours", "under 6 h", 5, -201, 7.9, 0.44),
+        g("sleep_hours", "7 h or more", 8, 58, 3.1, 0.11),
+        g("hrv", "low (below 85% of usual)", 4, -167, 6.5, 0.39),
+        g("hrv", "usual", 11, 22, 4.0, 0.17),
       ],
     },
     today_facts: { closed_today: 4, net_today: -212, losing_streak_now: 3 },
@@ -388,6 +420,14 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     }
     case "GET /mind":
       return demoMind();
+    case "GET /health":
+      return demoHealth();
+    case "POST /health/token":
+      DEMO_HEALTH_ON = true;
+      return { token: "sph_demo0000000000000000000000000000" };
+    case "DELETE /health/token":
+      DEMO_HEALTH_ON = false;
+      return { ok: true };
     case "PUT /mind/checkin": {
       const c = { ...(b as object), day: Math.floor(Date.now() / 86_400_000), ts: Date.now() } as Record<string, unknown>;
       DEMO_CHECKIN = c;

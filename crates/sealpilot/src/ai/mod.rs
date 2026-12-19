@@ -6,6 +6,7 @@
 
 pub(crate) mod coach;
 pub(crate) mod features;
+pub(crate) mod health;
 pub(crate) mod mind;
 pub(crate) mod precedent;
 pub(crate) mod tools;
