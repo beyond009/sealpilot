@@ -3,11 +3,11 @@
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use sealpilot_core::RuleSettings;
 use sealpilot_exchange::{Credentials, Exchange, ExchangeError};
-use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
+use sealpilot_notify::ChannelConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -366,6 +366,7 @@ fn kind_name(kind: &str) -> &'static str {
 pub async fn add_channel(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(b): Json<NewChannel>,
 ) -> Result<Json<Value>, ApiError> {
     let label = match b.label.trim() {
@@ -378,7 +379,8 @@ pub async fn add_channel(
             "label: at most 40 characters",
         ));
     }
-    // A channel is stored only after a test message got through.
+    // A channel is kept only after a test message got through: stored disabled, tested by its plugin
+    // (`notify.<kind>`, which reads the sealed row through the kernel), then enabled or deleted.
     let zh = load_rules(&s)
         .await
         .map(|r| r.alert_lang == "zh")
@@ -388,25 +390,18 @@ pub async fn add_channel(
     } else {
         "SealPilot is connected: alerts will arrive here."
     };
-    HttpChannel::new(b.config.clone())
-        .send("SealPilot", hello)
-        .await
-        .map_err(|e| {
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                format!("the test message did not go through, so nothing was saved: {e}"),
-            )
-        })?;
+    let kind = b.config.kind();
     let plain = serde_json::to_vec(&b.config).map_err(|_| ApiError::internal())?;
     let mut tx = s.db.begin().await?;
-    let id =
-        sqlx::query("INSERT INTO channels (kind, label, secret, created_at) VALUES (?, ?, '', ?)")
-            .bind(b.config.kind())
-            .bind(label)
-            .bind(now_ms())
-            .execute(&mut *tx)
-            .await?
-            .last_insert_rowid();
+    let id = sqlx::query(
+        "INSERT INTO channels (kind, label, enabled, secret, created_at) VALUES (?, ?, 0, '', ?)",
+    )
+    .bind(kind)
+    .bind(label)
+    .bind(now_ms())
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
     let sealed = s
         .sealer
         .seal(&format!("channel:{id}"), &plain)
@@ -417,28 +412,59 @@ pub async fn add_channel(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(json!({"id": id})))
+    let tested = plugin_rpc(
+        &s,
+        &headers,
+        &format!("notify.{kind}"),
+        "test",
+        json!({"id": id, "title": "SealPilot", "text": hello}),
+    )
+    .await;
+    match tested {
+        Ok(_) => {
+            sqlx::query("UPDATE channels SET enabled = 1 WHERE id = ?")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+            crate::alert_sink::changed(&s, "channels").await;
+            Ok(Json(json!({"id": id})))
+        }
+        Err(e) => {
+            sqlx::query("DELETE FROM channels WHERE id = ?")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+            crate::alert_sink::changed(&s, "channels").await;
+            Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "the test message did not go through, so nothing was saved: {}",
+                    e.message
+                ),
+            ))
+        }
+    }
 }
 
 pub async fn test_channel(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let sealed: Option<String> = sqlx::query_scalar("SELECT secret FROM channels WHERE id = ?")
+    let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM channels WHERE id = ?")
         .bind(id)
         .fetch_optional(&s.db)
         .await?;
-    let sealed = sealed.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such channel"))?;
-    let plain = s
-        .sealer
-        .open(&format!("channel:{id}"), &sealed)
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let cfg: ChannelConfig = serde_json::from_slice(&plain).map_err(|_| ApiError::internal())?;
-    HttpChannel::new(cfg)
-        .send("SealPilot", "Test message: this channel works.")
-        .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let kind = kind.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such channel"))?;
+    plugin_rpc(
+        &s,
+        &headers,
+        &format!("notify.{kind}"),
+        "test",
+        json!({"id": id}),
+    )
+    .await?;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -462,6 +488,7 @@ pub async fn patch_channel(
     if n == 0 {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such channel"));
     }
+    crate::alert_sink::changed(&s, "channels").await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -474,12 +501,19 @@ pub struct TelegramLookup {
 pub async fn telegram_lookup(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(b): Json<TelegramLookup>,
 ) -> Result<Json<Value>, ApiError> {
-    let (bot, chats) = sealpilot_notify::telegram_lookup(&s.push_http, &b.bot_token)
-        .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(json!({"bot": bot, "chats": chats})))
+    let v = plugin_rpc(
+        &s,
+        &headers,
+        "notify.telegram",
+        "lookup",
+        json!({"bot_token": b.bot_token}),
+    )
+    .await
+    .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.message))?;
+    Ok(Json(json!({"bot": v["bot"], "chats": v["chats"]})))
 }
 
 pub async fn delete_channel(
@@ -495,5 +529,80 @@ pub async fn delete_channel(
     if n == 0 {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such channel"));
     }
+    crate::alert_sink::changed(&s, "channels").await;
     Ok(Json(json!({"ok": true})))
+}
+
+/// Why a plugin rpc did not succeed: the message for the owner, and whether the plugin is off.
+#[derive(Debug)]
+pub struct RpcError {
+    pub message: String,
+    pub off: bool,
+}
+
+impl From<RpcError> for ApiError {
+    fn from(e: RpcError) -> Self {
+        let code = if e.off {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        ApiError::new(code, e.message)
+    }
+}
+
+/// Calls a plugin's rpc (`POST /api/p/<plugin>/rpc/<method>`) through the kernel router, in-process. The kernel
+/// checks the session itself, so the caller's `Cookie` is passed on (and stripped before the plugin sees it).
+pub async fn plugin_rpc(
+    s: &AppState,
+    headers: &HeaderMap,
+    plugin: &str,
+    method: &str,
+    body: Value,
+) -> Result<Value, RpcError> {
+    use tower::ServiceExt;
+    let internal = |why: &str| {
+        tracing::error!("rpc {plugin}/{method}: {why}");
+        RpcError {
+            message: "internal error".into(),
+            off: false,
+        }
+    };
+    let mut req = axum::http::Request::post(format!("/api/p/{plugin}/rpc/{method}"))
+        .header("content-type", "application/json");
+    if let Some(c) = headers.get(axum::http::header::COOKIE) {
+        req = req.header(axum::http::header::COOKIE, c);
+    }
+    let req = req
+        .body(axum::body::Body::from(body.to_string()))
+        .map_err(|_| internal("request"))?;
+    let resp = s
+        .kernel
+        .router()
+        .oneshot(req)
+        .await
+        .map_err(|_| internal("router"))?;
+    let status = resp.status();
+    let bytes = http_body_util::BodyExt::collect(resp.into_body())
+        .await
+        .map_err(|_| internal("body"))?
+        .to_bytes();
+    let v: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    if status == StatusCode::NOT_FOUND {
+        return Err(RpcError {
+            message: format!("the {plugin} plugin is off"),
+            off: true,
+        });
+    }
+    if !status.is_success() {
+        let why = v["error"]
+            .as_str()
+            .unwrap_or("the channel refused the message");
+        let why = why.strip_prefix("invalid configuration: ").unwrap_or(why);
+        return Err(RpcError {
+            message: why.to_string(),
+            off: false,
+        });
+    }
+    Ok(v)
 }

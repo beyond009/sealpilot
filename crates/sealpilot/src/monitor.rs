@@ -11,7 +11,6 @@ use sealpilot_exchange::history::BinanceFutures;
 use sealpilot_exchange::live::{AccountView, CloseResult};
 use sealpilot_exchange::stream::{self, Event, OKX_BUSINESS, OKX_PRIVATE};
 use sealpilot_exchange::{Credentials, LocalKeys};
-use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -413,16 +412,9 @@ pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert
     }
 }
 
-/// Send one message to every enabled channel and every browser that subscribed. Returns how many accepted it.
+/// Send one message to every enabled channel and subscribed device, through the kernel ([`crate::alert_sink`]).
 pub async fn deliver(state: &AppState, title: &str, text: &str) -> usize {
-    let mut ok = 0;
-    for (id, ch) in enabled_channels(state).await {
-        match ch.send(title, text).await {
-            Ok(()) => ok += 1,
-            Err(e) => tracing::warn!("channel {id}: {e}"),
-        }
-    }
-    ok + crate::push::send_to(state, None, title, text).await
+    crate::alert_sink::deliver(state, title, text).await
 }
 
 /// The daily report for the trading day containing `now`.
@@ -571,21 +563,6 @@ pub async fn with_ai_note(
         }
         None => text,
     }
-}
-
-async fn enabled_channels(state: &AppState) -> Vec<(i64, HttpChannel)> {
-    let rows: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id, secret FROM channels WHERE enabled = 1")
-            .fetch_all(&state.db)
-            .await
-            .unwrap_or_default();
-    rows.into_iter()
-        .filter_map(|(id, sealed)| {
-            let plain = state.sealer.open(&format!("channel:{id}"), &sealed).ok()?;
-            let cfg: ChannelConfig = serde_json::from_slice(&plain).ok()?;
-            Some((id, HttpChannel::new(cfg)))
-        })
-        .collect()
 }
 
 /// A stream event: alerts that do not need a snapshot go out at once, and the next check runs soon.

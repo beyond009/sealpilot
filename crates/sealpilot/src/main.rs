@@ -1,5 +1,6 @@
 //! SealPilot server: API + embedded web UI + (later) the live monitor, one SQLite file.
 
+mod alert_sink;
 mod api;
 mod auth;
 mod bench;
@@ -30,6 +31,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 // Built-in plugins register themselves at link time; this keeps them linked.
 use sealpilot_plugin_ai_all as _;
 use sealpilot_plugin_health_ios_shortcut as _;
+use sealpilot_plugin_notify_all as _;
 
 /// The page's Content-Security-Policy. The script hash is the plugin sandbox bootstrap
 /// (`web/packages/plugin-client`, `BOOTSTRAP_SHA256`); `blob:` runs the sandbox runtime and plugin bundles.
@@ -48,8 +50,6 @@ pub struct AppState {
     /// Accounts with a Binance history download running.
     pub history_running: std::sync::Mutex<std::collections::HashSet<i64>>,
     pub monitor: monitor::Monitor,
-    /// For browser push requests.
-    pub push_http: reqwest::Client,
     /// The plugin kernel (RFC 0001), on the same database.
     pub kernel: Arc<sealpilot_kernel::Kernel>,
     pub plug: plug::Plug,
@@ -311,7 +311,6 @@ async fn build_state(
         syncing: Default::default(),
         history_running: Default::default(),
         monitor: Default::default(),
-        push_http: Default::default(),
         kernel,
         plug,
     }))
@@ -628,6 +627,8 @@ mod tests {
 
     #[tokio::test]
     async fn channel_secret_is_sealed_and_never_listed() {
+        // The test message goes through `notify.discord` and the kernel's egress, to the fake transport.
+        let (transport, _smtp) = plug::tests_net::fake_notify_net();
         let (app, state, _d) = app().await;
         let (_, _, cookie) = call(
             &app,
@@ -638,27 +639,40 @@ mod tests {
         )
         .await;
         let c = cookie.unwrap();
-        // A local stand-in for a webhook: /ok accepts, /no refuses.
-        let hook = axum::Router::new()
-            .route("/ok", post(|| async { StatusCode::NO_CONTENT }))
-            .route(
-                "/no",
-                post(|| async { (StatusCode::UNAUTHORIZED, r#"{"message":"bad token"}"#) }),
-            );
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = l.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(l, hook).await.unwrap() });
-        let (st, v, _) = call(&app, "POST", "/api/channels",
-            json!({"config": {"kind": "discord", "webhook_url": format!("http://{addr}/no?t=SECRET-TOKEN")}}), Some(&c)).await;
+        transport.reply(
+            "discord.com",
+            sealpilot_kernel::testing::Reply {
+                status: 401,
+                body: r#"{"message":"bad token"}"#.into(),
+                ..Default::default()
+            },
+        );
+        let url = "https://discord.com/api/webhooks/1/SECRET-TOKEN";
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/channels",
+            json!({"config": {"kind": "discord", "webhook_url": url}}),
+            Some(&c),
+        )
+        .await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
         assert!(v["error"].as_str().unwrap().contains("bad token"), "{v}");
+        assert!(!v.to_string().contains("SECRET-TOKEN"), "{v}");
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM channels")
             .fetch_one(&state.db)
             .await
             .unwrap();
         assert_eq!(n, 0, "a channel whose test failed is not saved");
-        let (st, v, _) = call(&app, "POST", "/api/channels",
-            json!({"config": {"kind": "discord", "webhook_url": format!("http://{addr}/ok?t=SECRET-TOKEN")}}), Some(&c)).await;
+        transport.reply("discord.com", Default::default());
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/channels",
+            json!({"config": {"kind": "discord", "webhook_url": url}}),
+            Some(&c),
+        )
+        .await;
         assert_eq!(st, StatusCode::OK, "{v}");
         let stored: String = sqlx::query_scalar("SELECT secret FROM channels")
             .fetch_one(&state.db)
@@ -668,8 +682,12 @@ mod tests {
         let (_, v, _) = call(&app, "GET", "/api/channels", json!({}), Some(&c)).await;
         assert!(!v.to_string().contains("SECRET-TOKEN"));
         assert_eq!(
-            (v[0]["kind"].as_str(), v[0]["label"].as_str()),
-            (Some("discord"), Some("Discord")),
+            (
+                v[0]["kind"].as_str(),
+                v[0]["label"].as_str(),
+                v[0]["enabled"].as_bool()
+            ),
+            (Some("discord"), Some("Discord"), Some(true)),
             "default name"
         );
         let id = v[0]["id"].as_i64().unwrap();
