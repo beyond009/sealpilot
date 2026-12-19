@@ -4043,7 +4043,7 @@ dependencies = [
  "axum",
  "chrono",
  "futures-util",
- "reqwest",
+ "reqwest 0.12.28",
  "sealpilot-ai",
  "sealpilot-core",
  "sealpilot-kernel",
