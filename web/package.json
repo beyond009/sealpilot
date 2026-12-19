@@ -2,6 +2,13 @@
   "name": "sealpilot-web",
   "private": true,
   "version": "0.1.0",
+  "description": "SealPilot web app: a self-hosted crypto trading journal and risk monitor",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beyond009/sealpilot.git",
+    "directory": "web"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

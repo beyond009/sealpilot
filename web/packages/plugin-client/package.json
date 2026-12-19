@@ -1,9 +1,15 @@
 {
   "name": "@sealpilot/plugin-client",
   "version": "0.1.0",
+  "description": "SealPilot browser plugin runtime: definePlugin, slots, ctx, the in-page host and the sandboxed iframe host with its bridge.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beyond009/sealpilot.git",
+    "directory": "web/packages/plugin-client"
+  },
   "private": true,
   "type": "module",
-  "description": "SealPilot browser plugin runtime: definePlugin, slots, ctx, the in-page host and the sandboxed iframe host with its bridge.",
   "exports": {
     ".": "./src/index.ts",
     "./host": "./src/host/index.ts",
