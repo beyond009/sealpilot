@@ -9,6 +9,7 @@ export {
   SkeletonRows,
   SkeletonTable,
   SkeletonCard,
+  SkeletonSettings,
   Loading,
   Spinner,
   BusyLabel,

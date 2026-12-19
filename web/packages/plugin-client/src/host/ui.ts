@@ -40,6 +40,11 @@ export const DEFAULT_STRINGS = {
   cancel: "Cancel",
   ok: "OK",
   from: "From plugin",
+  /** Read to screen readers while a plugin's frame starts. */
+  loading: "Loading {name}…",
+  /** A frame that failed or never answered. */
+  failed: "{name} failed to show this part.",
+  retry: "Try again",
 };
 
 const MAX_PENDING_DIALOGS = 3;
@@ -59,6 +64,11 @@ export class HostUi {
 
   constructor(private readonly opts: HostUiOptions = {}) {
     this.strings = { ...DEFAULT_STRINGS, ...opts.strings };
+  }
+
+  /** The page's language changed: new wording for what the host draws (shown from the next render). */
+  setStrings(s: Partial<typeof DEFAULT_STRINGS>) {
+    Object.assign(this.strings, s);
   }
 
   get = (): HostUiState => this.state;

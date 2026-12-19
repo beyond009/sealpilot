@@ -1,0 +1,19 @@
+// The demo build's knobs for seeing loading states (read by the mock API and the plugin host; other builds
+// never call these). ?slow=1 adds 800 ms to every answer (?slow=<ms> another amount), kept for the tab;
+// ?fail=<path prefix> fails those API requests; ?failbundle=<plugin id> fails that plugin's bundle.
+export function demoSlowMs(): number {
+  const q = new URLSearchParams(window.location.search).get("slow");
+  if (q !== null) sessionStorage.setItem("sealpilot.demoSlow", q);
+  const v = q ?? sessionStorage.getItem("sealpilot.demoSlow");
+  if (!v || v === "0") return 0;
+  const n = Number(v);
+  return n > 1 ? Math.min(n, 10_000) : 800;
+}
+
+export function demoFailPrefix(): string | null {
+  return new URLSearchParams(window.location.search).get("fail");
+}
+
+export function demoFailBundle(): string | null {
+  return new URLSearchParams(window.location.search).get("failbundle");
+}

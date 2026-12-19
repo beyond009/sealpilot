@@ -12,14 +12,17 @@ export interface PluginHostProviderProps {
   host: PluginHost;
   /** Render plugin dialogs and toasts (default true). */
   overlay?: boolean;
+  /** Render plugin toasts here (default true); false when the page shows them in its own toast stack
+   * (subscribe to host.ui for them). */
+  toasts?: boolean;
   children?: ReactNode;
 }
 
-export function PluginHostProvider({ host, overlay = true, children }: PluginHostProviderProps) {
+export function PluginHostProvider({ host, overlay = true, toasts = true, children }: PluginHostProviderProps) {
   return (
     <HostContext.Provider value={host}>
       {children}
-      {overlay && <HostOverlay />}
+      {overlay && <HostOverlay toasts={toasts} />}
     </HostContext.Provider>
   );
 }
@@ -80,7 +83,7 @@ function ContributionView({ host, c, props }: { host: PluginHost; c: Contributio
   return (
     <ContributionBoundary name={name} onError={(err) => host.reportFailure(c.pluginId, err)}>
       {c.sandbox ? (
-        <SandboxFrame host={host} c={c} name={name} props={props} />
+        <RetryableFrame host={host} c={c} name={name} props={props} />
       ) : C && c.runtime ? (
         <PluginRuntimeContext.Provider value={c.runtime}>
           <C {...props} />
@@ -102,11 +105,20 @@ export function frameProps(props: Record<string, unknown>): string {
   }
 }
 
+/** A sandboxed contribution that can be started again after it failed (a new frame each time). */
+function RetryableFrame(p: { host: PluginHost; c: Contribution; name: string; props: Record<string, unknown> }) {
+  const [round, setRound] = useState(0);
+  return <SandboxFrame key={round} {...p} onRetry={() => setRound((n) => n + 1)} />;
+}
+
+/** A frame that has not said hello and sized itself by then is reported as failed. */
+const FRAME_TIMEOUT_MS = 15_000;
+
 /**
  * One sandboxed contribution: its own frame, running the plugin's apply in render mode and
  * rendering only this contribution. Height follows the content (ResizeObserver in the frame).
  */
-function SandboxFrame({ host, c, name, props }: { host: PluginHost; c: Contribution; name: string; props: Record<string, unknown> }) {
+function SandboxFrame({ host, c, name, props, onRetry }: { host: PluginHost; c: Contribution; name: string; props: Record<string, unknown>; onRetry: () => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const rec = useRef<FrameRecord | null>(null);
   const [height, setHeight] = useState<number | null>(null);
@@ -144,8 +156,31 @@ function SandboxFrame({ host, c, name, props }: { host: PluginHost; c: Contribut
     if (r?.hello) host.bridge.push(r, { v: 1, push: "props", props: JSON.parse(json) });
   }, [host, json]);
 
-  if (failed) return <PluginFailed name={name} />;
+  // Until the frame has drawn and sized itself, a placeholder holds its place; a frame that never gets there
+  // is shown as failed, with a retry.
+  const ready = height !== null;
+  useEffect(() => {
+    if (ready || failed) return;
+    const t = setTimeout(() => {
+      if (rec.current) host.detachFrame(rec.current);
+      setFailed(true);
+      host.reportFailure(c.pluginId, new Error("the plugin's frame did not answer"));
+    }, FRAME_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [ready, failed, host, c.pluginId]);
+
+  const s = host.ui.strings;
+  if (failed) return <PluginFailed name={name} text={s.failed} onRetry={onRetry} retryLabel={s.retry} />;
   return (
+    <div className={ready ? "sp-plugin-slot sp-ready" : "sp-plugin-slot"} aria-busy={!ready}>
+      {!ready && (
+        <div className="sp-plugin-skel" aria-hidden="true">
+          <span className="sp-skel sp-skel-text" style={{ width: "42%" }} />
+          <span className="sp-skel sp-skel-text" style={{ width: "88%" }} />
+          <span className="sp-skel sp-skel-text" style={{ width: "64%" }} />
+        </div>
+      )}
+      {!ready && <span className="sp-sr">{s.loading.split("{name}").join(name)}</span>}
     <iframe
       ref={ref}
       className="sp-plugin-frame"
@@ -154,7 +189,7 @@ function SandboxFrame({ host, c, name, props }: { host: PluginHost; c: Contribut
       referrerPolicy="no-referrer"
       srcDoc={host.frameSrcdoc}
       data-plugin={c.pluginId}
-      style={{ height: height ?? 48, colorScheme: host.env.get().theme }}
+      style={{ height: height ?? 96, colorScheme: host.env.get().theme }}
       onLoad={() => {
         if (++loads.current > 1) {
           // The srcdoc loads once; a second load means the plugin navigated its frame.
@@ -164,11 +199,12 @@ function SandboxFrame({ host, c, name, props }: { host: PluginHost; c: Contribut
         }
       }}
     />
+    </div>
   );
 }
 
 /** Plugin dialogs and toasts. Rendered by <PluginHostProvider> unless overlay={false}. */
-export function HostOverlay() {
+export function HostOverlay({ toasts = true }: { toasts?: boolean } = {}) {
   const host = usePluginHost();
   const st = useSyncExternalStore(host.ui.subscribe, host.ui.get);
   if (typeof document === "undefined") return null;
@@ -176,7 +212,7 @@ export function HostOverlay() {
   return createPortal(
     <>
       {d && <DialogView key={d.id} d={d} from={host.ui.strings.from} onPick={(v) => host.ui.resolve(d.id, v)} />}
-      {st.toasts.length > 0 && (
+      {toasts && st.toasts.length > 0 && (
         <div className="sp-toasts" role="status" aria-live="polite">
           {st.toasts.map((t) => (
             <div key={t.id} className={`sp-toast sp-${t.kind}`} onClick={() => host.ui.dismissToast(t.id)}>

@@ -89,6 +89,22 @@ export function SkeletonCard({ lines = 2, block, className, children }: { lines?
   );
 }
 
+/** A settings card: rows of a label, a line of help, and a switch on the right. */
+export function SkeletonSettings({ rows = 5, className }: { rows?: number; className?: string }) {
+  return (
+    <div className={cx("sp-skel-card sp-skel-settings", className)} aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div className="sp-skel-setting" key={i}>
+          <span className="sp-skel-lines">
+            <Skeleton width={`${30 + ((i * 19) % 30)}%`} />
+          </span>
+          <Skeleton shape="block" width={38} height={22} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export interface LoadingProps extends HTMLAttributes<HTMLDivElement> {
   /** Read to screen readers ("Loading trades…"); the skeleton inside is hidden from them. */
   label: string;
@@ -111,7 +127,13 @@ export function Loading({ label, delay = 150, as: Tag = "div", className, childr
   }, [delay]);
   return (
     <Tag className={cx("sp-loading", shown ? "sp-loading-on" : "sp-loading-wait", className)} aria-busy="true" {...rest}>
-      <span className="sp-sr">{label}</span>
+      {Tag === "tbody" ? (
+        <tr className="sp-sr">
+          <td>{label}</td>
+        </tr>
+      ) : (
+        <span className="sp-sr">{label}</span>
+      )}
       {children}
     </Tag>
   );
