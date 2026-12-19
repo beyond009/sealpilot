@@ -20,6 +20,8 @@ pub const RESERVED_PREFIXES: &[&str] = &[
     "ai.",
     "journal.",
     "kernel.",
+    "health.",
+    "mcp.",
 ];
 
 /// How far a plugin is trusted. Built-in Rust plugins are official.
