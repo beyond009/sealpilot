@@ -153,7 +153,12 @@ pub(crate) fn plugin_allows(
     match action {
         ffi::SQLITE_SELECT | ffi::SQLITE_RECURSIVE => true,
         ffi::SQLITE_READ | ffi::SQLITE_INSERT | ffi::SQLITE_UPDATE | ffi::SQLITE_DELETE => {
-            main_db(a3) && (own(a1) || adopted(a1) || internal(a1))
+            main_db(a3)
+                && (own(a1)
+                    || adopted(a1)
+                    || internal(a1)
+                    || (action == ffi::SQLITE_READ
+                        && a1.zip(a2).is_some_and(|(t, c)| ns.reads_parent_key(t, c))))
         }
         ffi::SQLITE_CREATE_TABLE
         | ffi::SQLITE_DROP_TABLE
@@ -234,6 +239,26 @@ mod tests {
             Some("health_days"),
             Some("main")
         ));
+    }
+
+    #[test]
+    fn foreign_key_parents_of_adopted_tables() {
+        let read = |ns: &Namespace, t: &str, c: &str| {
+            super::plugin_allows(ns, ffi::SQLITE_READ, Some(t), Some(c), Some("main"))
+        };
+        let notes = Namespace::new(P, &["trip_notes".to_string()]);
+        assert!(read(&notes, "accounts", "id"), "the FK check of trip_notes");
+        assert!(!read(&notes, "accounts", "label"));
+        assert!(!read(&notes, "accounts", "secret"));
+        assert!(!super::plugin_allows(
+            &notes,
+            ffi::SQLITE_UPDATE,
+            Some("accounts"),
+            Some("id"),
+            Some("main")
+        ));
+        let other = Namespace::new(P, &["health_days".to_string()]);
+        assert!(!read(&other, "accounts", "id"));
     }
 
     #[test]

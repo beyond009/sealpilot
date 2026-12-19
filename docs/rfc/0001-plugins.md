@@ -196,6 +196,8 @@ Durable events are marked D.
 | `day.closed@1` (D) | local day, tz | emit |
 | `checkin.saved@1` (D) | day | emit |
 | `health.day@1` (D) | day | emit |
+| `note.saved@1` (D) | account, key, removed (`journal.notes`; listening needs `read:trades` and `read:notes`) | emit |
+| `plan.saved@1` (D) | account, base, dir, opened_ms, removed (`journal.plans`; needs `read:trades` and `read:plans`) | emit |
 | `settings.changed@1` | plugin id | emit |
 | `alert.render@1` | alert text, lang, context | waterfall |
 | `llm.request@1` | messages, tools, purpose, plugin | waterfall (kernel privacy filter fixed last) |
@@ -209,14 +211,23 @@ Durable events are marked D.
 - `RuleEngine` (`rules.*`): evaluate, `RuleSet@1` schema.
 - `NotifyChannel` (`notify.*`).
 - `LlmProvider` (`llm.*`).
-- `JournalStore` (`journal.notes`).
+- `NoteStore` (kind `notes`, `journal.notes`) and `PlanStore` (kind `plans`, `journal.plans`). Plugins read them only through `Ctx::journal()`, which applies the grants and masks labels; `ctx.get` refuses both kinds. While a journal plugin is off its part of the facade reads as empty and `Journal::status()` says which part is off.
+- `JournalStore` (the app): the stops the monitor saw, the rule settings, the alerts and the live view, until their plugins take them over.
 - `HealthStore` (`health.*`).
 
 A seam needs a definition, a provider and a consumer. Without all three, keep it a private function.
 
 ## 8. UI slots v1
 
-`nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+`nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `live.position`, `live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+
+Props the page passes (functions reach in-page plugins only; a sandbox frame gets the JSON part):
+
+| slot | where | props |
+|---|---|---|
+| `trade.panel` | an open trade's detail on the trades page; key `detail` sits beside the fills, key `notes` straight under the chart, the rest after it | `account`, `trade` (trip key), `trip` (the trade row) |
+| `live.position` | under an open position's row on the live page, when the owner opens its plan column | `pos` (the live position), `maxLoss` |
+| `live.section` | a section of the live page, after the open positions | `label(account id)`, `Chart` (a trade chart component) |
 
 ## 9. Browser plugin API (`@sealpilot/plugin-client`)
 

@@ -1,0 +1,28 @@
+id = "journal.plans"
+name = { zh = "持仓计划", en = "Position plans" }
+description = { zh = "持仓期间写下计划：为什么进、止损在哪、目标在哪。平仓后在交易笔记里对照，计划止损也用于 R。", en = "The plan for an open position: why in, where the stop and the target are. Read back next to the closed trade's notes; its stop also gives the result in R." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# Which accounts exist (a plan belongs to one); labels stay masked.
+read = ["accounts", "plans"]
+write = ["plans"]
+routes = ["api"]
+ui = ["live.position"]
+
+[events]
+emit = ["plan.saved@1"]
+
+[provides]
+services = ["plans:journal"]
+
+[storage]
+# The app's table from migration 0013, taken over in place: no data moves.
+adopt = ["position_plans"]
+
+[client]
+entry = "client/index.tsx"

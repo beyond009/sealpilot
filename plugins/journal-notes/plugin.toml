@@ -1,0 +1,31 @@
+id = "journal.notes"
+name = { zh = "交易笔记", en = "Trade notes" }
+description = { zh = "为每笔已平仓的交易写笔记、打标签、标记是否按计划，并记下计划止损，让结果以 R 计。交易页和实时页的笔记都来自这里。", en = "Notes, tags, a followed-the-plan mark and the planned stop on each closed trade, so its result reads in R. The notes on the trades and live pages come from here." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# Which accounts exist (a note belongs to one); labels stay masked.
+read = ["accounts", "notes", "tags"]
+write = ["notes"]
+routes = ["api"]
+ui = ["trade.panel", "live.section"]
+
+[events]
+emit = ["note.saved@1"]
+# The stop written in a trade's note is the first answer to "what was this trade's stop?".
+answer = ["trade.stop_price@1"]
+
+[provides]
+services = ["notes:journal"]
+
+[storage]
+# The app's table from migrations 0009 and 0011, taken over in place: no data moves. The tag list stays in its
+# `settings` row (journal_tags), which the kernel hands to this plugin.
+adopt = ["trip_notes"]
+
+[client]
+entry = "client/index.tsx"

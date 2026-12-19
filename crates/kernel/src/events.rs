@@ -176,6 +176,41 @@ impl Event for HealthDay {
     const DURABLE: bool = true;
 }
 
+/// `note.saved@1` (durable): the owner saved, changed or cleared the note on a closed trade (`journal.notes`).
+/// Read the note through [`Journal::notes`](crate::Journal::notes); listening needs `read:trades` and
+/// `read:notes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteSaved {
+    pub account: i64,
+    /// The trip key.
+    pub key: String,
+    /// The note was cleared (nothing written any more).
+    #[serde(default)]
+    pub removed: bool,
+}
+impl Event for NoteSaved {
+    const NAME: &'static str = "note.saved";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `plan.saved@1` (durable): the owner saved, changed or cleared the plan of an open position
+/// (`journal.plans`). Listening needs `read:trades` and `read:plans`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanSaved {
+    pub account: i64,
+    pub base: String,
+    pub dir: Dir,
+    pub opened_ms: i64,
+    #[serde(default)]
+    pub removed: bool,
+}
+impl Event for PlanSaved {
+    const NAME: &'static str = "plan.saved";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
 /// `settings.changed@1`: a plugin's configuration changed. The kernel emits it after `configure`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsChanged {

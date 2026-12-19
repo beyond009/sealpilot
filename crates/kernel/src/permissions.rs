@@ -30,6 +30,8 @@ pub const UI_SLOTS: &[&str] = &[
     "trade.panel",
     "live.banner",
     "live.action",
+    "live.position",
+    "live.section",
     "settings.section",
     "plugins.detail.section",
     "plugins.detail.badge",

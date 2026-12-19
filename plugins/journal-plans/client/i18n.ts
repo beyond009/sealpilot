@@ -1,0 +1,43 @@
+// Strings of journal.plans's browser part. The keys are the app's old ones, so the text is unchanged.
+import type { I18nBundles } from "@sealpilot/plugin-client";
+
+export const strings: I18nBundles = {
+  en: {
+    long: "Long",
+    notesFailed: "Not saved. Check the connection; the text is still here.",
+    notesSaved: "Saved",
+    notesSaving: "Saving…",
+    notesStopPlaceholder: "price (entry {px})",
+    notesStopWrongLong: "For a long, the stop sits below the entry.",
+    notesStopWrongShort: "For a short, the stop sits above the entry.",
+    planHint: "Write the stop and the target and see what is at risk.",
+    planRR: "Reward : risk",
+    planReason: "Why in",
+    planReasonPlaceholder: "Why in? What did you see? What would tell you that you are wrong?",
+    planRiskAt: "At this stop the position loses",
+    planRiskCap: "(your cap per trade: {cap})",
+    planStop: "Stop",
+    planTarget: "Target",
+    planTargetPlaceholder: "price",
+    planTitle: "Plan for {base}",
+  },
+  zh: {
+    long: "多",
+    notesFailed: "没保存上，检查一下网络；写的内容还在。",
+    notesSaved: "已保存",
+    notesSaving: "保存中…",
+    notesStopPlaceholder: "价格（开仓 {px}）",
+    notesStopWrongLong: "做多的止损应在开仓价下方。",
+    notesStopWrongShort: "做空的止损应在开仓价上方。",
+    planHint: "填上止损和目标，看看这笔冒多大风险。",
+    planRR: "盈亏比",
+    planReason: "为什么进",
+    planReasonPlaceholder: "为什么进？看到了什么？出现什么情况说明你错了？",
+    planRiskAt: "打到这个止损会亏",
+    planRiskCap: "（你的单笔上限 {cap}）",
+    planStop: "止损",
+    planTarget: "目标",
+    planTargetPlaceholder: "价格",
+    planTitle: "{base} 的开仓计划",
+  },
+};

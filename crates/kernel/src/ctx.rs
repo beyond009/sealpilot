@@ -328,6 +328,15 @@ impl Ctx {
     }
 
     fn may_inject<S: ?Sized + Service>(&self) -> bool {
+        // Notes and plans hold the owner's words: plugins read them through `ctx.journal()`, which applies the
+        // grants and masks account labels.
+        if crate::journal::FACADE_ONLY.contains(&S::NAME) {
+            let _ = self.deny(format!(
+                "inject:{} (read it through ctx.journal())",
+                S::NAME
+            ));
+            return false;
+        }
         if !self.manifest().inject.allows(S::NAME) {
             let _ = self.deny(format!("inject:{}", S::NAME));
             return false;
@@ -416,12 +425,20 @@ impl Ctx {
         )
     }
 
-    /// Events that carry trade data need `read:trades`.
+    /// Events that carry trade data need `read:trades`; journal events also need `read:notes` or `read:plans`.
     fn may_hear(&self, name: &str) -> Result<()> {
         if crate::stores::TRADE_EVENTS.contains(&name)
             && crate::stores::trade_scope(self.grants()).is_none()
         {
             return Err(self.deny("read:trades"));
+        }
+        if let Some((_, object)) = crate::stores::JOURNAL_EVENTS
+            .iter()
+            .find(|(e, _)| *e == name)
+        {
+            if !self.grants().allows_read(object, None) {
+                return Err(self.deny(format!("read:{object}")));
+            }
         }
         Ok(())
     }

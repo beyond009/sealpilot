@@ -19,6 +19,8 @@ semver = "1"
 url = "2"
 toml = "0.8"
 sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortcut" }
+sealpilot-plugin-journal-notes = { path = "../../plugins/journal-notes" }
+sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -49,7 +51,7 @@ chrono-tz = { version = "0.10", default-features = false }
 http-body-util = "0.1"
 bytes = "1"
 tokio-stream = { version = "0.1", features = ["sync"] }
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 tempfile = "3"
-tower = { version = "0.5", features = ["util"] }
