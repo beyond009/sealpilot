@@ -29,6 +29,7 @@ pub mod install;
 pub mod journal_store;
 pub mod llm;
 pub mod process;
+pub mod rules_sink;
 pub mod stores;
 #[cfg(test)]
 pub mod tests_net;
@@ -113,6 +114,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     labels.refresh(db).await;
     // The model providers, the AI features and the MCP connector (built-ins, registered at link time).
     sealpilot_plugin_ai_all::link();
+    // The rules engines (rules.core is the default; rules.custom runs the owner's own rules).
+    link_rules();
     let mut cfg = KernelConfig::new(db.clone());
     cfg.include_builtin = true;
     cfg.auth = Arc::new(crate::auth::SessionCheck { db: db.clone() });
@@ -242,4 +245,24 @@ pub const MCP_PLUGIN: &str = "mcp.server";
 pub async fn daily_note(s: &AppState, now: i64) -> Option<String> {
     let svc = s.kernel.service::<dyn sealpilot_kernel::DailyNote>()?;
     svc.note(now).await
+}
+
+/// Makes sure the rules plugins are linked, so their `BUILTIN` entries exist.
+pub fn link_rules() -> usize {
+    let c: [fn() -> Box<dyn sealpilot_kernel::Plugin>; 2] = [
+        sealpilot_plugin_rules_core::plugin,
+        sealpilot_plugin_rules_custom::plugin,
+    ];
+    std::hint::black_box(c).len()
+}
+
+/// `GET /api/rules/engines`: the running rules engines (plugin ids). Empty: no rule is checked, and the Live
+/// and Rules pages say so.
+pub async fn rule_engines(
+    _: crate::auth::Authed,
+    axum::extract::State(s): axum::extract::State<Arc<AppState>>,
+) -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "active": sealpilot_kernel::rules::active_engines(&s.kernel),
+    }))
 }

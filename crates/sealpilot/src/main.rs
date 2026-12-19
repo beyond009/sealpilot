@@ -164,6 +164,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/candles", get(history_api::candles))
         .route("/live", get(history_api::live))
         .route("/alerts", get(history_api::alerts))
+        .route("/rules/engines", get(plug::rule_engines))
         .route("/push/key", get(push::public_key))
         .route("/push", get(push::list).post(push::subscribe))
         .route("/push/{id}", axum::routing::delete(push::remove))
