@@ -26,7 +26,7 @@ pub use sealpilot_plugin_journal_plans::ID as PLANS_PLUGIN;
 
 /// Hands a request on an old address to the plugin's route `/api/p/<plugin><path>`, with the owner's session
 /// (the kernel checks it again and strips it before the plugin sees the request).
-async fn forward(s: &AppState, plugin: &str, path: &str, req: Request) -> Response {
+pub(crate) async fn forward(s: &AppState, plugin: &str, path: &str, req: Request) -> Response {
     let (mut parts, body) = req.into_parts();
     let pq = match parts.uri.query() {
         Some(q) => format!("/api/p/{plugin}{path}?{q}"),

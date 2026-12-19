@@ -78,6 +78,18 @@ pub struct TripRecord {
     /// The account's label, or [`LABEL_MASK`] for plugins without `read:accounts.labels`.
     pub account_label: String,
     pub trip: Trip,
+    /// How the position was built up, from the trip's fills, when the store knows it (additive; absent for
+    /// trips without fills, such as imported or carried ones).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adds: Option<AddCounts>,
+}
+
+/// The adds of a closed trip: orders that grew the position after the first one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddCounts {
+    pub adds: u32,
+    /// Adds made at a worse price than the average entry so far (adding to a loser).
+    pub adds_to_loser: u32,
 }
 
 /// One execution.
