@@ -3,7 +3,7 @@
 //! and the process plugin token and permission checks.
 
 use super::*;
-use crate::plug::install::Fetcher;
+use crate::plug::install::{Fetcher, DEFAULT_INDEX_URL};
 use sp_plugin::index::{self, BuildOptions, Index, Revocation, Revoked};
 use sp_plugin::sign::{self, SecretKey};
 use sp_plugin::spx::{self, PackOptions};
@@ -636,10 +636,37 @@ async fn market_index_install_update_and_revocation() {
         .provide::<dyn sealpilot_kernel::NotifyChannel>("inbox", inbox.clone())
         .unwrap();
 
-    // Not configured: a friendly empty state, and nothing fetched.
+    // Never configured: the official marketplace. It is not reachable (here: 404, as while its repository is
+    // private), which the Market tab shows as "not public yet", not as a network error.
+    let (_, v) = get(&app, &c, "/api/kernel/install/settings").await;
+    assert_eq!(v["index_url"], DEFAULT_INDEX_URL);
+    let (st, v) = get(&app, &c, "/api/kernel/market").await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{v}");
+    assert_eq!(v["details"]["code"], "fetch");
+    assert_eq!(v["details"]["details"]["reason"], "not_public");
+    assert_eq!(
+        *market.hits.lock().unwrap(),
+        vec![format!("{DEFAULT_INDEX_URL}index.json")]
+    );
+
+    // Turned off (the field cleared): a friendly empty state, nothing fetched, and the default does not come back.
+    let (st, v) = call(
+        &app,
+        "PUT",
+        "/api/kernel/install/index-url",
+        json!({"url": ""}),
+        Some(&c),
+    )
+    .await
+    .into_parts();
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(v["index_url"].is_null());
+    market.hits.lock().unwrap().clear();
     let (st, v) = get(&app, &c, "/api/kernel/market").await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["configured"], false);
+    let (_, v) = get(&app, &c, "/api/kernel/install/settings").await;
+    assert!(v["index_url"].is_null());
     assert!(market.hits.lock().unwrap().is_empty());
 
     let (st, v) = call(
@@ -823,6 +850,70 @@ async fn market_index_install_update_and_revocation() {
         .unwrap()
         .iter()
         .all(|u| u.starts_with(BASE) || u.starts_with("https://github.com/sealpilot/market/")));
+}
+
+/// The index the marketplace's release workflow published (`beyond009/sealpilot-plugins`, root of `main`),
+/// fetched with an authenticated download while the repository is private, verifies against the compiled-in
+/// marketplace key when served from [`DEFAULT_INDEX_URL`].
+#[tokio::test]
+async fn official_marketplace_index_verifies() {
+    let (app, state, _dir) = app().await;
+    let c = login(&app).await;
+    let market = MockMarket::default();
+    *state.plug.install.fetcher.write().unwrap() = Arc::new(market.clone());
+    for (name, bytes) in [
+        (
+            "index.json",
+            &include_bytes!("../../plug/testdata/marketplace/index.json")[..],
+        ),
+        (
+            "index.json.minisig",
+            include_bytes!("../../plug/testdata/marketplace/index.json.minisig"),
+        ),
+        (
+            "revoked.json",
+            include_bytes!("../../plug/testdata/marketplace/revoked.json"),
+        ),
+        (
+            "revoked.json.minisig",
+            include_bytes!("../../plug/testdata/marketplace/revoked.json.minisig"),
+        ),
+    ] {
+        market
+            .files
+            .lock()
+            .unwrap()
+            .insert(format!("{DEFAULT_INDEX_URL}{name}"), bytes.to_vec());
+    }
+
+    let (st, v) = get(&app, &c, "/api/kernel/market").await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["configured"], true);
+    assert_eq!(v["index_url"], DEFAULT_INDEX_URL);
+    assert_eq!(v["signer"]["official"], true);
+    assert_eq!(v["signer"]["key_id"], "5E5DD20719F7F641");
+    let p = v["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["entry"]["id"] == "example.stats")
+        .expect("example.stats is listed");
+    assert_eq!(p["tier"], "reviewed");
+    assert_eq!(p["entry"]["version"], "0.1.0");
+    assert!(p["revoked"].is_null());
+
+    // One byte changed: refused.
+    let mut bad = include_bytes!("../../plug/testdata/marketplace/index.json").to_vec();
+    let i = bad.iter().position(|b| *b == b'0').unwrap();
+    bad[i] = b'1';
+    market
+        .files
+        .lock()
+        .unwrap()
+        .insert(format!("{DEFAULT_INDEX_URL}index.json"), bad);
+    let (st, v) = get(&app, &c, "/api/kernel/market").await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["details"]["refused"], "bad_signature");
 }
 
 trait IntoParts {

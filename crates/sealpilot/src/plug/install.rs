@@ -39,8 +39,11 @@
 //!
 //! # Marketplace
 //!
-//! `index.json` and `revoked.json` (each with a `.minisig`) are fetched from the configured index URL only when
-//! the owner opens the Market tab or checks for updates; nothing else is sent. A revocation signed by the
+//! `index.json` and `revoked.json` (each with a `.minisig`) are fetched from the index URL only when the owner
+//! opens the Market tab or checks for updates; nothing else is sent. The index URL is [`DEFAULT_INDEX_URL`] (the
+//! official marketplace) until the owner sets another one or turns the market off ([`INDEX_URL_OFF`]). While the
+//! official marketplace is not reachable (its repository is private for now), the Market tab says it is not
+//! public yet instead of showing a fetch error. A revocation signed by the
 //! marketplace key applies to every package; one signed by an owner-added key only to packages that key signed.
 //! A revoked installed plugin is stopped, blocked from starting, marked in `plugins.lock`, and the owner is told
 //! through the notification channels ([`sealpilot_kernel::Kernel::notify_owner`]).
@@ -64,8 +67,9 @@ use sp_plugin::verify::{self, Expect, Refused, SignedBy, TrustedKey, Verified};
 use super::attest::{self, Attestation};
 use crate::AppState;
 
-/// The marketplace public key(s), one minisign key per line (comment lines are skipped). Empty until the
-/// marketplace key is generated; see `market/keys/README.md`.
+/// The marketplace public key(s), one minisign key per line (comment lines are skipped): key id
+/// `5E5DD20719F7F641`, whose secret half is only in the marketplace repository's signing environment; see
+/// `market/keys/README.md`.
 pub const OFFICIAL_KEYS: &str = include_str!("../../keys/marketplace.pub");
 
 pub const LOCK_FILE: &str = "plugins.lock";
@@ -75,6 +79,15 @@ const PACKAGE_SIG: &str = "package.spx.minisig";
 
 const TRUSTED_KEYS_SETTING: &str = "plugins_trusted_keys";
 const INDEX_URL_SETTING: &str = "plugins_index_url";
+
+/// The official marketplace: the directory that holds its signed `index.json` and `revoked.json`, committed to the
+/// root of `main` of `beyond009/sealpilot-plugins` by its release workflow. Used while the owner has not set an
+/// index URL.
+pub const DEFAULT_INDEX_URL: &str =
+    "https://raw.githubusercontent.com/beyond009/sealpilot-plugins/main/";
+/// Stored in the index URL setting when the owner turns the market off (clears the field), so that the default
+/// does not come back.
+pub const INDEX_URL_OFF: &str = "off";
 const REVOKED_SETTING: &str = "plugins_revoked_cache";
 
 /// Size caps for what is fetched.
@@ -570,17 +583,26 @@ pub async fn remove_owner_key(s: &AppState, key_id: &str) -> anyhow::Result<bool
     Ok(removed)
 }
 
+/// The index URL in effect: the owner's, or [`DEFAULT_INDEX_URL`] if they never set one; `None` when they turned
+/// the market off.
 pub async fn index_url(s: &AppState) -> Option<String> {
-    setting(s, INDEX_URL_SETTING)
-        .await
-        .filter(|v| !v.trim().is_empty())
+    index_url_from(setting(s, INDEX_URL_SETTING).await.as_deref())
 }
 
-/// Sets the index URL: the directory that holds `index.json`, `revoked.json` and their signatures.
+fn index_url_from(stored: Option<&str>) -> Option<String> {
+    match stored.map(str::trim) {
+        None => Some(DEFAULT_INDEX_URL.to_string()),
+        Some(v) if v.is_empty() || v.eq_ignore_ascii_case(INDEX_URL_OFF) => None,
+        Some(v) => Some(v.to_string()),
+    }
+}
+
+/// Sets the index URL: the directory that holds `index.json`, `revoked.json` and their signatures. An empty value
+/// (or `off`) turns the market off; it stays off, rather than falling back to [`DEFAULT_INDEX_URL`].
 pub async fn set_index_url(s: &AppState, url: &str) -> Result<Option<String>, InstallError> {
     let url = url.trim();
-    if url.is_empty() {
-        set_setting(s, INDEX_URL_SETTING, None).await?;
+    if url.is_empty() || url.eq_ignore_ascii_case(INDEX_URL_OFF) {
+        set_setting(s, INDEX_URL_SETTING, Some(INDEX_URL_OFF)).await?;
         *lock(&s.plug.install.market) = None;
         return Ok(None);
     }
@@ -1327,7 +1349,9 @@ pub async fn check_market(s: &AppState) -> Result<Value, InstallError> {
         }
     };
     let net = |e: anyhow::Error| InstallError::stop("fetch", format!("{e:#}"));
-    let index_bytes = get("index.json", MAX_INDEX_BYTES).await.map_err(net)?;
+    let index_bytes = get("index.json", MAX_INDEX_BYTES)
+        .await
+        .map_err(|e| index_unreachable(&base, e))?;
     let index_sig = get("index.json.minisig", MAX_SIG_BYTES)
         .await
         .map_err(net)?;
@@ -1387,6 +1411,21 @@ pub async fn check_market(s: &AppState) -> Result<Value, InstallError> {
         &revoked,
         newly_revoked,
     ))
+}
+
+/// The index could not be fetched (unreachable, 404, …). For the official marketplace that means it is not public
+/// yet (its repository is private): a calm state for the Market tab rather than a network error.
+fn index_unreachable(base: &str, e: anyhow::Error) -> InstallError {
+    if base == DEFAULT_INDEX_URL {
+        tracing::info!("official plugin marketplace not reachable: {e:#}");
+        InstallError::Stop {
+            code: "fetch",
+            message: "The SealPilot plugin marketplace is not public yet.".into(),
+            details: json!({"reason": "not_public", "index_url": base}),
+        }
+    } else {
+        InstallError::stop("fetch", format!("{e:#}"))
+    }
 }
 
 fn listing(
@@ -1653,6 +1692,31 @@ mod tests {
     }
 
     #[test]
+    fn index_url_defaults_to_the_marketplace_and_can_be_turned_off() {
+        assert_eq!(index_url_from(None).as_deref(), Some(DEFAULT_INDEX_URL));
+        assert_eq!(index_url_from(Some("off")), None);
+        assert_eq!(index_url_from(Some(" OFF ")), None);
+        assert_eq!(index_url_from(Some("")), None);
+        assert_eq!(
+            index_url_from(Some("https://example.com/market/")).as_deref(),
+            Some("https://example.com/market/")
+        );
+        let u = reqwest::Url::parse(DEFAULT_INDEX_URL).unwrap();
+        assert!(allowed_url(&u) && DEFAULT_INDEX_URL.ends_with('/'));
+        assert_eq!(
+            join_url(DEFAULT_INDEX_URL, "index.json").unwrap(),
+            "https://raw.githubusercontent.com/beyond009/sealpilot-plugins/main/index.json"
+        );
+    }
+
+    #[test]
+    fn the_marketplace_key_is_compiled_in() {
+        let k = parse_keys(OFFICIAL_KEYS, "m", true).unwrap();
+        assert_eq!(k.len(), 1);
+        assert_eq!(k[0].key_id(), "5E5DD20719F7F641");
+    }
+
+    #[test]
     fn only_https_or_loopback_is_fetched() {
         let ok = |u: &str| allowed_url(&reqwest::Url::parse(u).unwrap());
         assert!(ok("https://example.com/index.json"));
@@ -1670,11 +1734,5 @@ mod tests {
         assert!(safe_rel("/etc/x").is_none());
         assert!(safe_rel("a\\b").is_none());
         assert!(safe_rel("").is_none());
-    }
-
-    #[test]
-    fn the_compiled_in_key_file_parses() {
-        // Empty until the marketplace key exists; whatever it holds must be keys.
-        parse_keys(OFFICIAL_KEYS, "m", true).unwrap();
     }
 }

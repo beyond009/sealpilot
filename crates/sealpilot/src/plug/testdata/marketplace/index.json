@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-19T18:57:33Z",
+  "plugins": [
+    {
+      "id": "example.stats",
+      "name": {
+        "zh": "交易统计",
+        "en": "Trade statistics"
+      },
+      "description": {
+        "zh": "胜率、盈亏比、回撤等统计，并提供 HTTP 接口。",
+        "en": "Win rate, profit factor, drawdown and more, also served over HTTP."
+      },
+      "version": "0.1.0",
+      "api": "1",
+      "kind": "wasm",
+      "category": "analytics",
+      "license": "MIT",
+      "repository": "https://github.com/beyond009/sealpilot-plugins",
+      "commit": "b539ef35bbed45f973c5179c05187112e41ea671",
+      "file": "example.stats-0.1.0.spx",
+      "url": "https://github.com/beyond009/sealpilot-plugins/releases/download/example.stats-v0.1.0/example.stats-0.1.0.spx",
+      "signature_url": "https://github.com/beyond009/sealpilot-plugins/releases/download/example.stats-v0.1.0/example.stats-0.1.0.spx.minisig",
+      "sha256": "3ce36292629595f800811d2666c65f8cd9e0f55e9504c1b08d14b0b00a1e23b3",
+      "size": 159831,
+      "permissions": [
+        {
+          "permission": "read:trades",
+          "risk": "medium"
+        },
+        {
+          "permission": "route:api",
+          "risk": "medium"
+        }
+      ],
+      "risk": "medium",
+      "published_at": "2026-12-19T18:57:33Z"
+    }
+  ]
+}
