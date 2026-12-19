@@ -144,6 +144,28 @@ reads, ungranted events, notifications and model calls, and log floods are
 each contained with the right error, and that good plugins keep working
 during and after.
 
+### The `harness` feature
+
+`sealpilot_wasm_host::harness` (cargo feature `harness`) holds what those
+tests and `sp-plugin test` share:
+
+- `RecordingApi`: a `HostApi` that records every import call, with fixed data
+  or, in probe mode, data seeded with canary account labels and secrets;
+- `hostile_suite(wasm, &Subject)`: drives every export of any component with
+  well-formed and malformed inputs, eight calls at once and a 50-event flood,
+  on the production limits. Over-reach (an import without its grant), a
+  deadline, memory, output or host-call budget hit, a trap on well-formed
+  input, or a call the host did not stop in time is a failure;
+- `privacy_probe(wasm, &Subject, &Canaries)`: the same calls on seeded data;
+  a canary label, a planted secret or a secret-looking string (`sk-…`,
+  AWS keys, PEM private keys, GitHub and Slack tokens) in anything sent
+  through `http.fetch`, `llm.complete`, `notify.send` or `events.emit` is a
+  failure.
+
+Both are black-box. `Subject::inputs` adds inputs worth trying (reviewers pass
+commands they see in the source). `tests/harness.rs` shows the hostile
+fixture caught on its commands and `hostile-leaky` caught by the probe.
+
 ## Known gaps
 
 - Compile time is not bounded: a 16 MiB component of pathological code can

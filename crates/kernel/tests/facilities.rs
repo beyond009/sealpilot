@@ -459,6 +459,29 @@ async fn notifier_needs_the_grant() {
     ));
 }
 
+#[tokio::test]
+async fn the_kernel_notifies_the_owner_on_every_channel() {
+    let tk = test_kernel().start().await.unwrap();
+    assert!(matches!(
+        kerr(&tk.notify_owner(note("none")).await.unwrap_err()),
+        KernelError::Unavailable(_)
+    ));
+    let (a, b) = (
+        Arc::new(FakeNotify::default()),
+        Arc::new(FakeNotify::default()),
+    );
+    tk.provide::<dyn NotifyChannel>("a", a.clone()).unwrap();
+    tk.provide::<dyn NotifyChannel>("b", b.clone()).unwrap();
+    let report = tk.notify_owner(note("revoked")).await.unwrap();
+    assert_eq!(report.delivered.len(), 2);
+    assert_eq!(
+        a.sent()[0].plugin,
+        "kernel",
+        "a plugin name cannot be spoofed"
+    );
+    assert_eq!(b.sent()[0].title, "revoked");
+}
+
 // ---- audit --------------------------------------------------------------------------------------------------
 
 #[tokio::test]

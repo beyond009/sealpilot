@@ -6,7 +6,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "jsdom",
-      include: ["packages/**/*.test.{ts,tsx}"],
+      include: ["packages/**/*.test.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
     },
   }),
 );

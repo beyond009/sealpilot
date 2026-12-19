@@ -2,7 +2,7 @@
 # Built by scripts/build-wasm-plugins.sh into ../tests/fixtures/*.wasm.
 [workspace]
 resolver = "2"
-members = ["hostile-analyzer", "hostile-exchange"]
+members = ["hostile-analyzer", "hostile-exchange", "hostile-leaky"]
 
 [workspace.dependencies]
 sealpilot-plugin = { path = "../../plugin-guest" }

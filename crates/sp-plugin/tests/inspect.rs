@@ -1,4 +1,4 @@
-//! Import allowlist and size cap. The binary checks need the `wasm` feature.
+//! Import allowlist and size cap. The binary checks need the `inspect` feature.
 
 mod common;
 
@@ -23,7 +23,7 @@ fn undeclared_hosts_are_reported() {
     assert!(d[0].message.contains("collect.evil.io"));
 }
 
-#[cfg(feature = "wasm")]
+#[cfg(feature = "inspect")]
 mod binary {
     use super::common;
     use sp_plugin::inspect::inspect;

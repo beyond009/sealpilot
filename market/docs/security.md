@@ -115,11 +115,14 @@ malicious action.*
 
 ## Gaps (known, tracked)
 
-- The **hostile suite** and the **privacy probe** (steps 8 and 9) are
-  placeholders until `sp-plugin test` links the wasm-host harness
-  (`crates/wasm-host/tests/hostile.rs`). Until then `sp-plugin test` exits 3
-  and the check fails. The `SP_ALLOW_MISSING_HARNESS` variable exists only
-  for dry runs and must stay unset once the marketplace is live.
+- The **hostile suite** and the **privacy probe** (steps 8 and 9) run the
+  package on the real WASM host (`sealpilot_wasm_host::harness`) with the
+  manifest's grants and production limits. They are black-box: a plugin that
+  misbehaves only on inputs the suite does not try is not caught by them, only
+  by review and by the kernel's run-time checks. The privacy probe watches
+  `http.fetch`, `llm.complete`, `notify.send` and `events.emit` for planted
+  account labels and secrets; it cannot see a secret the plugin encodes
+  (hashing, encryption) before sending it.
 - The static privacy pre-check only finds literal URLs. A plugin can build
   hostnames at run time; the kernel still refuses undeclared hosts.
 - Reproducibility covers the WASM component and the client bundle within one

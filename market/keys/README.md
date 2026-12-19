@@ -11,6 +11,10 @@ Generate the pair offline, once:
 sp-plugin keygen -o marketplace     # marketplace.key (secret), marketplace.pub
 ```
 
-Commit only `marketplace.pub`. Put the full contents of `marketplace.key`
+Commit only `marketplace.pub`. Copy the same file to
+`crates/sealpilot/keys/marketplace.pub` in the SealPilot repository: the app
+compiles it in and trusts it as the marketplace key (packages it signs install
+as `reviewed`; an empty file means the app trusts no marketplace key and only
+owner-added keys work). Put the full contents of `marketplace.key`
 into the environment secret, keep an offline backup, and delete the local copy.
 Rotation is described in docs/security.md.

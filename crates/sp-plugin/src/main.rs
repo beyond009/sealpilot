@@ -4,8 +4,8 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use sp_plugin::diag::{self, Format};
 use sp_plugin::manifest::{self, Manifest, Profile};
-use sp_plugin::sign::{self, PublicKey, SecretKey, Signature};
-use sp_plugin::{builder, diff, entry, harness, index, inspect, lint, scaffold, spx};
+use sp_plugin::sign::{self, PublicKey, SecretKey};
+use sp_plugin::{builder, diff, entry, harness, index, inspect, lint, scaffold, spx, verify};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -162,12 +162,21 @@ enum Cmd {
         #[arg(short, long)]
         jobs: Option<u32>,
     },
-    /// Hostile-behaviour suite and privacy probe on a test kernel (placeholder
-    /// until sealpilot-wasm-host's harness is linked; exits 3).
+    /// Hostile-behaviour suite and privacy probe on the WASM host (needs the
+    /// `wasm` feature; exits 3 without it). Exit 0: passed; 1: a failure.
     Test {
         spx: PathBuf,
         #[arg(long, value_enum, default_value_t = harness::Suite::All)]
         suite: harness::Suite,
+        /// Extra input to try on every input-taking export (repeatable).
+        #[arg(long = "input")]
+        inputs: Vec<String>,
+        /// Configuration passed to `init` (JSON).
+        #[arg(long)]
+        config: Option<String>,
+        /// Print the reports as JSON on stdout.
+        #[arg(long)]
+        json: bool,
         #[arg(long)]
         allow_missing_harness: bool,
     },
@@ -379,17 +388,17 @@ struct VerifyReport {
 fn verify_file(file: &Path, pk: &PublicKey, sig: Option<&Path>) -> Result<VerifyReport> {
     let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
     let sp = sig.map(Path::to_path_buf).unwrap_or_else(|| sig_path(file));
-    let s = Signature::from_minisign(&read_text(&sp)?).with_context(|| sp.display().to_string())?;
-    pk.verify(&data, &s)?;
+    let keys = [verify::TrustedKey {
+        name: "given key".into(),
+        key: pk.clone(),
+        official: false,
+    }];
+    // The same check the app runs before installing (sp_plugin::verify).
+    let (s, _) = verify::verify_signature(&data, &read_text(&sp)?, &keys)
+        .map_err(|e| anyhow!("{}: {e}", sp.display()))?;
     let sha = spx::sha256_hex(&data);
     let f = s.trusted_fields();
     let mut warnings = Vec::new();
-    if let Some(h) = f.get("sha256") {
-        ensure!(
-            *h == sha,
-            "trusted comment sha256 {h} does not match the file ({sha})"
-        );
-    }
     if let Some(n) = f.get("file") {
         if *n != file_name(file) {
             warnings.push(format!("signed as `{n}`, verifying `{}`", file_name(file)));
@@ -398,22 +407,7 @@ fn verify_file(file: &Path, pk: &PublicKey, sig: Option<&Path>) -> Result<Verify
     let (mut id, mut version) = (None, None);
     if file_name(file).ends_with(".spx") || f.contains_key("id") {
         let p = spx::open_bytes(&data).with_context(|| file.display().to_string())?;
-        let tid = f
-            .get("id")
-            .ok_or_else(|| anyhow!("package signature has no id in its trusted comment"))?;
-        let tver = f
-            .get("version")
-            .ok_or_else(|| anyhow!("package signature has no version in its trusted comment"))?;
-        ensure!(
-            *tid == p.manifest.id,
-            "signed for id {tid}, package is {}",
-            p.manifest.id
-        );
-        ensure!(
-            *tver == p.manifest.version,
-            "signed for version {tver}, package is {}",
-            p.manifest.version
-        );
+        verify::check_package_comment(&s, &p).map_err(|e| anyhow!("{e}"))?;
         id = Some(p.manifest.id);
         version = Some(p.manifest.version);
     }
@@ -919,10 +913,22 @@ fn run(cli: Cli) -> Result<i32> {
         Cmd::Test {
             spx: p,
             suite,
+            inputs,
+            config,
+            json,
             allow_missing_harness,
         } => {
             let s = spx::open(&p)?;
-            harness::run(&s, suite, allow_missing_harness)
+            harness::run(
+                &s,
+                suite,
+                allow_missing_harness,
+                &harness::Options {
+                    inputs,
+                    config,
+                    json,
+                },
+            )
         }
     }
 }

@@ -28,7 +28,11 @@ pub use inspect::{inspect, inspect_with_limit, ComponentReport, InspectError, Wo
 #[cfg(feature = "runtime")]
 mod api;
 #[cfg(feature = "runtime")]
+pub mod checks;
+#[cfg(feature = "runtime")]
 mod error;
+#[cfg(feature = "harness")]
+pub mod harness;
 #[cfg(feature = "runtime")]
 mod host;
 #[cfg(feature = "runtime")]

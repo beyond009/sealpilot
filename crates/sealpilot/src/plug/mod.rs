@@ -16,7 +16,10 @@
 
 pub mod adapters;
 pub mod api;
+pub mod attest;
 pub mod emit;
+pub mod install;
+pub mod process;
 pub mod stores;
 pub mod wasm;
 
@@ -82,6 +85,10 @@ pub struct Plug {
     /// `<data dir>/plugins`.
     pub dir: PathBuf,
     pub wasm: wasm::DevPlugins,
+    /// Signed packages and the marketplace.
+    pub install: install::Installer,
+    /// Process plugins (developer mode).
+    pub process: process::Processes,
 }
 
 /// Starts the kernel on the app database, with the app's backends. Plugins start later, in [`ready`].
@@ -109,6 +116,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     }
     let dir = data_dir.join("plugins");
     let wasm = wasm::DevPlugins::new(dir.join("dev"));
+    let install = install::Installer::new(dir.clone());
+    let process = process::Processes::default();
     Ok((
         kernel,
         Plug {
@@ -116,18 +125,23 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
             cell,
             dir,
             wasm,
+            install,
+            process,
         },
     ))
 }
 
-/// Once the state exists: point the backends at it, load developer-mode plugins if that is on, and start every
-/// plugin that should run (enabled before, or `default = "on"` and never configured).
+/// Once the state exists: point the backends at it, load installed packages (verified again), developer-mode
+/// and process plugins if developer mode is on, and start every plugin that should run (enabled before, or
+/// `default = "on"` and never configured).
 pub async fn ready(state: &Arc<AppState>) {
     state.plug.cell.set(state);
+    install::load_installed(state).await;
     if wasm::dev_mode(state).await {
         if let Err(e) = state.plug.wasm.load_all(state).await {
             tracing::warn!("developer-mode plugins: {e:#}");
         }
+        process::load_all(state).await;
     }
     state.kernel.settle().await;
 }

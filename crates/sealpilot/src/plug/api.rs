@@ -40,6 +40,38 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/events", get(events))
         .route("/client-plugins", get(client_plugins))
         .route("/dev-mode", get(get_dev_mode).put(put_dev_mode))
+        .route("/plugins/{id}/rollback", post(rollback))
+        // Signed packages and the marketplace.
+        .route("/install/settings", get(install_settings))
+        .route("/install/index-url", axum::routing::put(put_index_url))
+        .route("/install/keys", post(add_key))
+        .route("/install/keys/{key_id}", axum::routing::delete(remove_key))
+        .route(
+            "/install/upload",
+            post(upload).layer(axum::extract::DefaultBodyLimit::max(
+                sp_plugin::spx::MAX_SPX_BYTES + (64 << 10),
+            )),
+        )
+        .route("/install/market", post(install_from_market))
+        .route("/install/confirm", post(confirm_install))
+        .route(
+            "/install/staged/{token}",
+            axum::routing::delete(cancel_install),
+        )
+        .route("/installed", get(installed))
+        .route("/market", get(market))
+        // Process plugins (developer mode).
+        .route("/process", get(list_processes).post(register_process))
+        .route(
+            "/process/{id}/token",
+            post(rotate_process_token).delete(revoke_process_token),
+        )
+        .route(
+            "/process/{id}/rpc",
+            post(process_rpc).layer(axum::extract::DefaultBodyLimit::max(
+                super::process::MAX_RPC_BYTES,
+            )),
+        )
 }
 
 fn kernel_error(e: anyhow::Error) -> ApiError {
@@ -155,19 +187,35 @@ fn events_of(list: &[sealpilot_kernel::EventRef]) -> Vec<String> {
         .collect()
 }
 
-/// Whether the plugin has a browser part, and where its bundle is served.
+/// Whether the plugin has a browser part, and where its bundle is served. WASM plugins (packages and the
+/// developer directory) serve theirs from disk; built-ins from the embedded web build.
 fn bundle_url(s: &AppState, m: &Manifest, trust: Trust) -> Option<String> {
     m.client_entry.as_ref()?;
-    let present = match trust {
-        Trust::Official => BuiltinBundles::get(&format!("{}/client.js", m.id)).is_some(),
-        _ => s.plug.wasm.find(&m.id).is_some_and(|l| l.client),
-    };
-    present.then(|| format!("/plugins/{}/client.js", m.id))
+    if let Some(l) = s.plug.wasm.find(&m.id) {
+        return l.client.map(|c| format!("/plugins/{}/{c}", m.id));
+    }
+    (trust == Trust::Official && BuiltinBundles::get(&format!("{}/client.js", m.id)).is_some())
+        .then(|| format!("/plugins/{}/client.js", m.id))
 }
 
-/// The plugin's browser part runs in a sandboxed frame: always outside the official tier, or when asked.
-fn sandboxed(m: &Manifest, trust: Trust) -> bool {
-    trust != Trust::Official || m.client_sandbox
+/// The plugin's browser part runs in a sandboxed frame: always outside the built-in official plugins, or when
+/// asked. An installed package is sandboxed even when the marketplace signed it as official.
+fn sandboxed(s: &AppState, m: &Manifest, trust: Trust) -> bool {
+    trust != Trust::Official || m.client_sandbox || s.plug.wasm.find(&m.id).is_some()
+}
+
+/// Where a plugin comes from: `builtin`, `package`, `dev` (developer directory) or `process`.
+fn source_of(s: &AppState, id: &str) -> &'static str {
+    if s.plug.process.find(id).is_some() {
+        "process"
+    } else if let Some(l) = s.plug.wasm.find(id) {
+        match l.source {
+            super::wasm::Source::Package => "package",
+            super::wasm::Source::Dev => "dev",
+        }
+    } else {
+        "builtin"
+    }
 }
 
 async fn describe(s: &AppState, st: &PluginStatus, owners: &[(String, String)]) -> Value {
@@ -240,7 +288,18 @@ async fn describe(s: &AppState, st: &PluginStatus, owners: &[(String, String)]) 
             "rpc": m.client_remote,
             "tables": owners.iter().filter(|(_, p)| p == &st.id).map(|(t, _)| t).collect::<Vec<_>>(),
         },
-        "client": bundle_url(s, m, st.trust).map(|u| json!({"bundle": u, "sandbox": sandboxed(m, st.trust)})),
+        "client": bundle_url(s, m, st.trust).map(|u| json!({"bundle": u, "sandbox": sandboxed(s, m, st.trust)})),
+        "source": source_of(s, &st.id),
+        "package": s.plug.install.locked(&st.id).map(|l| json!({
+            "signer": l.signer,
+            "signer_key_id": l.signer_key_id,
+            "official_key": l.official_key,
+            "sha256": l.sha256,
+            "installed_at": l.installed_at,
+            "attestation": l.attestation,
+            "revoked": l.revoked,
+            "previous": l.previous.as_ref().map(|p| &p.version),
+        })),
     })
 }
 
@@ -263,7 +322,9 @@ async fn list(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value>, 
         "plugins": plugins,
         "services": services,
         "dev_mode": super::wasm::dev_mode(&s).await,
-        "rejected": k.rejected().into_iter().map(|(id, why)| json!({"id": id, "error": why})).collect::<Vec<_>>(),
+        "rejected": k.rejected().into_iter().map(|(id, why)| json!({"id": id, "error": why}))
+            .chain(s.plug.install.problems().into_iter().map(|(id, why)| json!({"id": id, "error": why})))
+            .collect::<Vec<_>>(),
     })))
 }
 
@@ -379,7 +440,8 @@ async fn uninstall(
         .into_iter()
         .find(|p| p.id == id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such plugin"))?;
-    if st.trust == Trust::Official {
+    // Built-ins cannot be removed; an installed package can, even one the marketplace signed as official.
+    if st.trust == Trust::Official && s.plug.wasm.find(&id).is_none() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "built-in plugins cannot be uninstalled; turn them off instead",
@@ -390,7 +452,20 @@ async fn uninstall(
         .uninstall(&id, b.purge_data)
         .await
         .map_err(kernel_error)?;
-    Ok(Json(json!({"ok": true, "dropped_tables": dropped})))
+    // The package files, its plugins.lock entry, a process registration.
+    s.plug.wasm.forget(&id);
+    let package = super::install::forget_package(&s, &id).await.map_err(|e| {
+        tracing::error!(plugin = %id, "package files not removed: {e:#}");
+        ApiError::internal()
+    })?;
+    super::process::forget(&s, &id).await.map_err(|e| {
+        tracing::error!(plugin = %id, "process registration not removed: {e:#}");
+        ApiError::internal()
+    })?;
+    tracing::warn!(plugin = %id, purge = b.purge_data, "plugin uninstalled");
+    Ok(Json(
+        json!({"ok": true, "dropped_tables": dropped, "package_removed": package}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -498,7 +573,7 @@ async fn client_plugins(
                 "id": m.id,
                 "name": name,
                 "version": m.version,
-                "sandbox": sandboxed(m, st.trust),
+                "sandbox": sandboxed(&s, m, st.trust),
                 "permissions": {"ui": ui_slots(m)},
                 "events": {"listen": events_of(&m.events.listen)},
                 "client": {"remote": m.client_remote},
@@ -544,9 +619,11 @@ async fn put_dev_mode(
         if let Err(e) = s.plug.wasm.load_all(&s).await {
             errors.push(format!("{e:#}"));
         }
+        super::process::load_all(&s).await;
         s.kernel.settle().await;
     } else {
         s.plug.wasm.unload_all(&s.kernel).await;
+        super::process::unload_all(&s).await;
     }
     tracing::warn!(on = b.on, "plugin developer mode changed");
     Ok(Json(json!({
@@ -554,6 +631,317 @@ async fn put_dev_mode(
         "loaded": s.plug.wasm.loaded().into_iter().map(|l| l.id).collect::<Vec<_>>(),
         "errors": errors,
     })))
+}
+
+// ---- packages and the marketplace ----------------------------------------------------------------------------
+
+fn install_error(e: super::install::InstallError) -> ApiError {
+    use super::install::InstallError as E;
+    match e {
+        E::Refused(r) => {
+            tracing::warn!("plugin package refused: {r}");
+            let details = serde_json::to_value(&r).unwrap_or(Value::Null);
+            ApiError::with_details(StatusCode::UNPROCESSABLE_ENTITY, r.to_string(), details)
+        }
+        E::Stop {
+            code,
+            message,
+            details,
+        } => {
+            let status = match code {
+                "consent_required" | "same_version" | "id_taken" => StatusCode::CONFLICT,
+                "fetch" => StatusCode::BAD_GATEWAY,
+                "expired" | "not_installed" | "no_previous" | "not_listed" => StatusCode::NOT_FOUND,
+                "attestation" | "signer" | "trust" | "manifest" | "register" => {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                }
+                _ => StatusCode::BAD_REQUEST,
+            };
+            ApiError::with_details(status, message, json!({"code": code, "details": details}))
+        }
+        E::Internal(e) => kernel_error(e),
+    }
+}
+
+/// GET /api/kernel/install/settings
+async fn install_settings(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
+    use super::install;
+    let owner: Vec<Value> = install::owner_keys(&s)
+        .await
+        .into_iter()
+        .map(|k| {
+            let id = sp_plugin::sign::PublicKey::from_minisign(&k.key)
+                .map(|p| sp_plugin::sign::key_id_hex(&p.key_id))
+                .unwrap_or_default();
+            json!({"name": k.name, "key": k.key, "key_id": id, "added_at": k.added_at})
+        })
+        .collect();
+    let official: Vec<Value> = s
+        .plug
+        .install
+        .official_keys()
+        .iter()
+        .map(|k| json!({"name": k.name, "key_id": k.key_id()}))
+        .collect();
+    Json(json!({
+        "index_url": install::index_url(&s).await,
+        "trusted_keys": owner,
+        "official_keys": official,
+        "dev_mode": super::wasm::dev_mode(&s).await,
+    }))
+}
+
+#[derive(Deserialize)]
+struct IndexUrlBody {
+    url: String,
+}
+
+/// PUT /api/kernel/install/index-url {url}: empty clears it.
+async fn put_index_url(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<IndexUrlBody>,
+) -> Result<Json<Value>, ApiError> {
+    let url = super::install::set_index_url(&s, &b.url)
+        .await
+        .map_err(install_error)?;
+    Ok(Json(json!({"index_url": url})))
+}
+
+#[derive(Deserialize)]
+struct KeyBody {
+    name: String,
+    key: String,
+}
+
+/// POST /api/kernel/install/keys {name, key}: trust a third-party signing key.
+async fn add_key(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<KeyBody>,
+) -> Result<Json<Value>, ApiError> {
+    let id = super::install::add_owner_key(&s, &b.name, &b.key)
+        .await
+        .map_err(install_error)?;
+    Ok(Json(json!({"key_id": id})))
+}
+
+/// DELETE /api/kernel/install/keys/<key id>
+async fn remove_key(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(key_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let removed = super::install::remove_owner_key(&s, &key_id)
+        .await
+        .map_err(kernel_error)?;
+    if !removed {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such key"));
+    }
+    Ok(Json(json!({"ok": true})))
+}
+
+/// POST /api/kernel/install/upload (multipart: `package` = the .spx, `signature` = its .minisig): verifies and
+/// stages; answers the consent payload.
+async fn upload(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    mut mp: axum::extract::Multipart,
+) -> Result<Json<Value>, ApiError> {
+    let bad = |m: &str| ApiError::new(StatusCode::BAD_REQUEST, m.to_string());
+    let (mut package, mut signature) = (None, None);
+    while let Some(field) = mp
+        .next_field()
+        .await
+        .map_err(|_| bad("the upload could not be read"))?
+    {
+        match field.name() {
+            Some("package") => {
+                package = Some(
+                    field
+                        .bytes()
+                        .await
+                        .map_err(|_| bad("the package could not be read (too large?)"))?
+                        .to_vec(),
+                )
+            }
+            Some("signature") => {
+                let b = field
+                    .bytes()
+                    .await
+                    .map_err(|_| bad("the signature could not be read"))?;
+                signature = Some(
+                    String::from_utf8(b.to_vec()).map_err(|_| bad("the signature is not text"))?,
+                )
+            }
+            _ => {}
+        }
+    }
+    let package = package.ok_or_else(|| bad("choose a .spx package"))?;
+    let signature = signature.ok_or_else(|| bad("choose its .minisig signature"))?;
+    let v = super::install::stage(
+        &s,
+        package,
+        signature,
+        "upload",
+        sp_plugin::verify::Expect::default(),
+        super::attest::Attestation::none(),
+    )
+    .await
+    .map_err(install_error)?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct MarketInstallBody {
+    id: String,
+    #[serde(default)]
+    version: Option<String>,
+}
+
+/// POST /api/kernel/install/market {id, version?}: downloads from the index, verifies and stages.
+async fn install_from_market(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<MarketInstallBody>,
+) -> Result<Json<Value>, ApiError> {
+    let v = super::install::stage_from_market(&s, &b.id, b.version.as_deref())
+        .await
+        .map_err(install_error)?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+struct ConfirmBody {
+    token: String,
+    /// The permissions the owner agreed to.
+    #[serde(default)]
+    consent: Vec<String>,
+    #[serde(default)]
+    enable: bool,
+}
+
+/// POST /api/kernel/install/confirm {token, consent, enable}
+async fn confirm_install(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<ConfirmBody>,
+) -> Result<Json<Value>, ApiError> {
+    let entry = super::install::confirm(&s, &b.token, &b.consent, b.enable)
+        .await
+        .map_err(install_error)?;
+    let id = entry.id.clone();
+    let plugin = one(&s, &id).await.map(|j| j.0).unwrap_or(Value::Null);
+    Ok(Json(json!({"installed": entry, "plugin": plugin})))
+}
+
+/// DELETE /api/kernel/install/staged/<token>
+async fn cancel_install(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(token): Path<String>,
+) -> Json<Value> {
+    Json(json!({"ok": super::install::cancel(&s, &token)}))
+}
+
+/// GET /api/kernel/installed: plugins.lock and load problems.
+async fn installed(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
+    Json(super::install::installed(&s))
+}
+
+/// GET /api/kernel/market: fetches and verifies the index and revocation list now (the only time the app
+/// contacts the marketplace), stops revoked plugins, and lists the index.
+async fn market(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let v = super::install::check_market(&s)
+        .await
+        .map_err(install_error)?;
+    Ok(Json(v))
+}
+
+/// POST /api/kernel/plugins/<id>/rollback
+async fn rollback(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let entry = super::install::rollback(&s, &id)
+        .await
+        .map_err(install_error)?;
+    let plugin = one(&s, &id).await.map(|j| j.0).unwrap_or(Value::Null);
+    Ok(Json(json!({"installed": entry, "plugin": plugin})))
+}
+
+// ---- process plugins -------------------------------------------------------------------------------------------
+
+/// GET /api/kernel/process
+async fn list_processes(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
+    let mut v = super::process::describe(&s).await;
+    v["dev_mode"] = json!(super::wasm::dev_mode(&s).await);
+    Json(v)
+}
+
+#[derive(Deserialize)]
+struct ProcessBody {
+    manifest: String,
+    #[serde(default)]
+    webhook: Option<String>,
+}
+
+/// POST /api/kernel/process {manifest, webhook?}: registers a process plugin; the token is shown once.
+async fn register_process(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<ProcessBody>,
+) -> Result<Json<Value>, ApiError> {
+    let (id, token) = super::process::register_url(&s, &b.manifest, b.webhook.as_deref())
+        .await
+        .map_err(|e| match KernelError::of(&e) {
+            Some(_) => kernel_error(e),
+            None => ApiError::new(StatusCode::BAD_REQUEST, format!("{e:#}")),
+        })?;
+    Ok(Json(json!({
+        "id": id,
+        "token": token,
+        "rpc_url": s.plug.process.rpc_url(&id),
+    })))
+}
+
+/// POST /api/kernel/process/<id>/token: a new token (shown once); the old one stops working.
+async fn rotate_process_token(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let token = super::process::rotate_token(&s, &id)
+        .await
+        .map_err(kernel_error)?;
+    Ok(Json(json!({"token": token, "restarted": token.is_none()})))
+}
+
+/// DELETE /api/kernel/process/<id>/token: no token; every call is refused.
+async fn revoke_process_token(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    super::process::revoke_token(&s, &id)
+        .await
+        .map_err(kernel_error)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// POST /api/kernel/process/<id>/rpc: JSON-RPC 2.0 from the process, with its bearer token (no session).
+async fn process_rpc(
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let (status, v) = super::process::handle(&s, &id, &headers, &body).await;
+    if status == StatusCode::NO_CONTENT {
+        return status.into_response();
+    }
+    (status, Json(v)).into_response()
 }
 
 fn content_type(path: &str) -> &'static str {
@@ -600,17 +988,16 @@ pub async fn bundle(
     else {
         return not_found();
     };
-    let bytes: Option<Vec<u8>> = match st.trust {
-        Trust::Official => {
+    let bytes: Option<Vec<u8>> = match s.plug.wasm.find(&id) {
+        // Only the browser part, never the component, the manifest or the package.
+        Some(l) => l
+            .serves(&file)
+            .then(|| std::fs::read(l.dir.join(&file)).ok())
+            .flatten(),
+        None if st.trust == Trust::Official => {
             BuiltinBundles::get(&format!("{id}/{file}")).map(|f| f.data.into_owned())
         }
-        _ => match s.plug.wasm.find(&id) {
-            Some(l) => std::fs::read(l.dir.join(&file)).ok().filter(|_| {
-                // Only the browser part, never the component or the manifest.
-                !file.ends_with(".wasm") && !file.ends_with(".toml")
-            }),
-            None => None,
-        },
+        None => None,
     };
     match bytes {
         Some(b) => (

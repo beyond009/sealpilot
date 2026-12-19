@@ -19,3 +19,4 @@ pub mod scaffold;
 pub mod sign;
 pub mod spx;
 pub mod sql;
+pub mod verify;

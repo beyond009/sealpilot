@@ -11,6 +11,13 @@ sealpilot-notify = { path = "../notify" }
 sealpilot-ai = { path = "../ai" }
 sealpilot-kernel = { path = "../kernel" }
 sealpilot-wasm-host = { path = "../wasm-host" }
+# The package checks the marketplace CI runs, in-process (signature, canonical zip, lint, import allowlist).
+sp-plugin = { path = "../sp-plugin", default-features = false, features = ["inspect"] }
+# Offline verification of GitHub build-provenance attestations (Sigstore public-good bundles).
+sigstore-verify = "0.18"
+semver = "1"
+url = "2"
+toml = "0.8"
 sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortcut" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -22,6 +29,7 @@ tracing.workspace = true
 base64.workspace = true
 sha2.workspace = true
 hex.workspace = true
+hmac.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
 axum = { version = "0.8", features = ["multipart"] }

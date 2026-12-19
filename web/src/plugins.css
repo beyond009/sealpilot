@@ -1,8 +1,6 @@
 /* Plugins page. Same tokens as styles.css: low saturation, never plain grey; light and graphite dark. */
 .plg { display: flex; flex-direction: column; gap: 16px; }
 .plg-tabs { align-self: flex-start; }
-.plg-tabs button:disabled { opacity: 0.7; }
-.plg-soon { margin: 0 0 0 4px; font-size: 11px; padding: 0 7px; }
 .dev-bar { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 8%, var(--card)); color: var(--text); }
 .dev-bar { margin: -12px 0 4px; padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13.5px; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); }
 
@@ -66,6 +64,77 @@
 .plg-audit td { padding: 5px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .plg-devcard.on { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 
+/* Market tab: search, categories, cards. */
+.plg-market { display: flex; flex-direction: column; gap: 14px; }
+.plg-market-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.plg-search { flex: 1 1 260px; min-width: 0; }
+.plg-cats { display: flex; flex-wrap: wrap; gap: 2px; }
+.plg-cats .chip { all: unset; cursor: pointer; display: inline-block; font-size: 12.5px; font-weight: 550; padding: 3px 11px; margin: 2px 4px 2px 0; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
+.plg-cats .chip:hover { color: var(--text); }
+.plg-cats .chip.on { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.plg-cats .chip:focus-visible { box-shadow: var(--ring); }
+.plg-market-meta { overflow-wrap: anywhere; }
+.banner.plg-revoked-banner { flex-direction: column; align-items: flex-start; border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 7%, var(--card)); }
+.banner.plg-revoked-banner ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.plg-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.plg-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; min-width: 0; }
+.plg-card.on { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent); }
+.plg-card-main { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 16px 18px 10px; flex: 1; border-radius: var(--radius) var(--radius) 0 0; }
+.plg-card-main:focus-visible { box-shadow: var(--ring); }
+.plg-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plg-card-top strong { font-size: 15.5px; color: var(--text); }
+.plg-card-top .chip { margin: 0; }
+.plg-card-main code { font-size: 12px; }
+.plg-card-desc { font-size: 13.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; }
+.plg-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 18px 14px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.plg-card-foot button { height: 32px; padding: 0 14px; font-size: 13px; }
+.plg-card-foot .chip { margin: 0; }
+.plg-card-risk { display: inline-flex; align-items: center; gap: 6px; }
+.plg-card-risk .plg-risk-dot { margin-left: 0; }
+.plg-market-detail h2 { font-size: 19px; }
+.plg-market-empty { align-items: flex-start; }
+.plg-market-empty h2 { font-size: 18px; }
+.plg-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13.5px; }
+.plg-facts dt { color: var(--muted); font-weight: 550; }
+.plg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.plg-facts .block, small.block { display: block; }
+
+/* Install from a file, sources and keys, process plugins. */
+.plg-file, .plg-sources { gap: 12px; }
+.plg-file > summary, .plg-sources > summary { cursor: pointer; list-style-position: outside; }
+.plg-file[open] > summary, .plg-sources[open] > summary { margin-bottom: 4px; }
+.plg-file-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.plg-file-row input[type="file"] { height: auto; padding: 8px 10px; }
+.plg-index-form, .plg-key-form, .plg-proc-form { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.plg-index-form > button, .plg-key-form > button, .plg-proc-form > button { align-self: flex-start; }
+.plg-key-form textarea, .plg-proc-form textarea { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 11px; resize: vertical; }
+.plg-key-form textarea:focus, .plg-proc-form textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+@media (prefers-color-scheme: dark) { .plg-key-form textarea, .plg-proc-form textarea { background: #0d141d; } }
+.plg-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plg-keys li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--card-2); font-size: 13.5px; }
+.plg-keys li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.plg-proc { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
+.plg-proc h2 { font-size: 17px; }
+
+/* The consent dialog. */
+.plg-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: color-mix(in srgb, #0e1b24 46%, transparent); backdrop-filter: blur(2px); }
+.plg-dialog { width: min(640px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 18px 48px color-mix(in srgb, #0e1b24 28%, transparent); }
+.plg-dialog:focus { outline: none; }
+.plg-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.plg-dialog-head h2 { font-size: 19px; }
+.plg-dialog-head .chip { margin: 2px 0 0; }
+.plg-dialog-foot { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--line); position: sticky; bottom: -22px; background: var(--card); padding-bottom: 2px; }
+.plg-note-danger { padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); background: color-mix(in srgb, var(--danger) 7%, transparent); color: var(--text); }
+.plg-consent-row { flex-direction: row; align-items: flex-start; gap: 10px; color: var(--text); font-size: 14px; font-weight: 450; cursor: pointer; }
+.plg-consent-row input { margin-top: 3px; }
+.plg-consent-info { cursor: default; }
+.plg-perm.plg-removed { opacity: 0.7; }
+.plg-perm.plg-removed .plg-perm-text { text-decoration: line-through; text-decoration-color: var(--faint); }
+.chip.plg-change { margin: 0 0 0 8px; font-size: 11px; padding: 0 7px; vertical-align: 1px; }
+.chip.plg-change-added, .chip.plg-change-widened { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.chip.plg-change-removed, .chip.plg-change-narrowed { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.plg-all { align-self: flex-start; padding-left: 0 !important; }
+
 /* Plugin contributions placed in the app's pages. */
 .plugin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; }
 .plugin-banners, .plugin-sections { display: flex; flex-direction: column; gap: 12px; }
@@ -73,6 +142,12 @@
 
 @media (max-width: 640px) {
   .plg-item { padding: 14px; }
+  .plg-overlay { padding: 0; align-items: flex-end; }
+  .plg-dialog { max-height: 92dvh; border-radius: var(--radius) var(--radius) 0 0; padding: 18px 16px; }
+  .plg-dialog-foot { bottom: -18px; }
+  .plg-dialog-foot button { flex: 1; }
+  .plg-facts { grid-template-columns: 1fr; gap: 2px; }
+  .plg-facts dd { margin-bottom: 6px; }
   .plg-head { gap: 8px; }
   .plg-head .switch { margin-left: auto; }
 }

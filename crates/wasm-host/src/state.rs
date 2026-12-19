@@ -131,28 +131,7 @@ pub(crate) struct CallState {
 
 type Ret<T> = wasmtime::Result<Result<T, PluginError>>;
 
-/// Longest notification title and body accepted from a plugin.
-const MAX_TITLE_BYTES: usize = 512;
-const MAX_BODY_BYTES: usize = 16 << 10;
-/// Longest vault reference.
-const MAX_REFERENCE_BYTES: usize = 256;
-/// Header limits for `http.fetch`.
-const MAX_HEADERS: usize = 64;
-const MAX_HEADER_BYTES: usize = 8 << 10;
-/// Headers a plugin may not set: the HTTP client owns them, and letting a
-/// plugin set `Host` would let it reach other virtual hosts.
-const FORBIDDEN_HEADERS: [&str; 10] = [
-    "host",
-    "connection",
-    "content-length",
-    "transfer-encoding",
-    "te",
-    "trailer",
-    "upgrade",
-    "proxy-authorization",
-    "proxy-connection",
-    "keep-alive",
-];
+use crate::checks::{self, Check};
 
 impl CallState {
     pub(crate) fn new(
@@ -189,6 +168,15 @@ impl CallState {
             needed: needed.into(),
             action: action.into(),
         })
+    }
+
+    /// A failed shared check: a denial traps the call, anything else is the plugin's error value.
+    fn checked<T>(&mut self, r: Result<T, Check>) -> wasmtime::Result<Result<T, PluginError>> {
+        match r {
+            Ok(v) => Ok(Ok(v)),
+            Err(Check::Denied { needed, action }) => Err(self.deny(needed, action)),
+            Err(Check::Refused(e)) => Ok(Err(e)),
+        }
     }
 
     /// Counts one host call against the per-call budget.
@@ -246,26 +234,10 @@ impl clock::Host for CallState {
     }
 }
 
-impl CallState {
-    fn kv_key(&self, key: &str) -> Result<(), PluginError> {
-        if key.is_empty() {
-            return Err(PluginError::Invalid("empty key".into()));
-        }
-        if key.len() > self.limits.max_kv_key_bytes {
-            return Err(limit(format!(
-                "key is {} bytes; the limit is {}",
-                key.len(),
-                self.limits.max_kv_key_bytes
-            )));
-        }
-        Ok(())
-    }
-}
-
 impl kv::Host for CallState {
     async fn get(&mut self, key: String) -> Ret<Option<Vec<u8>>> {
         self.tick("kv.get")?;
-        if let Err(e) = self.kv_key(&key) {
+        if let Err(e) = checks::kv_key(&self.limits, &key) {
             return Ok(Err(e));
         }
         Ok(self.api.kv_get(&self.plugin, &key).await)
@@ -273,22 +245,18 @@ impl kv::Host for CallState {
 
     async fn set(&mut self, key: String, value: Vec<u8>) -> Ret<()> {
         self.tick("kv.set")?;
-        if let Err(e) = self.kv_key(&key) {
+        if let Err(e) = checks::kv_key(&self.limits, &key) {
             return Ok(Err(e));
         }
-        if value.len() > self.limits.max_kv_value_bytes {
-            return Ok(Err(limit(format!(
-                "value is {} bytes; the limit is {}",
-                value.len(),
-                self.limits.max_kv_value_bytes
-            ))));
+        if let Err(e) = checks::kv_value(&self.limits, value.len()) {
+            return Ok(Err(e));
         }
         Ok(self.api.kv_set(&self.plugin, &key, value).await)
     }
 
     async fn remove(&mut self, key: String) -> Ret<()> {
         self.tick("kv.remove")?;
-        if let Err(e) = self.kv_key(&key) {
+        if let Err(e) = checks::kv_key(&self.limits, &key) {
             return Ok(Err(e));
         }
         Ok(self.api.kv_remove(&self.plugin, &key).await)
@@ -307,21 +275,14 @@ impl CallState {
     /// Checks `read:trades` and narrows the filter to the granted accounts.
     fn trade_filter(
         &mut self,
-        mut filter: trades::Filter,
+        filter: trades::Filter,
         action: &str,
     ) -> wasmtime::Result<(crate::TradeScope, trades::Filter)> {
-        let Some(scope) = self.grants.trade_scope() else {
-            return Err(self.deny("read:trades", action));
-        };
-        if let Some(allowed) = &scope.accounts {
-            if let Some(other) = filter.accounts.iter().find(|a| !allowed.contains(*a)) {
-                let needed = format!("read:trades{{accounts=[{other}]}}");
-                return Err(self.deny(needed, format!("{action} on another account")));
-            }
+        match checks::trade_filter(&self.grants, &self.limits, filter, action) {
+            Ok(v) => Ok(v),
+            Err(Check::Denied { needed, action }) => Err(self.deny(needed, action)),
+            Err(Check::Refused(e)) => Err(self.fail(HostError::Internal(format!("{e:?}")))),
         }
-        let max = self.limits.max_rows;
-        filter.limit = Some(filter.limit.unwrap_or(max).min(max));
-        Ok((scope, filter))
     }
 }
 
@@ -356,43 +317,13 @@ impl trades::Host for CallState {
 }
 
 impl http::Host for CallState {
-    async fn fetch(&mut self, mut request: types::HttpRequest) -> Ret<types::HttpResponse> {
+    async fn fetch(&mut self, request: types::HttpRequest) -> Ret<types::HttpResponse> {
         self.tick("http.fetch")?;
-        let url = match url::Url::parse(&request.url) {
-            Ok(u) => u,
-            Err(e) => return Ok(Err(PluginError::Invalid(format!("bad url: {e}")))),
+        let r = checks::http_request(&self.grants, &self.limits, request);
+        let request = match self.checked(r)? {
+            Ok(r) => r,
+            Err(e) => return Ok(Err(e)),
         };
-        let host = url.host_str().unwrap_or_default().to_string();
-        if url.scheme() != "https" {
-            return Err(self.deny(
-                format!("net:{host} (https only)"),
-                format!("http.fetch over {}", url.scheme()),
-            ));
-        }
-        let domain = match url.host() {
-            Some(url::Host::Domain(d)) => d.to_string(),
-            Some(_) => {
-                return Err(self.deny(
-                    format!("net:{host}"),
-                    "http.fetch to an IP address (grants name hosts)",
-                ))
-            }
-            None => return Ok(Err(PluginError::Invalid("url has no host".into()))),
-        };
-        let port = url.port_or_known_default().unwrap_or(443);
-        if !self.grants.allows_net(&domain, port) {
-            let needed = if port == 443 {
-                format!("net:{domain}")
-            } else {
-                format!("net:{domain}:{port}")
-            };
-            return Err(self.deny(needed, format!("http.fetch to {domain}")));
-        }
-        if !url.username().is_empty() || url.password().is_some() {
-            return Ok(Err(PluginError::Invalid(
-                "credentials in URLs are not allowed".into(),
-            )));
-        }
         self.counters.http += 1;
         if self.counters.http > self.limits.max_http_requests {
             return Ok(Err(limit(format!(
@@ -401,36 +332,6 @@ impl http::Host for CallState {
             ))));
         }
         let max_body = self.limits.max_http_body_bytes;
-        if request.body.len() > max_body {
-            return Ok(Err(limit(format!(
-                "request body is {} bytes; the limit is {max_body}",
-                request.body.len()
-            ))));
-        }
-        if request.headers.len() > MAX_HEADERS {
-            return Ok(Err(limit("too many request headers")));
-        }
-        for (name, value) in &request.headers {
-            let lower = name.to_ascii_lowercase();
-            let token = !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
-            if !token
-                || value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
-                || name.len() + value.len() > MAX_HEADER_BYTES
-            {
-                return Ok(Err(PluginError::Invalid(format!("bad header `{name}`"))));
-            }
-            if FORBIDDEN_HEADERS.contains(&lower.as_str()) {
-                return Ok(Err(PluginError::Invalid(format!(
-                    "header `{name}` is set by the host"
-                ))));
-            }
-        }
-        let mut url = url;
-        url.set_fragment(None);
-        request.url = url.into();
         let api = self.api.clone();
         let response = api.http_fetch(&self.plugin, request, max_body).await;
         Ok(match response {
@@ -445,20 +346,9 @@ impl http::Host for CallState {
 impl vault::HostSecret for CallState {
     async fn open(&mut self, reference: String) -> Ret<Resource<SecretRef>> {
         self.tick("vault.secret.open")?;
-        if reference.is_empty()
-            || reference.len() > MAX_REFERENCE_BYTES
-            || !reference.bytes().all(|b| b.is_ascii_graphic())
-        {
-            return Ok(Err(PluginError::Invalid("bad secret reference".into())));
-        }
-        if !self.grants.allows_secret(&reference) {
-            let scope = reference
-                .split_once(':')
-                .map_or(reference.as_str(), |(s, _)| s);
-            return Err(self.deny(
-                format!("secrets:sign:{scope}"),
-                "vault.secret.open".to_string(),
-            ));
+        let r = checks::secret_reference(&self.grants, &reference);
+        if let Err(e) = self.checked(r)? {
+            return Ok(Err(e));
         }
         if self.counters.open_secrets >= self.limits.max_open_secrets {
             return Ok(Err(limit("too many open vault handles")));
@@ -506,8 +396,9 @@ impl vault::Host for CallState {}
 impl llm::Host for CallState {
     async fn complete(&mut self, request: llm::Request) -> Ret<llm::Completion> {
         self.tick("llm.complete")?;
-        if !self.grants.allows_llm() {
-            return Err(self.deny("llm:use", "llm.complete"));
+        let r = checks::llm_request(&self.grants, &self.limits, &request);
+        if let Err(e) = self.checked(r)? {
+            return Ok(Err(e));
         }
         self.counters.llm += 1;
         if self.counters.llm > self.limits.max_llm_requests {
@@ -515,10 +406,6 @@ impl llm::Host for CallState {
                 "more than {} llm.complete calls in one call",
                 self.limits.max_llm_requests
             ))));
-        }
-        let size: usize = request.messages.iter().map(|m| m.content.len()).sum();
-        if size > self.limits.max_output_bytes {
-            return Ok(Err(limit("prompt is too large")));
         }
         let api = self.api.clone();
         Ok(api.llm_complete(&self.plugin, request).await)
@@ -528,15 +415,13 @@ impl llm::Host for CallState {
 impl notify::Host for CallState {
     async fn send(&mut self, notification: types::Notification) -> Ret<()> {
         self.tick("notify.send")?;
-        if !self.grants.allows_notify() {
-            return Err(self.deny("notify:send", "notify.send"));
+        let r = checks::notification(&self.grants, &notification);
+        if let Err(e) = self.checked(r)? {
+            return Ok(Err(e));
         }
         self.counters.messages += 1;
         if self.counters.messages > self.limits.max_messages {
             return Ok(Err(limit("too many messages in one call")));
-        }
-        if notification.title.len() > MAX_TITLE_BYTES || notification.body.len() > MAX_BODY_BYTES {
-            return Ok(Err(limit("notification is too large")));
         }
         let api = self.api.clone();
         Ok(api.notify_send(&self.plugin, notification).await)
@@ -546,22 +431,13 @@ impl notify::Host for CallState {
 impl events::Host for CallState {
     async fn emit(&mut self, name: String, version: u32, payload: String) -> Ret<()> {
         self.tick("events.emit")?;
-        if !self.grants.allows_emit(&name, version) {
-            return Err(self.deny(
-                format!("[events] emit = [\"{name}@{version}\"]"),
-                "events.emit",
-            ));
+        let r = checks::emit(&self.grants, &self.limits, &name, version, payload.len());
+        if let Err(e) = self.checked(r)? {
+            return Ok(Err(e));
         }
         self.counters.messages += 1;
         if self.counters.messages > self.limits.max_messages {
             return Ok(Err(limit("too many messages in one call")));
-        }
-        if payload.len() > self.limits.max_event_payload_bytes {
-            return Ok(Err(limit(format!(
-                "payload is {} bytes; the limit is {}",
-                payload.len(),
-                self.limits.max_event_payload_bytes
-            ))));
         }
         let event = EventEnvelope {
             name,

@@ -6,6 +6,7 @@ import { api, ApiError, errorText } from "./api";
 import { dateTime } from "./format";
 import { useLang, useT } from "./i18n";
 import { usePlugins } from "./plugins/host";
+import { MarketTab, PackageCard, ProcessPlugins, type PackageInfo } from "./PluginMarket";
 import "./plugins.css";
 
 type Risk = "low" | "medium" | "high";
@@ -66,6 +67,9 @@ export interface KPlugin {
     tables: string[];
   };
   client: { bundle: string; sandbox: boolean } | null;
+  /** `builtin`, `package` (a signed .spx), `dev` (developer folder) or `process`. */
+  source?: "builtin" | "package" | "dev" | "process";
+  package?: PackageInfo | null;
 }
 
 interface PluginList {
@@ -162,13 +166,18 @@ export function Plugins() {
         <button role="tab" aria-selected={tab === "installed"} className={tab === "installed" ? "on" : ""} onClick={() => setTab("installed")}>
           {t("plgTabInstalled")}
         </button>
-        <button role="tab" aria-selected={tab === "market"} className={tab === "market" ? "on" : ""} disabled title={t("plgSoon")}>
-          {t("plgTabMarket")} <span className="chip plg-soon">{t("plgSoon")}</span>
+        <button role="tab" aria-selected={tab === "market"} className={tab === "market" ? "on" : ""} onClick={() => setTab("market")}>
+          {t("plgTabMarket")}
         </button>
       </div>
       {err && <p className="error">{err}</p>}
       {tab === "market" ? (
-        <div className="empty">{t("plgMarketSoon")}</div>
+        <MarketTab
+          onInstalled={() => {
+            void load();
+            void reloadHost();
+          }}
+        />
       ) : !list ? null : list.plugins.length === 0 ? (
         <div className="empty">{t("plgNone")}</div>
       ) : (
@@ -179,6 +188,7 @@ export function Plugins() {
         </ul>
       )}
       {list && tab === "installed" && <DevMode on={list.dev_mode} onChange={setDev} />}
+      {list && tab === "installed" && list.dev_mode && <ProcessPlugins onChanged={load} />}
     </section>
   );
 }
@@ -224,7 +234,8 @@ function PluginRow({
         </button>
         <span className="plg-chips">
           <TrustChip trust={p.trust} />
-          <StateChip p={p} />
+          {p.source === "process" && <span className="chip">{t("plgSourceProcess")}</span>}
+          {p.package?.revoked ? <span className="chip plg-state-failed">{t("plgRevoked")}</span> : <StateChip p={p} />}
           {top && <span className={`plg-risk-dot plg-risk-${top}`} title={t(`plgRisk_${top}`)} />}
         </span>
         <input type="checkbox" className="switch" aria-label={t("plgToggle", { name })} checked={p.enabled} onChange={(e) => onToggle(e.target.checked)} />
@@ -269,8 +280,9 @@ function PluginDetail({ p, onChanged, onRemoved }: { p: KPlugin; onChanged: (p: 
       <div className="plg-col">
         <ConfigForm p={p} onSaved={onChanged} />
         {p.hook && <HookCard p={p} onChanged={onChanged} />}
+        {p.package && <PackageCard id={p.id} info={p.package} onChanged={onRemoved} />}
         <Audit id={p.id} />
-        {p.trust !== "official" && <Uninstall p={p} onRemoved={onRemoved} />}
+        {(p.trust !== "official" || p.source === "package") && <Uninstall p={p} onRemoved={onRemoved} />}
       </div>
     </div>
   );
