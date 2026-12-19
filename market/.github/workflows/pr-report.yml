@@ -1,0 +1,179 @@
+# Posts the permission report on a pull request, labels it, and sets the
+# `marketplace/review-gate` status (two approvals for high-risk permissions).
+#
+# Runs on `workflow_run`, in the base branch's context, so it can write to a
+# PR opened from a fork. It never executes anything from the PR:
+# - the only value taken from the triggering run's artifacts is the PR number,
+#   checked to be an integer and that the PR's head SHA is the run's head SHA;
+# - the entry files are read through the API as data;
+# - plugin.toml files are fetched with git as data and only parsed by
+#   sp-plugin, built from the pinned revision (cache scoped to the base branch).
+name: pr-report
+
+on:
+  workflow_run:
+    workflows: [check, review-trigger]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: pr-report-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    if: github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_review'
+    permissions:
+      contents: read        # checkout of the base branch, entry files
+      actions: read         # artifacts of the triggering run
+      pull-requests: write  # the sticky comment
+      issues: write         # labels (the labels API is the issues API)
+      statuses: write       # marketplace/review-gate
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      WORKFLOW: ${{ github.event.workflow_run.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-sp-plugin
+
+      - name: Find the pull request
+        id: pr
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/a"
+          gh run download "$RUN_ID" --repo "$REPO" --dir "$RUNNER_TEMP/a" || true
+          pr=$(cat "$RUNNER_TEMP"/a/*/pr-number 2>/dev/null | head -1 || true)
+          if [[ -z "$pr" ]]; then
+            # A run without entries (or a failure before the report): find the PR by SHA.
+            pr=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[0].number // empty' || true)
+          fi
+          [[ "$pr" =~ ^[0-9]{1,7}$ ]] || { echo "no pull request for $HEAD_SHA"; echo "pr=" >> "$GITHUB_OUTPUT"; exit 0; }
+          head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
+          [[ "$head" == "$HEAD_SHA" ]] || { echo "PR #$pr moved on ($head); a newer run will report"; echo "pr=" >> "$GITHUB_OUTPUT"; exit 0; }
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Recompute the permission diffs
+        if: steps.pr.outputs.pr != ''
+        id: diff
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+        run: |
+          set -euo pipefail
+          base=$(gh api "repos/$REPO/pulls/$PR" --jq .base.sha)
+          out="$RUNNER_TEMP/report.md"
+          high=0; widened=0
+          : > "$out"
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | select(.status != "removed") | .filename' > "$RUNNER_TEMP/files"
+          while read -r path; do
+            [[ "$path" =~ ^plugins/([a-z0-9][a-z0-9.-]*)\.toml$ ]] || continue
+            id=${BASH_REMATCH[1]}
+            d="$RUNNER_TEMP/e/$id"; mkdir -p "$d/new" "$d/old"
+            gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$d/new/$id.toml"
+            if ! sp-plugin entry lint "$d/new/$id.toml" > "$d/lint.txt"; then
+              { echo "### \`$id\`"; echo; echo "The entry does not lint; see the check run."; echo; } >> "$out"
+              continue
+            fi
+            sp-plugin fetch "$(sp-plugin entry get "$d/new/$id.toml" repo)" "$(sp-plugin entry get "$d/new/$id.toml" commit)" "$d/src-new" > /dev/null
+            old=none
+            if gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/$path?ref=$base" > "$d/old/$id.toml" 2>/dev/null \
+               && sp-plugin entry lint "$d/old/$id.toml" > /dev/null; then
+              sp-plugin fetch "$(sp-plugin entry get "$d/old/$id.toml" repo)" "$(sp-plugin entry get "$d/old/$id.toml" commit)" "$d/src-old" > /dev/null
+              old="$d/src-old/plugin.toml"
+            fi
+            set +e
+            sp-plugin diff-perms "$old" "$d/src-new/plugin.toml" --format markdown >> "$out"
+            code=$?
+            set -e
+            case $code in
+              0) ;;
+              10) widened=1 ;;
+              11) widened=1; high=1 ;;
+              *) echo "diff-perms failed for $id" >> "$out" ;;
+            esac
+            echo >> "$out"
+          done < "$RUNNER_TEMP/files"
+          echo "high=$high" >> "$GITHUB_OUTPUT"
+          echo "widened=$widened" >> "$GITHUB_OUTPUT"
+
+      - name: Post the sticky comment
+        if: steps.pr.outputs.pr != '' && env.WORKFLOW == 'check'
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+        run: |
+          set -euo pipefail
+          marker='<!-- sealpilot-marketplace-report -->'
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "$marker"
+            echo "## Marketplace report"
+            echo
+            echo "Checks: **$CONCLUSION** (run $RUN_ID, commit \`${HEAD_SHA:0:12}\`)."
+            echo
+            cat "$RUNNER_TEMP/report.md"
+            echo
+            echo "Reviewers: work through the checklist in the PR description (docs/review-checklist.md)."
+          } > "$body"
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+                 --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$body" > /dev/null
+          fi
+
+      - name: Labels
+        if: steps.pr.outputs.pr != ''
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+          HIGH: ${{ steps.diff.outputs.high }}
+          WIDENED: ${{ steps.diff.outputs.widened }}
+        run: |
+          set -euo pipefail
+          label() { # label <name> <on:0|1>
+            if [[ $2 == 1 ]]; then
+              gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$1" > /dev/null
+            else
+              gh api -X DELETE "repos/$REPO/issues/$PR/labels/$1" > /dev/null 2>&1 || true
+            fi
+          }
+          label "risk:high" "$HIGH"
+          label "permissions:widened" "$WIDENED"
+
+      - name: Review gate (2 approvals for high-risk permissions)
+        if: steps.pr.outputs.pr != ''
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+          HIGH: ${{ steps.diff.outputs.high }}
+        run: |
+          set -euo pipefail
+          need=1; [[ "$HIGH" == 1 ]] && need=2
+          author=$(gh api "repos/$REPO/pulls/$PR" --jq .user.login)
+          # Latest review per reviewer; count approvals from people with write
+          # access, not the author, made on the current head.
+          approvals=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" --jq '.[] | [.user.login, .state, .commit_id, .author_association] | @tsv' \
+            | awk -F'\t' -v a="$author" -v h="$HEAD_SHA" '
+                $2 == "COMMENTED" { next }
+                { last[$1] = $2 "\t" $3 "\t" $4 }
+                END {
+                  n = 0
+                  for (u in last) {
+                    split(last[u], f, "\t")
+                    if (u != a && f[1] == "APPROVED" && f[2] == h && (f[3] == "OWNER" || f[3] == "MEMBER" || f[3] == "COLLABORATOR")) n++
+                  }
+                  print n
+                }')
+          state=pending
+          (( approvals >= need )) && state=success
+          desc="$approvals of $need approvals on the current commit"
+          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state="$state" -f context="marketplace/review-gate" -f description="$desc" > /dev/null
+          echo "$desc → $state"

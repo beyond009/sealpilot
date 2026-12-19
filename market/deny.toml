@@ -1,0 +1,70 @@
+# cargo-deny policy applied to every plugin's source (check.yml step 7).
+# Plugins compile to wasm32-unknown-unknown, so only that target's dependency
+# graph matters.
+[graph]
+targets = ["wasm32-unknown-unknown"]
+all-features = true
+
+[advisories]
+# RustSec advisories: vulnerabilities and unsound crates fail; unmaintained
+# crates fail only when they are direct dependencies.
+version = 2
+yanked = "deny"
+unmaintained = "workspace"
+unsound = "all"
+ignore = []
+
+[licenses]
+# The plugin's own licence is checked by sp-plugin lint (OSI list). Here:
+# everything it links must be permissively licensed or a compatible copyleft.
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
+    "GPL-2.0-or-later",
+    "GPL-3.0-or-later",
+    "AGPL-3.0-or-later",
+    "Unlicense",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = false
+# Crates that make no sense in a sandboxed component and usually signal an
+# attempt to reach the host or the network some other way.
+deny = [
+    { name = "openssl-sys", reason = "native code; not available in the sandbox" },
+    { name = "libloading", reason = "dynamic loading" },
+    { name = "wasm-bindgen", reason = "browser glue in a component; UI belongs in client/" },
+    { name = "web-sys", reason = "browser glue in a component; UI belongs in client/" },
+    { name = "js-sys", reason = "browser glue in a component; UI belongs in client/" },
+]
+
+[sources]
+# crates.io only. Git or alternative registries would make the build depend on
+# sources the review did not pin.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[sources.allow-org]
+# The plugin SDK (sealpilot-plugin) is fetched from the SealPilot repository
+# until it is on crates.io.
+github = ["beyond009"]

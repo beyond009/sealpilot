@@ -1,0 +1,135 @@
+# Revoke a plugin: add it to revoked.json, re-sign, publish on Pages.
+#
+# Installed copies are disabled at the next update check and the owner is
+# notified (RFC 0001 §12). To also delist the plugin, merge a PR that deletes
+# plugins/<id>.toml; release.yml then drops it from index.json.
+#
+# Anyone with write access can start this workflow; nothing is signed until
+# a required reviewer of the `marketplace-signing` environment approves.
+name: revoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Plugin id (e.g. acme.heatmap)
+        required: true
+        type: string
+      versions:
+        description: Space-separated versions to revoke, or * for every version
+        required: true
+        default: "*"
+        type: string
+      reason:
+        description: One line, shown to owners who installed it
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: marketplace-publish
+  cancel-in-progress: false
+
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-sp-plugin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sp-tools
+          path: ${{ env.SP_TOOLS }}
+          retention-days: 1
+
+  sign:
+    needs: tools
+    runs-on: ubuntu-24.04
+    environment: marketplace-signing
+    permissions:
+      contents: read
+    env:
+      PAGES_URL: ${{ vars.MARKETPLACE_PAGES_URL }}
+      # Inputs go through the environment, never into the script text.
+      ID: ${{ inputs.id }}
+      VERSIONS: ${{ inputs.versions }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sp-tools
+          path: ${{ runner.temp }}/sp-tools
+      - name: Tool environment
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP"/sp-tools/*
+          echo "$RUNNER_TEMP/sp-tools" >> "$GITHUB_PATH"
+
+      - name: Fetch and verify the published site
+        run: |
+          set -euo pipefail
+          [[ "$PAGES_URL" =~ ^https:// ]] || { echo "::error::set the MARKETPLACE_PAGES_URL repository variable"; exit 1; }
+          mkdir -p site
+          for f in index.json index.json.minisig revoked.json revoked.json.minisig; do
+            curl -fsS -o "site/$f" "$PAGES_URL/$f"
+          done
+          sp-plugin verify site/index.json --pubkey keys/marketplace.pub
+          sp-plugin verify site/revoked.json --pubkey keys/marketplace.pub
+
+      - name: Add the revocation
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$VERSIONS" != "*" ]]; then
+            read -r -a vs <<< "$VERSIONS"
+            for v in "${vs[@]}"; do args+=(--version "$v"); done
+          fi
+          sp-plugin revoke add site/revoked.json --id "$ID" "${args[@]}" --reason "$REASON"
+          cat site/revoked.json
+
+      - name: Sign
+        env:
+          MARKETPLACE_SIGNING_KEY: ${{ secrets.MARKETPLACE_SIGNING_KEY }}
+        run: sp-plugin index sign site/revoked.json --key-env MARKETPLACE_SIGNING_KEY
+
+      - name: Verify
+        run: |
+          set -euo pipefail
+          sp-plugin verify site/revoked.json --pubkey keys/marketplace.pub
+          cp keys/marketplace.pub site/marketplace.pub
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site
+          retention-days: 7
+
+  pages:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

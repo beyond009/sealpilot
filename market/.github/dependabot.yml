@@ -1,0 +1,12 @@
+# Proposes SHA bumps for the pinned actions as reviewed PRs (label them
+# `maintenance`). Tools and images in .github/tools.env are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [maintenance]
