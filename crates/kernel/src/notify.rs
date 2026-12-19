@@ -55,23 +55,28 @@ impl Notifier {
             );
         }
         self.ctx.allow("notify:send");
-        let timeout = k.limits.listener_timeout;
-        let n = &n;
-        let results = join_all(channels.iter().map(|(name, ch)| async move {
-            let r = match tokio::time::timeout(timeout, ch.send(n)).await {
-                Ok(r) => r,
-                Err(_) => Err(KernelError::Timeout(format!("channel {name}")).into()),
-            };
-            (name.clone(), r)
-        }))
-        .await;
-        let mut report = NotifyReport::default();
-        for (name, r) in results {
-            match r {
-                Ok(()) => report.delivered.push(name),
-                Err(e) => report.failed.push((name, format!("{e:#}"))),
-            }
-        }
-        Ok(report)
+        Ok(fan_out(&k, &n).await)
     }
+}
+
+/// Sends to every channel, each with the listener timeout.
+pub(crate) async fn fan_out(k: &crate::Kernel, n: &Notification) -> NotifyReport {
+    let channels = k.services.all::<dyn NotifyChannel>();
+    let timeout = k.limits.listener_timeout;
+    let results = join_all(channels.iter().map(|(name, ch)| async move {
+        let r = match tokio::time::timeout(timeout, ch.send(n)).await {
+            Ok(r) => r,
+            Err(_) => Err(KernelError::Timeout(format!("channel {name}")).into()),
+        };
+        (name.clone(), r)
+    }))
+    .await;
+    let mut report = NotifyReport::default();
+    for (name, r) in results {
+        match r {
+            Ok(()) => report.delivered.push(name),
+            Err(e) => report.failed.push((name, format!("{e:#}"))),
+        }
+    }
+    report
 }

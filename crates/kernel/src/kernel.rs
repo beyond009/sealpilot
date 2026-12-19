@@ -849,6 +849,25 @@ impl Kernel {
         self.services.list()
     }
 
+    /// A notification from the kernel itself to the owner (for example, a plugin was revoked and stopped), on
+    /// every notification channel. `plugin` is set to `kernel`. Not rate-limited: the app sends these rarely.
+    pub async fn notify_owner(
+        &self,
+        mut n: crate::services::Notification,
+    ) -> Result<crate::NotifyReport> {
+        n.plugin = "kernel".into();
+        if self
+            .services
+            .all::<dyn crate::services::NotifyChannel>()
+            .is_empty()
+        {
+            return Err(
+                KernelError::Unavailable("no notification channel is enabled".into()).into(),
+            );
+        }
+        Ok(crate::notify::fan_out(self, &n).await)
+    }
+
     /// Holds the lifecycle lock (for the test harness: inspect state while nothing changes).
     pub(crate) async fn ops_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.ops.lock().await
