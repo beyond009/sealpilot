@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { api, errorText, type Account, type AlertRow, type Channel, type LiveView } from "./api";
 import { dateTime, holdText, money, pct, tone, price } from "./format";
 import { useLang, useT } from "./i18n";
-import { IconBell } from "./icons";
+import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
 import { matchOpen, planWritten, useJournal } from "./journal";
@@ -216,7 +216,12 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                 </span>
                 <div>
                   <p>{a.text}</p>
-                  {a.advice && <div className="advice">💡 {a.advice}</div>}
+                  {a.advice && (
+                    <div className="advice">
+                      <IconInsight />
+                      <span>{a.advice}</span>
+                    </div>
+                  )}
                   <time>{dateTime(a.ts)}</time>
                 </div>
               </li>

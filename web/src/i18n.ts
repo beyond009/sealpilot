@@ -548,7 +548,7 @@ const en = {
   notesWritten: "Written",
   notesUnwritten: "Not written",
   notesHasNote: "Has a note",
-  notesPlanLine: "Marked to plan: {yn} trades, {ynet}. Off plan: {nn} trades, {nnet}.",
+  notesPlanLine: "On plan: {yn} (net {ynet}). Off plan: {nn} (net {nnet}).",
   tag_plan: "planned",
   tag_breakout: "breakout",
   tag_pullback: "pullback",
