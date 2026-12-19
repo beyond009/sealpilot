@@ -109,8 +109,29 @@ export function DashboardSkeleton() {
 }
 
 /** Trades: the headline while the list loads (filters and the table header are drawn for real). */
-export function TradesHeadSkeleton() {
-  return <FindingSkel />;
+export function TradesHeadSkeleton({ facts = false }: { facts?: boolean }) {
+  return (
+    <>
+      <FindingSkel />
+      {facts && (
+        <dl className="facts quiet journal-facts">
+          {[0, 1].map((i) => (
+            <div className="fact" key={i}>
+              <dt>
+                <Skeleton width={70} />
+              </dt>
+              <dd>
+                <Skeleton width={64} />
+              </dd>
+              <dd className="fact-sub">
+                <Skeleton width={110} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  );
 }
 
 /** Rows for the trades table body while it loads. */
@@ -218,7 +239,8 @@ export function RulesSkeleton() {
         <Skeleton width={120} />
       </h2>
       <SkeletonText lines={2} widths={["70%", "40%"]} />
-      <SkeletonSettings rows={8} />
+      <Skeleton shape="block" width={180} height={38} />
+      <SkeletonSettings rows={11} />
     </Loading>
   );
 }

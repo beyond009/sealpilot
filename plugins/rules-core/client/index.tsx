@@ -68,7 +68,8 @@ export function RulesPage() {
           <Skeleton width={120} />
         </h2>
         <SkeletonText lines={2} widths={["70%", "40%"]} />
-        <SkeletonSettings rows={8} />
+        <Skeleton shape="block" width={180} height={38} />
+        <SkeletonSettings rows={11} />
       </Loading>
     );
   const preview = () => api<{ text: string }>("GET", "/report").then((v) => setReport(v.text), (e) => setMsg(errorText(e)));

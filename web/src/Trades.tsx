@@ -172,7 +172,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     <section className={loading && !first ? "log is-refreshing" : "log"}>
       <ViewFilters view={view} setView={setView} accounts={accounts} busy={loading && !first} />
       {err && <p className="error small">{err}</p>}
-      {first ? <TradesHeadSkeleton /> : (
+      {first ? <TradesHeadSkeleton facts={journal.notesOn} /> : (
       <header className="finding">
         <h1>
           {rich(t("find_trades"), { n: <b className="fig">{String(shown.length)}</b>, net: <b className={`fig ${tone(total)}`}>{money(total)}</b> })}{" "}

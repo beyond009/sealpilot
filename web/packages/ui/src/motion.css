@@ -4,7 +4,8 @@
    prefers-reduced-motion: every animation and transition here is switched off (end of file). */
 
 :root {
-  --sp-skel: color-mix(in srgb, var(--card-2) 78%, var(--muted) 10%);
+  /* The surface tone with a little of the accent in it: quiet, but not grey. */
+  --sp-skel: color-mix(in srgb, var(--card-2) 91%, var(--accent) 9%);
   --sp-skel-hi: color-mix(in srgb, var(--card) 70%, var(--accent) 7%);
   --sp-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }

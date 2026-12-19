@@ -68,3 +68,6 @@
 /* A switch whose change is being saved: a small ring beside it. */
 .switch-wrap { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .rules-loading { display: flex; flex-direction: column; gap: 18px; }
+/* The other plugins' cards under the Rules page wait until the page above them has loaded, so they do not
+   get pushed down when it does. */
+section:has(> .rules-loading) > .plugin-sections, section:has(> .sp-loading) > .plugin-sections { display: none; }

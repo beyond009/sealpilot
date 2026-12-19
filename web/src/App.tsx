@@ -14,7 +14,7 @@ import { Plugins } from "./Plugins";
 import { PluginsProvider, usePlugins } from "./plugins/host";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
 import { BusyLabel, RouteProgress, ToastProvider } from "@sealpilot/ui";
-import { PageSkeleton, PluginPageFallback, RulesSkeleton, SessionSplash } from "./loading";
+import { LiveSkeleton, PageSkeleton, PluginPageFallback, RulesSkeleton, SessionSplash } from "./loading";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -313,12 +313,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <p>{t(sub)}</p>
           </header>
         )}
-        {accounts === null ? <PageSkeleton /> : page === "live" ? (
-          <Live accounts={accounts} onSetupAlerts={() => setPage("channels")} />
+        {accounts === null && (page === "live" || page === "trial") ? (
+          page === "live" ? <LiveSkeleton /> : <PageSkeleton />
+        ) : page === "live" ? (
+          <Live accounts={accounts!} onSetupAlerts={() => setPage("channels")} />
         ) : page === "dashboard" ? (
-          <Dashboard accounts={accounts} />
+          <Dashboard accounts={accounts ?? []} />
         ) : page === "trades" ? (
-          <Trades accounts={accounts} />
+          <Trades accounts={accounts ?? []} />
         ) : page === "trial" ? (
           <Slot
             name="nav.page"
