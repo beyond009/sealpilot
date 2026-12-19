@@ -11,6 +11,7 @@ description = { zh = "按小时显示盈亏。", en = "Profit and loss by hour."
 version = "1.0.0"
 api = "1"
 kind = "wasm"
+world = "analyzer"
 default = "off"
 license = "MIT"
 repository = "https://github.com/acme/heatmap"
@@ -32,15 +33,17 @@ migrations = "migrations"
 entry = "client/index.tsx"
 "#;
 
-/// A minimal valid component importing two sealpilot:plugin interfaces.
+/// Component fixtures built by the WASM host's test suite.
+pub fn fixture(name: &str) -> Vec<u8> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../wasm-host/tests/fixtures")
+        .join(name);
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// A real analyzer component (acme.stats from plugins-examples).
 pub fn component() -> Vec<u8> {
-    wat::parse_str(
-        r#"(component
-            (import "sealpilot:plugin/log@0.1.0" (instance))
-            (import "sealpilot:plugin/trades@0.1.0" (instance))
-        )"#,
-    )
-    .unwrap()
+    fixture("acme-stats.wasm")
 }
 
 pub fn write(dir: &Path, rel: &str, content: impl AsRef<[u8]>) {
@@ -65,7 +68,7 @@ pub fn plugin_dir(dir: &Path, manifest: &str) -> PathBuf {
     write(
         dir,
         "migrations/0001_init.sql",
-        "CREATE TABLE p_acme_heatmap_cells (hour INTEGER PRIMARY KEY, pnl REAL);\n",
+        "CREATE TABLE p_acme_heatmap__cells (hour INTEGER PRIMARY KEY, pnl REAL);\n",
     );
     write(
         dir,

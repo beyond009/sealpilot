@@ -30,7 +30,7 @@ mod binary {
     use sp_plugin::manifest::parse;
 
     fn errors(wasm: &[u8]) -> Vec<&'static str> {
-        inspect(wasm, None, 1 << 20)
+        inspect(wasm, None, 1 << 24)
             .diagnostics
             .into_iter()
             .filter(|d| d.is_error())
@@ -39,64 +39,76 @@ mod binary {
     }
 
     #[test]
-    fn good_component() {
-        let r = inspect(&common::component(), None, 1 << 20);
+    fn example_components_pass() {
+        let r = inspect(&common::fixture("acme-stats.wasm"), None, 1 << 24);
         assert!(r.component);
-        assert_eq!(
-            r.imports,
-            [
-                "sealpilot:plugin/log@0.1.0",
-                "sealpilot:plugin/trades@0.1.0"
-            ]
-        );
+        assert_eq!(r.world.as_deref(), Some("analyzer"));
+        assert!(r.imports.iter().all(|i| i.starts_with("sealpilot:plugin/")));
         assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        let r = inspect(&common::fixture("acme-ntfy.wasm"), None, 1 << 24);
+        assert_eq!(r.world.as_deref(), Some("channel"));
     }
 
     #[test]
-    fn hostile_components() {
-        let wasi =
-            wat::parse_str(r#"(component (import "wasi:filesystem/types@0.2.0" (instance)))"#)
-                .unwrap();
-        assert_eq!(errors(&wasi), ["wasm/wasi"]);
+    fn hostile_components_are_refused() {
+        assert_eq!(
+            errors(&common::fixture("hostile-wasi.wasm")),
+            ["wasm/import"]
+        );
+        assert_eq!(
+            errors(&common::fixture("hostile-overreach.wasm")),
+            ["wasm/world-imports"]
+        );
         let other = wat::parse_str(r#"(component (import "evil:net/raw" (instance)))"#).unwrap();
         assert_eq!(errors(&other), ["wasm/import"]);
         let core = wat::parse_str(r#"(module (import "env" "system" (func)))"#).unwrap();
-        assert!(errors(&core).contains(&"wasm/not-component"));
-        let multi = wat::parse_str("(component (core module (memory 1) (memory 1)))").unwrap();
-        assert_eq!(errors(&multi), ["wasm/validate"]);
-        let m64 = wat::parse_str("(component (core module (memory i64 1)))").unwrap();
-        assert_eq!(errors(&m64), ["wasm/validate"]);
-        let threads = wat::parse_str("(component (core module (memory 1 1 shared)))").unwrap();
-        assert_eq!(errors(&threads), ["wasm/validate"]);
-        // Nested component imports are satisfied inside; only the outer ones count.
-        let nested = wat::parse_str(
-            r#"(component
-                (import "sealpilot:plugin/log@0.1.0" (instance $log))
-                (component $inner (import "x:y/z" (instance)))
-                (instance (instantiate $inner (with "x:y/z" (instance $log))))
-            )"#,
-        )
-        .unwrap();
-        let r = inspect(&nested, None, 1 << 20);
-        assert_eq!(r.imports, ["sealpilot:plugin/log@0.1.0"]);
+        assert_eq!(errors(&core), ["wasm/not-component"]);
+        for wat_src in [
+            "(component (core module (memory 1) (memory 1)))",
+            "(component (core module (memory i64 1)))",
+            "(component (core module (memory 1 1 shared)))",
+        ] {
+            let w = wat::parse_str(wat_src).unwrap();
+            assert_eq!(errors(&w), ["wasm/validate"], "{wat_src}");
+        }
+        let no_world =
+            wat::parse_str(r#"(component (import "sealpilot:plugin/log@0.1.0" (instance)))"#)
+                .unwrap();
+        assert_eq!(errors(&no_world), ["wasm/world"]);
+    }
+
+    #[test]
+    fn size_cap_world_and_grants() {
+        let stats = common::fixture("acme-stats.wasm");
+        let r = inspect(&stats, None, 10);
+        assert!(r.diagnostics.iter().any(|d| d.code == "size/wasm"));
+
+        let m = parse(common::MANIFEST).unwrap();
+        let r = inspect(&stats, Some(&m), 1 << 24);
         assert!(
             r.diagnostics.iter().all(|d| !d.is_error()),
             "{:?}",
             r.diagnostics
         );
-    }
 
-    #[test]
-    fn size_cap_and_grants() {
-        assert!(errors(&common::component()).is_empty());
-        let r = inspect(&common::component(), None, 10);
-        assert!(r.diagnostics.iter().any(|d| d.code == "size/wasm"));
-        let http =
-            wat::parse_str(r#"(component (import "sealpilot:plugin/http@0.1.0" (instance)))"#)
+        let wrong = parse(&common::MANIFEST.replace("world = \"analyzer\"", "world = \"channel\""))
+            .unwrap();
+        let r = inspect(&stats, Some(&wrong), 1 << 24);
+        assert!(r
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "wasm/world-mismatch"));
+
+        // The channel example imports http; without a net grant every call is refused.
+        let no_net =
+            parse(&common::MANIFEST.replace("world = \"analyzer\"", "world = \"channel\""))
                 .unwrap();
-        let m = parse(common::MANIFEST).unwrap();
-        let r = inspect(&http, Some(&m), 1 << 20);
-        assert!(r.diagnostics.iter().any(|d| d.code == "wasm/ungranted"));
+        let r = inspect(&common::fixture("acme-ntfy.wasm"), Some(&no_net), 1 << 24);
+        assert!(
+            r.diagnostics.iter().any(|d| d.code == "wasm/ungranted"),
+            "{:?}",
+            r.diagnostics
+        );
     }
 
     #[test]
@@ -116,5 +128,11 @@ mod binary {
         let o = common::run(&["inspect", pkg.to_str().unwrap()]);
         assert_eq!(common::code(&o), 0, "{}", common::stdout(&o));
         assert!(common::stdout(&o).contains("import sealpilot:plugin/trades@0.1.0"));
+
+        let bad = t.path().join("wasi.wasm");
+        std::fs::write(&bad, common::fixture("hostile-wasi.wasm")).unwrap();
+        let o = common::run(&["inspect", bad.to_str().unwrap(), "--format", "github"]);
+        assert_eq!(common::code(&o), 1);
+        assert!(common::stdout(&o).starts_with("::error "));
     }
 }

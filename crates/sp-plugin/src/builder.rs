@@ -6,10 +6,11 @@
 //!   installs and uses exactly that toolchain);
 //! - builds with `--locked --release --target wasm32-unknown-unknown`;
 //! - replaces RUSTFLAGS with path remapping (`<src>` → `/build`, `$CARGO_HOME`
-//!   → `/cargo`) and `-C debuginfo=0`, so checkout paths do not leak into the
+//!   → `/cargo`, `$RUSTUP_HOME` → `/rustup`) and `-C debuginfo=0`, so checkout paths do not leak into the
 //!   binary, and sets `SOURCE_DATE_EPOCH=0` and `CARGO_INCREMENTAL=0`;
-//! - wraps the core module into a component with `wasm-tools component new`
-//!   (no WASI adapter: plugins import only `sealpilot:plugin`).
+//! - wraps the core module into a component with wit-component (feature
+//!   `wasm`, byte-identical to `sp-wasm componentize`) or `wasm-tools component
+//!   new` (no WASI adapter: plugins import only `sealpilot:plugin`).
 
 use crate::lint;
 use crate::manifest::Profile;
@@ -50,11 +51,19 @@ fn cargo_home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/nonexistent-cargo-home"))
 }
 
+fn rustup_home() -> PathBuf {
+    std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".rustup")))
+        .unwrap_or_else(|| PathBuf::from("/nonexistent-rustup-home"))
+}
+
 /// RUSTFLAGS for reproducible builds, `\x1f`-separated (CARGO_ENCODED_RUSTFLAGS).
 pub fn encoded_rustflags(src: &Path, cargo_home: &Path) -> String {
     [
         format!("--remap-path-prefix={}=/build", src.display()),
         format!("--remap-path-prefix={}=/cargo", cargo_home.display()),
+        format!("--remap-path-prefix={}=/rustup", rustup_home().display()),
         "-Cdebuginfo=0".to_string(),
     ]
     .join("\x1f")
@@ -158,14 +167,7 @@ pub fn build(dir: &Path, opts: &BuildOptions) -> Result<PathBuf> {
         core.display()
     );
     if bytes[4..8] == [1, 0, 0, 0] {
-        run(
-            Command::new(&opts.wasm_tools)
-                .args(["component", "new"])
-                .arg(&core)
-                .arg("-o")
-                .arg(&out_path),
-            "wasm-tools component new",
-        )?;
+        componentize(&bytes, &out_path, &opts.wasm_tools)?;
     } else {
         std::fs::copy(&core, &out_path)?;
     }
@@ -174,6 +176,32 @@ pub fn build(dir: &Path, opts: &BuildOptions) -> Result<PathBuf> {
         build_client(&dir)?;
     }
     Ok(out_path)
+}
+
+/// Wrap a core module into a component (no WASI adapter).
+#[cfg(feature = "wasm")]
+fn componentize(module: &[u8], out: &Path, _wasm_tools: &str) -> Result<()> {
+    let component = wit_component::ComponentEncoder::default()
+        .validate(true)
+        .module(module)
+        .and_then(|e| e.encode())
+        .map_err(|e| anyhow!("cannot componentize: {e:#}"))?;
+    std::fs::write(out, component)?;
+    Ok(())
+}
+
+#[cfg(not(feature = "wasm"))]
+fn componentize(module: &[u8], out: &Path, wasm_tools: &str) -> Result<()> {
+    let tmp = tempfile::NamedTempFile::new()?;
+    std::fs::write(tmp.path(), module)?;
+    run(
+        Command::new(wasm_tools)
+            .args(["component", "new"])
+            .arg(tmp.path())
+            .arg("-o")
+            .arg(out),
+        "wasm-tools component new",
+    )
 }
 
 /// Build `client/` with npm when it has a package.json: `npm ci --ignore-scripts`

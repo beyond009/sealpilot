@@ -3777,6 +3777,8 @@ dependencies = [
  "getrandom 0.3.4",
  "hex",
  "regex",
+ "sealpilot-kernel",
+ "sealpilot-wasm-host",
  "semver",
  "serde",
  "serde_json",
@@ -3786,8 +3788,8 @@ dependencies = [
  "thiserror",
  "toml 0.9.12+spec-1.1.0",
  "walkdir",
- "wasmparser 0.264.0",
  "wat",
+ "wit-component",
 ]
 
 [[package]]
@@ -4849,10 +4851,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
 dependencies = [
  "bitflags",
- "hashbrown 0.17.2",
  "indexmap",
  "semver",
- "serde",
 ]
 
 [[package]]

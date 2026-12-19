@@ -15,9 +15,11 @@ path = "src/main.rs"
 
 [features]
 default = []
-# Pure-Rust WASM component inspection (import allowlist, disabled proposals).
-# Swapped for `sealpilot_wasm_host::inspect` once that crate lands.
-wasm = ["dep:wasmparser"]
+# Component inspection through `sealpilot_wasm_host::inspect` (the same check the
+# host runs before compiling a plugin), and in-process componentizing with
+# wit-component (what `sp-wasm componentize` does). Without it, `inspect` and
+# `build` shell out to `wasm-tools`. CI builds with this feature.
+wasm = ["dep:sealpilot-wasm-host", "dep:wit-component"]
 
 [dependencies]
 anyhow.workspace = true
@@ -38,7 +40,11 @@ blake2 = "0.10"
 getrandom = "0.3"
 walkdir = "2"
 tempfile = "3"
-wasmparser = { version = "0.264", optional = true }
+sealpilot-wasm-host = { path = "../wasm-host", default-features = false, optional = true }
+# Same version as sealpilot-wasm-host's `cli` feature, so components are byte-identical.
+wit-component = { version = "0.263", optional = true }
 
 [dev-dependencies]
-wat = "1.264"
+wat = "1"
+# Conformance tests: lint must agree with what the kernel enforces at run time.
+sealpilot-kernel = { path = "../kernel" }

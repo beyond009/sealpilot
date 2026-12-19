@@ -9,11 +9,12 @@
 //! - it is at most [`crate::spx::MAX_WASM_BYTES`] by default.
 //!
 //! Two back ends:
-//! - with the cargo feature `wasm`, a pure-Rust check with `wasmparser`. It is
-//!   meant to be replaced by `sealpilot_wasm_host::inspect` once that crate
-//!   lands, so the marketplace and the host share one definition;
-//! - without it, a placeholder that shells out to `wasm-tools component wit`
-//!   and `wasm-tools validate` (both must be on `PATH`).
+//! - with the cargo feature `wasm` (what CI uses): `sealpilot_wasm_host::inspect`,
+//!   the exact check the host runs before compiling a plugin. It also finds the
+//!   world from the exports, and only the world's imports are accepted;
+//! - without it, a fallback that shells out to `wasm-tools component wit` and
+//!   `wasm-tools validate` (both on `PATH`). It checks imports and proposals but
+//!   cannot determine the world.
 //!
 //! The static privacy pre-check (URLs whose host is not in `net`) runs in both.
 
@@ -25,7 +26,8 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 pub const IMPORT_PACKAGE: &str = "sealpilot:plugin";
-pub const SUPPORTED_WIT_MAJOR_MINOR: &str = "0.1";
+/// The WIT package version the host implements (`sealpilot_wasm_host::inspect::PACKAGE_VERSION`).
+pub const SUPPORTED_WIT_VERSION: &str = "0.1.0";
 
 /// Host interfaces (RFC §10) and the manifest grant each one needs. A call
 /// without the grant is refused by the host; lint warns early.
@@ -45,6 +47,9 @@ pub const INTERFACES: &[(&str, Option<&str>)] = &[
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Report {
     pub component: bool,
+    /// The world the exports match (only known with the `wasm` feature).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<String>,
     pub size: usize,
     pub imports: Vec<String>,
     pub exports: Vec<String>,
@@ -90,12 +95,10 @@ pub fn check_imports(imports: &[String], manifest: Option<&Manifest>) -> Vec<Dia
             continue;
         };
         if let Some(v) = version {
-            if !(v == SUPPORTED_WIT_MAJOR_MINOR
-                || v.starts_with(&format!("{SUPPORTED_WIT_MAJOR_MINOR}.")))
-            {
+            if v != SUPPORTED_WIT_VERSION {
                 d.push(Diagnostic::error(
                     "wasm/wit-version",
-                    format!("imports `{name}`: WIT {v} is not supported (expected {SUPPORTED_WIT_MAJOR_MINOR}.x)"),
+                    format!("imports `{name}`: WIT {v} is not supported (expected {SUPPORTED_WIT_VERSION})"),
                 ));
             }
         }
@@ -164,6 +167,14 @@ pub fn inspect(wasm: &[u8], manifest: Option<&Manifest>, max_bytes: usize) -> Re
     let imports = r.imports.clone();
     r.diagnostics.extend(check_imports(&imports, manifest));
     if let Some(m) = manifest {
+        if let (Some(want), Some(got)) = (&m.world, &r.world) {
+            if want != got {
+                r.diagnostics.push(Diagnostic::error(
+                    "wasm/world-mismatch",
+                    format!("plugin.toml says world = \"{want}\" but the component exports the `{got}` world"),
+                ));
+            }
+        }
         r.diagnostics.extend(undeclared_hosts(wasm, m));
     }
     r
@@ -171,81 +182,33 @@ pub fn inspect(wasm: &[u8], manifest: Option<&Manifest>, max_bytes: usize) -> Re
 
 #[cfg(feature = "wasm")]
 mod backend {
+    //! `sealpilot_wasm_host::inspect`: one definition for host and marketplace.
     use super::Report;
     use crate::diag::Diagnostic;
-    use wasmparser::{Encoding, Parser, Payload, Validator, WasmFeatures};
-
-    pub fn features() -> WasmFeatures {
-        let mut f = WasmFeatures::default();
-        f.remove(WasmFeatures::THREADS);
-        f.remove(WasmFeatures::SHARED_EVERYTHING_THREADS);
-        f.remove(WasmFeatures::MULTI_MEMORY);
-        f.remove(WasmFeatures::MEMORY64);
-        f
-    }
+    use sealpilot_wasm_host::{inspect_with_limit, InspectError};
 
     pub fn inspect(wasm: &[u8], r: &mut Report) {
-        // Nesting depth: 1 = the outer component.
-        let mut depth = 0usize;
-        for payload in Parser::new(0).parse_all(wasm) {
-            let payload = match payload {
-                Ok(p) => p,
-                Err(e) => {
-                    r.diagnostics.push(Diagnostic::error(
-                        "wasm/parse",
-                        format!("not valid WebAssembly: {e}"),
-                    ));
-                    return;
-                }
-            };
-            match payload {
-                Payload::Version { encoding, .. } => {
-                    depth += 1;
-                    if depth == 1 {
-                        r.component = encoding == Encoding::Component;
-                        if !r.component {
-                            r.diagnostics.push(Diagnostic::error(
-                                "wasm/not-component",
-                                "this is a core module; plugins must be components (wasm-tools component new)",
-                            ));
-                        }
-                    }
-                }
-                Payload::End(_) => depth = depth.saturating_sub(1),
-                Payload::ComponentImportSection(reader) if depth == 1 => {
-                    for imp in reader {
-                        match imp {
-                            Ok(i) => r.imports.push(i.name.name.to_string()),
-                            Err(e) => r
-                                .diagnostics
-                                .push(Diagnostic::error("wasm/parse", e.to_string())),
-                        }
-                    }
-                }
-                Payload::ComponentExportSection(reader) if depth == 1 => {
-                    for exp in reader {
-                        match exp {
-                            Ok(x) => r.exports.push(x.name.name.to_string()),
-                            Err(e) => r
-                                .diagnostics
-                                .push(Diagnostic::error("wasm/parse", e.to_string())),
-                        }
-                    }
-                }
-                Payload::ImportSection(reader) if depth == 1 => {
-                    // A core module's imports (already refused above, listed for the report).
-                    for i in reader.into_imports().flatten() {
-                        r.imports.push(format!("{}::{}", i.module, i.name));
-                    }
-                }
-                _ => {}
+        // The size cap is applied by the caller, with its own limit.
+        match inspect_with_limit(wasm, usize::MAX) {
+            Ok(rep) => {
+                r.component = true;
+                r.world = Some(rep.world.name().to_string());
+                r.imports = rep.imports;
+                r.exports = rep.exports;
             }
-        }
-        if let Err(e) = Validator::new_with_features(features()).validate_all(wasm) {
-            r.diagnostics.push(Diagnostic::error(
-                "wasm/validate",
-                format!("does not validate with threads, multi-memory and memory64 disabled: {e}"),
-            ));
+            Err(e) => {
+                r.component = !matches!(e, InspectError::NotAComponent);
+                let code = match &e {
+                    InspectError::TooLarge { .. } => "size/wasm",
+                    InspectError::NotAComponent => "wasm/not-component",
+                    InspectError::Invalid(_) => "wasm/validate",
+                    InspectError::DisallowedImports(_) => "wasm/import",
+                    InspectError::DisallowedExports(_) => "wasm/export",
+                    InspectError::UnknownWorld(_) => "wasm/world",
+                    InspectError::ImportsOutsideWorld { .. } => "wasm/world-imports",
+                };
+                r.diagnostics.push(Diagnostic::error(code, e.to_string()));
+            }
         }
     }
 }
@@ -368,7 +331,7 @@ mod tests {
         let d = check_imports(
             &[
                 "sealpilot:plugin/log@0.1.0".into(),
-                "sealpilot:plugin/trades@0.1.2".into(),
+                "sealpilot:plugin/trades@0.1.0".into(),
                 "wasi:filesystem/types@0.2.0".into(),
                 "acme:evil/x".into(),
                 "sealpilot:plugin/shell@0.1.0".into(),
