@@ -7,6 +7,7 @@ mod config;
 mod crypto;
 mod custom_rules;
 mod history_api;
+mod journal;
 mod mcp;
 mod monitor;
 mod push;
@@ -148,6 +149,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/push/{id}", axum::routing::delete(push::remove))
         .route("/push/{id}/test", post(push::test))
         .route("/trade/fills", get(history_api::trade_fills))
+        .route("/trade/notes", get(journal::list).put(journal::put))
+        .route(
+            "/journal/tags",
+            get(journal::get_tags).put(journal::put_tags),
+        )
+        .route("/journal/tags/rename", post(journal::rename_tag))
         .route("/ai/settings", get(ai::get_settings).put(ai::put_settings))
         .route("/ai/test", post(ai::test))
         .route("/ai/models", post(ai::models))
@@ -1113,5 +1120,79 @@ mod tests {
         call(&app, "DELETE", "/api/mcp/token", json!({}), Some(&c)).await;
         let (st, _) = rpc(&app, "/mcp", Some(&token), init).await;
         assert_eq!(st, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn trade_notes_and_tags() {
+        let (app, state, _d) = app().await;
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let note = json!({"account_id": 1, "key": "t1", "note": "chased", "tags": ["fomo"], "plan": false});
+        let (st, _, _) = call(&app, "PUT", "/api/trade/notes", note.clone(), Some(&c)).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "no such account");
+        sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'x', 'okx', '', 0)")
+            .execute(&state.db).await.unwrap();
+        let (st, v, _) = call(&app, "PUT", "/api/trade/notes", note, Some(&c)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["plan"], false);
+        let (_, v, _) = call(
+            &app,
+            "PUT",
+            "/api/journal/tags",
+            json!({"tags": ["my  setup", "my setup"], "hidden_presets": []}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v["tags"], json!(["my setup"]));
+        call(
+            &app,
+            "PUT",
+            "/api/trade/notes",
+            json!({"account_id": 1, "key": "t2", "tags": ["my setup", "fomo"]}),
+            Some(&c),
+        )
+        .await;
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/journal/tags/rename",
+            json!({"from": "my setup", "to": "range fade"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!((st, &v["tags"]), (StatusCode::OK, &json!(["range fade"])));
+        let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
+        let t2 = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["key"] == "t2")
+            .unwrap();
+        assert_eq!(t2["tags"], json!(["range fade", "fomo"]));
+        // Clearing everything removes the note.
+        call(
+            &app,
+            "PUT",
+            "/api/trade/notes",
+            json!({"account_id": 1, "key": "t1", "note": "  "}),
+            Some(&c),
+        )
+        .await;
+        let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
+        assert_eq!(v.as_array().unwrap().len(), 1);
+        // Deleting the account deletes its notes.
+        sqlx::query("DELETE FROM accounts WHERE id = 1")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
+        assert_eq!(v.as_array().unwrap().len(), 0);
     }
 }
