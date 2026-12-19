@@ -1,9 +1,12 @@
-import { useMemo, useState } from "react";
-import { errorText, type TripRow } from "./api";
-import { money, price, tone } from "./format";
-import { useT } from "./i18n";
-import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, formatR, isPreset, noteId, riskOf, type Journal, type PositionPlan } from "./journal";
-import "./journal.css";
+// journal.notes's editor: followed the plan or not, tags, the planned stop and a free note on one closed trade, with
+// the plan written while it was open read back above (from journal.plans, when it is on). Moved here from the
+// app's TradeNotes.tsx; the look (journal.css, kept by the page) and the text are unchanged.
+import { useT } from "@sealpilot/plugin-client";
+import { useEffect, useState } from "react";
+import { errorText, type TripRow } from "../../../web/src/api";
+import { money, price } from "../../../web/src/format";
+import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, formatR, isPreset, noteId, riskOf, type PositionPlan } from "../../../web/src/journal-core";
+import { useNotes, type NotesJournal } from "./store";
 
 export function useTagLabel() {
   const t = useT();
@@ -11,7 +14,8 @@ export function useTagLabel() {
 }
 
 /** The writing part of an open trade: followed the plan or not, tags, and a free note. */
-export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow }) {
+export function TradeNotes({ trip }: { trip: TripRow }) {
+  const journal = useNotes();
   const account = trip.account_id;
   const tradeKey = trip.key;
   const t = useT();
@@ -20,6 +24,12 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
   const note = journal.notes.get(id) ?? { account_id: account, key: tradeKey, note: "", tags: [], plan: null, stop: null };
   // The box keeps what is typed; the note gets a stop only when it reads as a price above zero.
   const [stopText, setStopText] = useState(note.stop ? String(note.stop) : "");
+  // The notes may arrive after the box was drawn: show their stop unless the box already reads as it.
+  const stopValue = note.stop ?? null;
+  useEffect(() => {
+    const typed = Number(stopText);
+    if ((stopText.trim() && typed > 0 ? typed : null) !== stopValue) setStopText(stopValue ? String(stopValue) : "");
+  }, [stopValue]);
   const plan = journal.planOf(trip);
   // Without a stop in the note: the plan's, else the first the monitor saw.
   const fallback = plan?.stop ?? journal.observedOf(trip);
@@ -29,7 +39,7 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
   const state = journal.saveState[id] ?? "idle";
   const [text, setText] = useState("");
   const [managing, setManaging] = useState(false);
-  const change = (u: Parameters<Journal["change"]>[2]) => journal.change(account, tradeKey, u);
+  const change = (u: Parameters<NotesJournal["change"]>[2]) => journal.change(account, tradeKey, u);
   const toggle = (tag: string) =>
     change((n) => ({ ...n, tags: n.tags.includes(tag) ? n.tags.filter((x) => x !== tag) : n.tags.length < MAX_TAGS_PER_TRADE ? [...n.tags, tag] : n.tags }));
   const setPlan = (v: boolean) => change((n) => ({ ...n, plan: n.plan === v ? null : v }));
@@ -123,7 +133,7 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
 }
 
 /** Show or hide preset tags; rename or remove the user's own (a removed tag stays on its trades). */
-function TagManager({ journal }: { journal: Journal }) {
+function TagManager({ journal }: { journal: NotesJournal }) {
   const t = useT();
   const [editing, setEditing] = useState<{ from: string; to: string } | null>(null);
   const [err, setErr] = useState("");
@@ -190,60 +200,6 @@ function TagManager({ journal }: { journal: Journal }) {
       )}
       {err && <p className="error">{err}</p>}
     </div>
-  );
-}
-
-/** Per tag, over the trades in view: how many, what they made, how often they won, and R where a stop is known. */
-export function TagStats({ journal, rows }: { journal: Journal; rows: TripRow[] }) {
-  const t = useT();
-  const label = useTagLabel();
-  const stats = useMemo(() => {
-    const by = new Map<string, { n: number; net: number; wins: number; rs: number[] }>();
-    for (const r of rows) {
-      const n = journal.notes.get(noteId(r.account_id, r.key));
-      if (!n || n.tags.length === 0) continue;
-      const x = riskOf(r, journal.stopOf(r)?.px)?.r;
-      for (const tag of n.tags) {
-        const s = by.get(tag) ?? { n: 0, net: 0, wins: 0, rs: [] };
-        s.n += 1;
-        s.net += r.net;
-        if (r.net > 0) s.wins += 1;
-        if (x != null) s.rs.push(x);
-        by.set(tag, s);
-      }
-    }
-    // Costliest first: that is where a rule or a habit pays most.
-    return [...by.entries()].sort((a, b) => a[1].net - b[1].net);
-  }, [rows, journal]);
-  if (stats.length === 0) return null;
-  return (
-    <details className="tag-stats">
-      <summary>{t("tagStatsTitle", { n: stats.length })}</summary>
-      <table>
-        <thead>
-          <tr>
-            <th>{t("tagStatsTag")}</th>
-            <th className="r">{t("tagStatsTrades")}</th>
-            <th className="r">{t("net")}</th>
-            <th className="r">{t("tagStatsWin")}</th>
-            <th className="r">{t("tagStatsAvgR")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {stats.map(([tag, s]) => (
-            <tr key={tag}>
-              <td>#{label(tag)}</td>
-              <td className="r">{s.n}</td>
-              <td className={`r ${tone(s.net)}`}>{money(s.net)}</td>
-              <td className="r">{Math.round((s.wins / s.n) * 100)}%</td>
-              <td className="r" title={s.rs.length ? t("tagStatsRCount", { n: s.rs.length }) : undefined}>
-                {s.rs.length ? formatR(s.rs.reduce((a, b) => a + b, 0) / s.rs.length) : "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
   );
 }
 

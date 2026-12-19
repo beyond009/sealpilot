@@ -14,7 +14,7 @@ function tradeFromHash() {
   return m ? { account_id: Number(m[1]), base: decodeURIComponent(m[2]), dir: m[3], opened_ms: Number(m[4]) } : null;
 }
 const SYNC_RETRIES = 6;
-import { TagStats, TradeNotes, useTagLabel } from "./TradeNotes";
+import { TagStats, useTagLabel } from "./TagStats";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
 type SortKey = "closed_ms" | "net" | "hold";
@@ -161,6 +161,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
       </header>
       {shown.length > 0 && (
         <dl className="facts quiet journal-facts">
+          {journal.notesOn && (
           <div className="fact">
             <dt>{t("factNotes")}</dt>
             <dd>
@@ -186,6 +187,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               )}
             </dd>
           </div>
+          )}
           {planYes.n > 0 && (
             <div className="fact">
               <dt>{t("notesPlanYes")}</dt>
@@ -223,6 +225,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
+        {journal.notesOn && (
         <select value={noted} onChange={(e) => setNoted(e.target.value)} aria-label={t("notesFilter")}>
           <option value="">{t("notesFilter")}: —</option>
           <option value="written">{t("notesWritten")}</option>
@@ -235,6 +238,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
+        )}
       </div>
       <div className="card scroll table-card">
         <table>
@@ -336,8 +340,9 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                               </button>
                             </div>
                           )}
-                          <TradeNotes journal={journal} trip={r} />
-                          <Slot name="trade.panel" className="plugin-sections" filter={(c) => c.key !== "detail"} props={{ account: r.account_id, trade: r.key }} />
+                          {/* journal.notes's editor sits straight in the cell, where the notes always were. */}
+                          <Slot name="trade.panel" filter={(c) => c.key === "notes"} props={{ account: r.account_id, trade: r.key, trip: r }} />
+                          <Slot name="trade.panel" className="plugin-sections" filter={(c) => c.key !== "detail" && c.key !== "notes"} props={{ account: r.account_id, trade: r.key, trip: r }} />
                         </>
                       )}
                     />
