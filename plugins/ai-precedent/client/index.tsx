@@ -4,6 +4,7 @@ import { definePlugin, useT } from "@sealpilot/plugin-client";
 import { useEffect, useState } from "react";
 import { api, dateTime, errorText, FeatureRow, FeatureTab, money, type RowProps } from "../../ai-all/client/kit";
 import { strings } from "./i18n";
+import "./precedent.css";
 
 type PrecCondition = { kind: "after_win"; minutes: number } | { kind: "day_down"; usd: number } | { kind: "same_dir_open"; count: number } | { kind: "large"; times: number };
 type PrecResult = {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./ai.css";
 
 /** A small Markdown subset for AI answers (headings, lists, bold, italics, code, paragraphs), rendered as
  * React elements: model output is never inserted as HTML. */

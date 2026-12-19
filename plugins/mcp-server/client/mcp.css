@@ -1,0 +1,9 @@
+/* mcp.server: the MCP connector card on the AI settings tab.
+   Moved out of web/src/styles.css unchanged; the plugin bundle injects it (bundlePlugin turns a .css import into a
+   <style> element added after the app's stylesheet, once per page). */
+.mcp { margin-top: 16px; }
+.mcp-toggle { border-bottom: 0; align-items: flex-start; }
+.mcp-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcp-field code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 13px; word-break: break-all; }
+.mcp details summary { cursor: pointer; }
+.mcp ol { margin: 6px 0 0; padding-left: 20px; }

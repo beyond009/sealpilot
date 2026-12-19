@@ -3,7 +3,7 @@
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
-import { ACCOUNTS, ALERTS, HEALTH, NOW, TRIPS, candles, dashboard, demoHealth, fillsOf, filterTrips, liveView } from "./data";
+import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { demoTrial } from "./trial";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import type { PositionPlan, TagSettings, TripNote } from "../journal";
@@ -276,14 +276,6 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       return { reply: "OK (demo)", ms: 420 };
     case "POST /kernel/llm/models":
       return { models: ["deepseek-chat", "deepseek-reasoner"] };
-    case "GET /health":
-      return demoHealth();
-    case "POST /health/token":
-      HEALTH.on = true;
-      return { token: "sph_demo0000000000000000000000000000" };
-    case "DELETE /health/token":
-      HEALTH.on = false;
-      return { ok: true };
   }
   // Writes on one item: accept the ones that only change this page, refuse the rest politely.
   if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {

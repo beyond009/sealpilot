@@ -1,23 +1,13 @@
 // Demo answers for the plugin manager (/api/kernel/*) and the built-in plugins' routes. State lives until reload.
-// Each built-in plugin with a browser part may bring plugins/<dir>/client/demo.ts (default export: PluginDemo):
-// its entry on the Plugins page and its answers under /api/p/<id>/. They are gathered here for the demo build.
+// Each built-in plugin with a browser part may bring plugins/<dir>/client/demo.ts (default export: PluginDemo): its
+// answers under /api/p/<id>/. Its entry on the Plugins page (name, permissions, events, slots...) comes from its
+// plugin.toml, read at build time (virtual:sealpilot/plugin-manifests), so the demo shows what the manifest declares.
+import manifests from "virtual:sealpilot/plugin-manifests";
+import type { PluginManifestInfo } from "../../packages/plugin-client/vite/manifests";
 import type { AiView, RuleSettings } from "../api";
 
-type Localized = { zh: string; en: string };
-
-/** A built-in plugin in the demo: what the Plugins page and the page's plugin host are told about it. */
+/** A built-in plugin's demo backend; everything the Plugins page shows of it comes from its plugin.toml. */
 export interface PluginDemo {
-  id: string;
-  name: Localized;
-  description: Localized;
-  /** The permissions as the Plugins page lists them. */
-  permissions: { permission: string; risk: "low" | "medium" | "high" }[];
-  ui: string[];
-  remote: string[];
-  listen?: string[];
-  emit?: string[];
-  /** Why the plugin uses the model (llm:use). */
-  purpose?: Localized;
   /** The plugin's switch in the owner's AI settings: the demo answers rpc feature and set_feature with it. */
   feature?: string;
   /** Answers `${method} ${path}` under /api/p/<id> (path "/mind", "/rpc/settings"); undefined: not handled. */
@@ -36,36 +26,41 @@ export interface DemoEnv {
   refuse(msg?: string): never;
 }
 
-const DEMOS: PluginDemo[] = Object.values(import.meta.glob<{ default: PluginDemo }>("../../../plugins/*/client/demo.ts", { eager: true })).map((m) => m.default);
+type Demo = PluginDemo & PluginManifestInfo;
+
+/** plugins/<dir>/plugin.toml, which must exist. */
+const manifest = (dir: string): PluginManifestInfo => {
+  const m = manifests[dir];
+  if (!m) throw new Error(`plugins/${dir}/plugin.toml is missing`);
+  return m;
+};
+
+const DEMOS: Demo[] = Object.entries(import.meta.glob<{ default: PluginDemo }>("../../../plugins/*/client/demo.ts", { eager: true })).map(([path, m]) => ({
+  ...m.default,
+  ...manifest(path.split("/").at(-3)!),
+}));
 const NOW = Date.now();
 const DAY = 86_400_000;
 
 type Plugin = Record<string, unknown> & { id: string; enabled: boolean; trust: string; config: Record<string, unknown> | null };
 
-const health = (): Plugin => ({
-  id: "health.ios-shortcut",
-  name: { zh: "iPhone 健康", en: "iPhone Health" },
-  description: {
-    zh: "每天早上由 iPhone 快捷指令发送睡眠、心率变异性、静息心率和步数，供状态记录使用。",
-    en: "Last night's sleep, heart rate variability, resting heart rate and steps, sent each morning by an iPhone Shortcut, for the state-of-mind feature.",
-  },
-  version: "1.0.0",
+const health = (m = manifest("health-ios-shortcut")): Plugin => ({
+  id: m.id,
+  name: m.name,
+  description: m.description,
+  version: m.version,
   kind: "builtin",
   trust: "official",
-  default_on: true,
+  default_on: m.default_on,
   status: { state: "active" },
   enabled: true,
   auto_disabled: false,
   failures: 0,
   last_error: null,
-  permissions: [
-    { permission: "route:api", risk: "low" },
-    { permission: "route:hook", risk: "medium" },
-    { permission: "ui:settings.section", risk: "low" },
-  ],
-  events: { listen: [], emit: ["health.day@1"], waterfall: [], answer: [] },
-  llm: null,
-  inject: { required: [], optional: ["locale"] },
+  permissions: m.permissions,
+  events: m.events,
+  llm: m.llm,
+  inject: m.inject,
   config: { max_age_days: 31, keep_last_raw: true },
   secret_fields: [],
   config_schema: {
@@ -140,35 +135,35 @@ const stats = (): Plugin => ({
   client: null,
 });
 
-const official = (d: PluginDemo): Plugin => ({
+const official = (d: Demo): Plugin => ({
   id: d.id,
   name: d.name,
   description: d.description,
-  version: "1.0.0",
+  version: d.version,
   kind: "builtin",
   trust: "official",
-  default_on: true,
+  default_on: d.default_on,
   status: { state: "active" },
   enabled: true,
   auto_disabled: false,
   failures: 0,
   last_error: null,
   permissions: d.permissions,
-  events: { listen: d.listen ?? [], emit: d.emit ?? [], waterfall: [], answer: [] },
-  llm: d.purpose ? { purpose: d.purpose } : null,
-  inject: { required: [], optional: [] },
+  events: d.events,
+  llm: d.llm,
+  inject: d.inject,
   config: null,
   secret_fields: [],
   config_schema: null,
   hook: null,
-  extensions: { effects: d.permissions.map((p) => p.permission), live_effects: d.permissions.length, live_tasks: 0, routes: 1, hooks: 0, handlers: d.listen?.length ?? 0, services: [], ui: d.ui, rpc: d.remote, tables: [] },
+  extensions: { effects: d.permissions.map((p) => p.permission), live_effects: d.permissions.length, live_tasks: 0, routes: 1, hooks: 0, handlers: d.events.listen.length, services: [], ui: d.ui, rpc: d.remote, tables: [] },
   client: { bundle: `/plugins/${d.id}/client.js`, sandbox: false },
 });
 
 let plugins: Plugin[] = [health(), ...DEMOS.map(official), stats()];
 
 /** The AI feature rpcs, answered from the owner's demo AI settings as the server would. */
-function featureRpc(d: PluginDemo, method: string, b: Record<string, unknown>, env: DemoEnv): unknown {
+function featureRpc(d: Demo, method: string, b: Record<string, unknown>, env: DemoEnv): unknown {
   const f = d.feature as keyof AiView["settings"]["features"];
   const view = () => {
     const s = env.ai().settings;
@@ -494,6 +489,13 @@ function marketRoute(key: string, b: Record<string, unknown>): unknown {
     p.package = pkgInfo(st.entry.id, st.entry.version, null, had ? (had.version as string) : null);
     plugins = had ? plugins.map((x) => (x.id === p.id ? p : x)) : [...plugins, p];
     return { installed: { id: p.id, version: p.version }, plugin: p };
+  }
+  m = /^GET \/kernel\/plugins\/([^/]+)\/rollback$/.exec(key);
+  if (m) {
+    const p = find(decodeURIComponent(m[1]));
+    const prev = (p.package as { previous: string | null }).previous;
+    if (!prev) throw Object.assign(new DemoRefused("there is no previous version to go back to"), { status: 404 });
+    return { from: p.version, to: prev, keep_through: 1, revert: [], irreversible: [] };
   }
   m = /^POST \/kernel\/plugins\/([^/]+)\/rollback$/.exec(key);
   if (m) {
