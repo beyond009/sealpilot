@@ -344,7 +344,22 @@ pre.report { margin: 0; white-space: pre-wrap; font: inherit; font-size: 14px; b
 .block { display: block; }
 label.check.big { align-items: flex-start; }
 label.check.big input, .feature label.check input { margin-top: 3px; }
-.ai-settings h3 { margin-top: 8px; }
+.ai-settings { display: flex; flex-direction: column; gap: 16px; }
+.ai-step { display: flex; flex-direction: column; gap: 14px; }
+.ai-step h3 { margin: 0; display: flex; align-items: center; gap: 10px; }
+.step-no { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; }
+.chip.ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); }
+.key-saved { display: flex; align-items: center; gap: 12px; min-height: 38px; }
+.ai-step .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .ai-step .grid { grid-template-columns: minmax(0, 1fr); } }
+.key-saved span { white-space: nowrap; }
+.ai-settings .card > .ai-usage { border-top: 0; padding-top: 0; margin-top: 0; }
+.notice { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--card-2); border: 1px dashed var(--line); font-size: 13.5px; }
+.ai-features .ai-feature { border-bottom: 1px solid var(--line); }
+.ai-features .ai-feature:last-child { border-bottom: 0; }
+.ai-features .toggle-row { border-bottom: 0; align-items: flex-start; }
+.ai-feature.off strong { color: var(--muted); }
+.ai-feature .feature-extra { margin: 0 0 12px; }
 .ai-settings details summary { cursor: pointer; margin: 4px 0; }
 .feature-list { display: flex; flex-direction: column; gap: 10px; }
 .feature label.check { align-items: flex-start; }

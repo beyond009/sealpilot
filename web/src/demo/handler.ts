@@ -223,7 +223,14 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /ai/settings":
       return ai;
     case "PUT /ai/settings":
-      ai = { ...ai, settings: { ...ai.settings, ...(b as Partial<AiView["settings"]>) } };
+      {
+        // The app sends { settings, api_key? } like the real server; a bare settings object is accepted too.
+        const body = (b ?? {}) as { settings?: Partial<AiView["settings"]>; api_key?: string };
+        const next = body.settings ?? (b as Partial<AiView["settings"]>);
+        ai = { ...ai, settings: { ...ai.settings, ...next } };
+        if (body.api_key === "") ai = { ...ai, key_set: false, key_origin: null };
+        else if (body.api_key) ai = { ...ai, key_set: true, key_origin: new URL(ai.settings.base_url).origin };
+      }
       return ai;
     case "POST /ai/ask/stream": {
       // The chat streams its lookups as NDJSON lines, then the answer.

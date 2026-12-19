@@ -256,31 +256,62 @@ function Chat() {
 
 // ---------- settings ----------
 
+/** The model connection is saved together, after a successful test; features save as soon as they are switched. */
 function Settings({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => void }) {
+  return (
+    <div className="ai-settings">
+      <Connection view={view} onSaved={onSaved} />
+      <FeatureCard view={view} onSaved={onSaved} />
+      <div className="card">
+        <Usage view={view} />
+      </div>
+    </div>
+  );
+}
+
+const originOf = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether a key is saved for the address in these settings. */
+const hasKey = (view: AiView, base_url: string) => view.key_set && view.key_origin !== null && originOf(base_url) === view.key_origin;
+
+function Connection({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => void }) {
   const t = useT();
   const [s, setS] = useState<AiSettings>(view.settings);
   const [key, setKey] = useState("");
+  const [editKey, setEditKey] = useState(false);
   const [removeKey, setRemoveKey] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState("");
-  const [weekly, setWeekly] = useState("");
   const preset = PRESETS.find((p) => p.id === s.preset) ?? PRESETS[PRESETS.length - 1];
-  const sameOrigin = (() => {
-    try {
-      return view.key_origin !== null && new URL(s.base_url).origin === view.key_origin;
-    } catch {
-      return false;
-    }
-  })();
-  const keyState = removeKey ? "remove" : key.trim() ? "new" : view.key_set && sameOrigin ? "saved" : "none";
-  const set = <K extends keyof AiSettings>(k: K, v: AiSettings[K]) => setS({ ...s, [k]: v });
+  const custom = preset.id === "custom";
+  const keySaved = hasKey(view, s.base_url) && !removeKey;
+  const connected = hasKey(view, view.settings.base_url) && !!view.settings.model;
   const pick = (id: string) => {
     const p = PRESETS.find((x) => x.id === id)!;
     setModels([]);
+    setMsg(null);
     setS(p.id === "custom" ? { ...s, preset: "custom" } : { ...s, preset: p.id, protocol: p.protocol, base_url: p.base_url, model: p.model });
   };
-  const body = () => ({ settings: s, api_key: removeKey ? "" : key.trim() || undefined });
+  // Only the connection fields come from this form; features keep their saved state.
+  const merged = (): AiSettings => ({
+    ...view.settings,
+    preset: s.preset,
+    protocol: s.protocol,
+    base_url: s.base_url.trim(),
+    model: s.model.trim(),
+    max_tokens: s.max_tokens,
+    timeout_s: s.timeout_s,
+    daily_limit: s.daily_limit,
+  });
+  const body = () => ({ settings: merged(), api_key: removeKey ? "" : key.trim() || undefined });
+  const dirty = key.trim() !== "" || removeKey || JSON.stringify(merged()) !== JSON.stringify(view.settings);
   const act = async (name: string, f: () => Promise<void>) => {
     setBusy(name);
     setMsg(null);
@@ -292,185 +323,280 @@ function Settings({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => voi
       setBusy("");
     }
   };
-  const test = () =>
-    act("test", async () => {
-      const r = await api<{ reply: string; ms: number }>("POST", "/ai/test", body());
-      setMsg({ ok: true, text: t("aiTestOk", { ms: r.ms, reply: r.reply }) });
-    });
   const listModels = () =>
     act("models", async () => {
       const r = await api<{ models: string[] }>("POST", "/ai/models", body());
       setModels(r.models);
       setMsg({ ok: true, text: t("aiModelsFound", { n: r.models.length }) });
     });
-  const save = (e: React.FormEvent) => {
+  const testAndSave = (e: React.FormEvent) => {
     e.preventDefault();
     act("save", async () => {
+      if (removeKey) {
+        const v = await api<AiView>("PUT", "/ai/settings", { settings: { ...merged(), enabled: false }, api_key: "" });
+        onSaved(v);
+        setRemoveKey(false);
+        setMsg({ ok: true, text: t("aiKeyRemoved") });
+        return;
+      }
+      const r = await api<{ reply: string; ms: number }>("POST", "/ai/test", body());
       const v = await api<AiView>("PUT", "/ai/settings", body());
       onSaved(v);
       setS(v.settings);
       setKey("");
-      setRemoveKey(false);
-      setMsg({ ok: true, text: t("saved") });
+      setEditKey(false);
+      setMsg({ ok: true, text: t("aiConnectedOk", { ms: r.ms }) });
     });
   };
-  const runWeekly = (send: boolean) =>
-    act("weekly", async () => {
-      const r = await api<{ title: string; text: string; delivered: number }>("POST", "/ai/weekly", { send });
-      setWeekly(`${r.title}\n\n${r.text}`);
-      if (send) setMsg({ ok: true, text: t("reportSent", { n: r.delivered }) });
-    });
-  const saved = JSON.stringify(view.settings) === JSON.stringify(s) && keyState !== "new" && keyState !== "remove";
+  const showKeyInput = !keySaved || editKey;
   return (
-    <form className="card ai-settings" onSubmit={save} autoComplete="off">
-      <label className="check big">
-        <input type="checkbox" checked={s.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-        <span>
-          <strong>{t("aiEnable")}</strong>
-          <span className="muted small block">{t("aiPrivacy")}</span>
-        </span>
+    <form className="card ai-step" onSubmit={testAndSave} autoComplete="off">
+      <div className="row-between">
+        <h3>
+          <span className="step-no">1</span>
+          {t("aiStepConnect")}
+        </h3>
+        <span className={connected ? "chip ok" : "chip"}>{connected ? t("aiConnectedAs", { m: view.settings.model }) : t("aiNotConnected")}</span>
+      </div>
+
+      <label>
+        {t("aiPreset")}
+        <select value={preset.id} onChange={(e) => pick(e.target.value)}>
+          {PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.id === "custom" ? t("aiCustom") : p.name}
+            </option>
+          ))}
+        </select>
       </label>
 
-      <h3>{t("aiProvider")}</h3>
+      {custom && (
+        <div className="grid">
+          <label>
+            {t("aiProtocol")}
+            <select value={s.protocol} onChange={(e) => setS({ ...s, protocol: e.target.value as AiProtocol })}>
+              <option value="openai">{t("aiProtoOpenai")}</option>
+              <option value="anthropic">{t("aiProtoAnthropic")}</option>
+              <option value="gemini">{t("aiProtoGemini")}</option>
+            </select>
+          </label>
+          <label className="wide">
+            {t("aiBaseUrl")}
+            <input value={s.base_url} onChange={(e) => setS({ ...s, base_url: e.target.value })} spellCheck={false} placeholder="https://…" required />
+            <small className="muted">{t(`aiUrlHint_${s.protocol}`)}</small>
+          </label>
+        </div>
+      )}
+
       <div className="grid">
         <label>
-          {t("aiPreset")}
-          <select value={preset.id} onChange={(e) => pick(e.target.value)}>
-            {PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.id === "custom" ? t("aiCustom") : p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t("aiProtocol")}
-          <select value={s.protocol} onChange={(e) => setS({ ...s, protocol: e.target.value as AiProtocol, preset: "custom" })}>
-            <option value="openai">{t("aiProtoOpenai")}</option>
-            <option value="anthropic">{t("aiProtoAnthropic")}</option>
-            <option value="gemini">{t("aiProtoGemini")}</option>
-          </select>
-        </label>
-        <label className="wide">
-          {t("aiBaseUrl")}
-          <input value={s.base_url} onChange={(e) => setS({ ...s, base_url: e.target.value, preset: s.preset === preset.id && e.target.value !== preset.base_url ? "custom" : s.preset })} spellCheck={false} placeholder="https://…" required />
-          <small className="muted">{t(`aiUrlHint_${s.protocol}`)}</small>
-        </label>
-        <label>
           {t("aiApiKey")}
-          <input
-            type="password"
-            value={key}
-            onChange={(e) => {
-              setKey(e.target.value);
-              setRemoveKey(false);
-            }}
-            placeholder={keyState === "saved" ? t("aiKeySaved") : ""}
-            autoComplete="new-password"
-          />
-          <small className="muted">
-            {preset.keyUrl && (
-              <a href={preset.keyUrl} target="_blank" rel="noreferrer noopener">
-                {t("aiGetKey")}
-              </a>
-            )}
-            {view.key_set && !sameOrigin && !key && <span className="warn"> {t("aiKeyOtherOrigin")}</span>}
-            {view.key_set && !removeKey && (
-              <button type="button" className="link danger" onClick={() => { setRemoveKey(true); setKey(""); }}>
+          {showKeyInput ? (
+            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("aiKeyPlaceholder")} autoComplete="new-password" required={!keySaved} />
+          ) : (
+            <div className="key-saved">
+              <span>✓ {t("aiKeySavedShort")}</span>
+              <button type="button" className="link" onClick={() => setEditKey(true)}>
+                {t("aiChangeKey")}
+              </button>
+              <button type="button" className="link danger" onClick={() => setRemoveKey(true)}>
                 {t("aiRemoveKey")}
               </button>
+            </div>
+          )}
+          <small className="muted">
+            {removeKey ? (
+              <span className="warn">{t("aiKeyWillRemove")}</span>
+            ) : view.key_set && !hasKey(view, s.base_url) ? (
+              <span className="warn">{t("aiKeyOtherOrigin")}</span>
+            ) : (
+              preset.keyUrl && (
+                <a href={preset.keyUrl} target="_blank" rel="noreferrer noopener">
+                  {t("aiGetKey")} ↗
+                </a>
+              )
             )}
-            {removeKey && <span className="warn"> {t("aiKeyWillRemove")}</span>}
           </small>
         </label>
         <label>
           {t("aiModel")}
-          <input value={s.model} onChange={(e) => set("model", e.target.value)} list="ai-models" spellCheck={false} required />
+          <input value={s.model} onChange={(e) => setS({ ...s, model: e.target.value })} list="ai-models" spellCheck={false} required />
           <datalist id="ai-models">
             {models.map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
           <small>
-            <button type="button" className="link" onClick={listModels} disabled={!!busy}>
+            <button type="button" className="link" onClick={listModels} disabled={!!busy || (!keySaved && !key.trim())}>
               {busy === "models" ? t("checking") : t("aiListModels")}
             </button>
           </small>
         </label>
       </div>
+
       <details>
         <summary className="muted">{t("aiAdvanced")}</summary>
         <div className="grid">
+          {!custom && (
+            <label className="wide">
+              {t("aiBaseUrl")}
+              <input value={s.base_url} readOnly className="muted" />
+              <small className="muted">{t("aiUrlFromPreset")}</small>
+            </label>
+          )}
           <label>
             {t("aiMaxTokens")}
-            <input type="number" min="0" value={s.max_tokens} onChange={(e) => set("max_tokens", Number(e.target.value))} />
+            <input type="number" min="0" value={s.max_tokens} onChange={(e) => setS({ ...s, max_tokens: Number(e.target.value) })} />
             <small className="muted">{t("aiMaxTokensHint")}</small>
           </label>
           <label>
             {t("aiTimeout")}
-            <input type="number" min="10" max="600" value={s.timeout_s} onChange={(e) => set("timeout_s", Number(e.target.value))} />
+            <input type="number" min="10" max="600" value={s.timeout_s} onChange={(e) => setS({ ...s, timeout_s: Number(e.target.value) })} />
           </label>
           <label>
             {t("aiDailyLimit")}
-            <input type="number" min="0" value={s.daily_limit} onChange={(e) => set("daily_limit", Number(e.target.value))} />
+            <input type="number" min="0" value={s.daily_limit} onChange={(e) => setS({ ...s, daily_limit: Number(e.target.value) })} />
             <small className="muted">{t("aiDailyLimitHint")}</small>
           </label>
         </div>
       </details>
-      <div className="inline">
-        <button type="button" className="secondary" onClick={test} disabled={!!busy}>
-          {busy === "test" ? t("checking") : t("aiTest")}
-        </button>
-      </div>
 
-      <h3>{t("aiFeatures")}</h3>
-      <div className="feature-list">
-        {FEATURES.map((f) => (
-          <div key={f} className="feature">
-            <label className="check">
-              <input type="checkbox" checked={s.features[f]} disabled={!s.enabled} onChange={(e) => set("features", { ...s.features, [f]: e.target.checked })} />
-              <span>
-                <strong>{t(`aiF_${f}`)}</strong>
-                <span className="muted small block">{t(`aiF_${f}_desc`)}</span>
-              </span>
-            </label>
-            {f === "weekly_review" && s.features.weekly_review && s.enabled && (
-              <div className="inline feature-extra">
-                <label className="inline-label">
-                  {t("aiWeeklyDay")}
-                  <select value={s.weekly_day} onChange={(e) => set("weekly_day", Number(e.target.value))}>
-                    {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                      <option key={d} value={d}>
-                        {t(`wd_${d}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button type="button" className="link" disabled={!saved || !!busy} onClick={() => runWeekly(false)} title={saved ? undefined : t("aiSaveFirst")}>
-                  {busy === "weekly" ? t("aiWriting") : t("aiWeeklyPreview")}
-                </button>
-                <button type="button" className="link" disabled={!saved || !!busy} onClick={() => runWeekly(true)}>
-                  {t("aiWeeklySend")}
-                </button>
-              </div>
-            )}
-            {f === "alert_advice" && s.features.alert_advice && s.enabled && (
-              <div className="inline feature-extra">
-                <label className="inline-label">
-                  {t("aiAlertLimit")}
-                  <input type="number" min="0" value={s.alert_hourly_limit} onChange={(e) => set("alert_hourly_limit", Number(e.target.value))} />
-                </label>
-              </div>
-            )}
-          </div>
-        ))}
+      {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
+      <div className="inline">
+        <button disabled={!!busy || (!dirty && connected)}>
+          {busy === "save" ? t("aiTesting") : removeKey ? t("aiRemoveKeyConfirm") : connected && !dirty ? t("aiConnectedBtn") : t("aiTestSave")}
+        </button>
+        {dirty && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setS(view.settings);
+              setKey("");
+              setEditKey(false);
+              setRemoveKey(false);
+              setMsg(null);
+            }}
+          >
+            {t("aiDiscard")}
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function FeatureCard({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => void }) {
+  const t = useT();
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [weekly, setWeekly] = useState("");
+  const [note, setNote] = useState("");
+  const s = view.settings;
+  const connected = hasKey(view, s.base_url) && !!s.model;
+  // Each change is saved at once; AI is on while any feature is on.
+  const save = async (next: AiSettings, what: string) => {
+    setErr("");
+    setBusy(what);
+    try {
+      const enabled = Object.values(next.features).some(Boolean);
+      onSaved(await api<AiView>("PUT", "/ai/settings", { settings: { ...next, enabled } }));
+      setNote(what);
+      setTimeout(() => setNote((n) => (n === what ? "" : n)), 1500);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  const runWeekly = async (send: boolean) => {
+    setErr("");
+    setBusy("weekly");
+    try {
+      const r = await api<{ title: string; text: string; delivered: number }>("POST", "/ai/weekly", { send });
+      setWeekly(`${r.title}\n\n${r.text}${send ? `\n\n${t("reportSent", { n: r.delivered })}` : ""}`);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <div className="card ai-step">
+      <h3>
+        <span className="step-no">2</span>
+        {t("aiStepFeatures")}
+      </h3>
+      <p className="muted small">{t("aiPrivacy")}</p>
+      {!connected && <p className="notice">{t("aiConnectFirst")}</p>}
+      <div className="ai-features">
+        {FEATURES.map((f) => {
+          const on = s.enabled && s.features[f];
+          return (
+            <div key={f} className={connected ? "ai-feature" : "ai-feature off"}>
+              <label className="toggle-row">
+                <span>
+                  <strong>{t(`aiF_${f}`)}</strong>
+                  <span className="muted small block">{t(`aiF_${f}_desc`)}</span>
+                </span>
+                <span className="inline">
+                  {note === f && <span className="ok small">{t("aiAutoSaved")}</span>}
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={on}
+                    disabled={!connected || busy === f}
+                    onChange={(e) => {
+                      // Turning one on while AI was off starts from a clean slate, so no old switch comes back with it.
+                      const base = s.enabled ? s.features : { ask: false, trade_review: false, daily_note: false, weekly_review: false, alert_advice: false };
+                      save({ ...s, features: { ...base, [f]: e.target.checked } }, f);
+                    }}
+                  />
+                </span>
+              </label>
+              {f === "weekly_review" && on && (
+                <div className="inline feature-extra">
+                  <label className="inline-label">
+                    {t("aiWeeklyDay")}
+                    <select value={s.weekly_day} onChange={(e) => save({ ...s, weekly_day: Number(e.target.value) }, f)}>
+                      {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                        <option key={d} value={d}>
+                          {t(`wd_${d}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" className="link" disabled={!!busy} onClick={() => runWeekly(false)}>
+                    {busy === "weekly" ? t("aiWriting") : t("aiWeeklyPreview")}
+                  </button>
+                  <button type="button" className="link" disabled={!!busy} onClick={() => runWeekly(true)}>
+                    {t("aiWeeklySend")}
+                  </button>
+                </div>
+              )}
+              {f === "alert_advice" && on && (
+                <div className="inline feature-extra">
+                  <label className="inline-label">
+                    {t("aiAlertLimit")}
+                    <input
+                      type="number"
+                      min="0"
+                      defaultValue={s.alert_hourly_limit}
+                      onBlur={(e) => {
+                        const n = Number(e.target.value);
+                        if (n !== s.alert_hourly_limit) save({ ...s, alert_hourly_limit: n }, f);
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
       {weekly && <pre className="report">{weekly}</pre>}
-      {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
-      <button disabled={!!busy}>{busy === "save" ? t("checking") : t("save")}</button>
-
-      <Usage view={view} />
-    </form>
+      {err && <p className="error">{err}</p>}
+    </div>
   );
 }
 
