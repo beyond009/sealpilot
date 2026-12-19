@@ -73,6 +73,10 @@ let ai: AiView = {
 };
 
 class Refused extends Error {}
+/** A response sent as newline-delimited JSON (the AI chat's lookups, then its answer). */
+class Ndjson {
+  constructor(public lines: unknown[]) {}
+}
 
 function tripByQuery(q: URLSearchParams) {
   return TRIPS.find((t) => t.account_id === Number(q.get("account")) && t.key === q.get("key")) ?? TRIPS[0];
@@ -181,6 +185,16 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "PUT /ai/settings":
       ai = { ...ai, settings: { ...ai.settings, ...(b as Partial<AiView["settings"]>) } };
       return ai;
+    case "POST /ai/ask/stream": {
+      // The chat streams its lookups as NDJSON lines, then the answer.
+      const answer = { text: askAnswer(String((b.messages as { content: string }[] | undefined)?.at(-1)?.content ?? "")), tools_used: ["trade_stats", "list_trades"], usage: { input: 2100, output: 260 }, requests: 3, truncated: false };
+      return new Ndjson([
+        { type: "tool", name: "trade_stats", args: { group_by: "rule" } },
+        { type: "tool", name: "trade_stats", args: { group_by: "month" } },
+        { type: "tool", name: "list_trades", args: { sort: "net", limit: 10 } },
+        { type: "answer", answer },
+      ]);
+    }
     case "POST /ai/ask":
       return { text: askAnswer(String((b.messages as { content: string }[] | undefined)?.at(-1)?.content ?? b.question ?? "")), tools_used: ["dashboard", "trips"], usage: { input: 2100, output: 260 }, requests: 2, truncated: false };
     case "GET /ai/review":
@@ -244,6 +258,9 @@ export function installDemo() {
     await new Promise((r) => setTimeout(r, 120));
     try {
       const data = await route(method, url.pathname.slice(4), url.searchParams, body);
+      if (data instanceof Ndjson) {
+        return new Response(data.lines.map((l) => JSON.stringify(l)).join("\n") + "\n", { status: 200, headers: { "content-type": "application/x-ndjson" } });
+      }
       const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
       return new Response(text, { status: 200, headers: { "content-type": typeof data === "string" ? "text/markdown" : "application/json" } });
     } catch (e) {
