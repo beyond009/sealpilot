@@ -5,8 +5,13 @@ import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
 import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
+import { initialLang } from "../i18n";
 
-const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
+// The page's language: the switch stores it, so the made-up answers follow it.
+const zh = () => initialLang() === "zh";
+const DEMO_NOTE_EN = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
+const DEMO_NOTE_ZH = "这是演示：不会连接交易所，也不会发送消息。部署你自己的 SealPilot 即可正式使用。";
+const demoNote = () => (zh() ? DEMO_NOTE_ZH : DEMO_NOTE_EN);
 
 let rules: RuleSettings = {
   tz_offset_min: -new Date().getTimezoneOffset(),
@@ -81,6 +86,7 @@ class Ndjson {
 
 /** What the plugins' demo.ts files may use of this page's made-up state. */
 const env: DemoEnv = {
+  lang: () => (zh() ? "zh" : "en"),
   ai: () => ai,
   setAi: (v) => {
     ai = v;
@@ -91,8 +97,14 @@ const env: DemoEnv = {
   },
   ndjson: (lines) => new Ndjson(lines),
   refuse: (msg) => {
-    throw new Refused(msg ?? DEMO_NOTE);
+    throw new Refused(msg ?? demoNote());
   },
+};
+
+/** The made-up AI advice on the alerts, as it would come back with the alert language set to Chinese. */
+const ADVICE_ZH: Record<number, string> = {
+  6: "这笔空单已经扛过两次更高的高点。把止损放到昨日高点上方（约 1.5%），或者现在先平一半。",
+  4: "你在盈利后马上开的仓平均是亏钱的。下一笔之前先把仓位降回平时的大小。",
 };
 
 const JOURNAL_ALIASES: Record<string, string> = {
@@ -148,7 +160,7 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /live":
       return liveView();
     case "GET /alerts":
-      return q.get("before") ? [] : ALERTS;
+      return q.get("before") ? [] : zh() ? ALERTS.map((a) => ({ ...a, advice: ADVICE_ZH[a.id] ?? a.advice })) : ALERTS;
     case "GET /settings/rules":
       return rules;
     case "PUT /settings/rules":
@@ -157,7 +169,9 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /report":
     case "POST /report":
       return {
-        text: "SealPilot daily report\nRealized today: −28.70 (limit −150)\nTrades closed: 3 (2 broke a rule)\nOpen: BTC long, SOL short (no stop)\n\nRule breaks today: no stop on SOL short; added to a losing SOL short.",
+        text: zh()
+          ? "SealPilot 日报\n今日已实现：−28.70（上限 −150）\n平仓 3 笔（2 笔违反规则）\n持仓：BTC 多，SOL 空（没挂止损）\n\n今日违规：SOL 空单没挂止损；SOL 空单浮亏加仓。"
+          : "SealPilot daily report\nRealized today: −28.70 (limit −150)\nTrades closed: 3 (2 broke a rule)\nOpen: BTC long, SOL short (no stop)\n\nRule breaks today: no stop on SOL short; added to a losing SOL short.",
         delivered: 0,
       };
     case "GET /channels":
@@ -166,12 +180,12 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       channels = [...channels, { id: channels.length + 10, kind: ((b.config as { kind?: Channel["kind"] })?.kind ?? "telegram") as Channel["kind"], label: String(b.label ?? "New channel"), enabled: true }];
       return {};
     case "POST /channels/telegram-lookup":
-      throw new Refused(DEMO_NOTE);
+      throw new Refused(demoNote());
     case "GET /push":
       return [];
     case "GET /push/key":
     case "POST /push":
-      throw new Refused(DEMO_NOTE);
+      throw new Refused(demoNote());
     case "PUT /settings/tz":
       return rules;
     case "GET /custom-rules":
@@ -233,7 +247,7 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     customRules = customRules.filter((r) => r.id !== id);
     return {};
   }
-  if (method !== "GET") throw new Refused(DEMO_NOTE);
+  if (method !== "GET") throw new Refused(demoNote());
   console.warn("demo: no mock for", key);
   return {};
 }

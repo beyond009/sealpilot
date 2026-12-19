@@ -5,6 +5,7 @@
 import manifests from "virtual:sealpilot/plugin-manifests";
 import type { PluginManifestInfo } from "../../packages/plugin-client/vite/manifests";
 import type { AiView, RuleSettings } from "../api";
+import { initialLang } from "../i18n";
 
 /** A built-in plugin's demo backend; everything the Plugins page shows of it comes from its plugin.toml. */
 export interface PluginDemo {
@@ -16,6 +17,8 @@ export interface PluginDemo {
 
 /** The made-up state of the demo page that plugin demos may use. */
 export interface DemoEnv {
+  /** The language the page is shown in, for made-up text that would come back in the reader's language. */
+  lang(): "zh" | "en";
   ai(): AiView;
   setAi(v: AiView): void;
   rules(): RuleSettings;
@@ -293,8 +296,14 @@ const EXAMPLES: Entry[] = [
   },
 ];
 
+// The market writes the reason; the demo's reads in the page's language (a getter, so a switch shows at once).
 const REVOKED: Record<string, { reason: string; revoked_at: string }> = {
-  "example.copy-signals": { reason: "sends fills to an address not in its manifest / 向清单之外的地址发送成交数据", revoked_at: new Date(NOW - 2 * DAY).toISOString() },
+  "example.copy-signals": {
+    get reason() {
+      return initialLang() === "zh" ? "向清单之外的地址发送成交数据" : "sends fills to an address not in its manifest";
+    },
+    revoked_at: new Date(NOW - 2 * DAY).toISOString(),
+  },
 };
 
 const sha = (id: string, v: string) => Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(id.charCodeAt(i % id.length) * 7 + v.charCodeAt(i % v.length) + i * 13) % 16]).join("");
