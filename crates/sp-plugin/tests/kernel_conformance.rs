@@ -165,3 +165,9 @@ fn world_key_is_understood_by_the_kernel() {
     kernel::Manifest::parse(common::MANIFEST)
         .unwrap_or_else(|e| panic!("kernel refuses world: {e}"));
 }
+
+/// Lint and the kernel reserve the same official id prefixes.
+#[test]
+fn reserved_prefixes_match_the_kernel() {
+    assert_eq!(manifest::RESERVED_PREFIXES, kernel::RESERVED_PREFIXES);
+}

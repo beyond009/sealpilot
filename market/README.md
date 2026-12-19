@@ -63,7 +63,7 @@ updates take longer. There is no paid or expedited review.
 |---|---|---|
 | **official** | plugins in the SealPilot repository | built in; reserved id prefixes; UI in the page |
 | **reviewed** | plugins listed here | signed by the marketplace key; hash, signature and provenance checked at install; UI in a sandboxed iframe |
-| **developer mode** | anything you install from a file | unsigned; you see a warning; same sandbox and permission checks |
+| **developer** | a package you install from a file | signed by a key you added yourself; you see a warning; same sandbox and permission checks |
 
 Permissions are enforced by the kernel for every tier; "reviewed" means people
 looked at the code, not that it can do more.
@@ -144,7 +144,7 @@ reporting on this repository. See [docs/security.md](docs/security.md).
 |---|---|---|
 | **官方** | SealPilot 仓库中的插件 | 内置；使用保留前缀；界面在页面内运行 |
 | **已审核** | 本市场上架的插件 | 市场密钥签名；安装时校验哈希、签名和来源证明；界面在沙箱 iframe 中运行 |
-| **开发者模式** | 从文件安装的任何插件 | 未签名，会显示警告；同样的沙箱和权限检查 |
+| **开发者** | 从文件安装的插件包 | 用你自己添加的公钥签名，会显示警告；同样的沙箱和权限检查 |
 
 所有等级的权限都由内核强制执行。"已审核"表示有人看过代码，并不表示它能做更多事。
 
