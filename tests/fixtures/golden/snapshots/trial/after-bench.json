@@ -5,8 +5,8 @@
         "beat_share": 0.633333333333,
         "control_mean": -0.00166043845245,
         "fee_side": 0.000509317940252,
-        "no_prices": 0,
-        "pending": 1,
+        "no_prices": 1,
+        "pending": 0,
         "real_mean": 0.000216294824642,
         "trades": 30
       },
