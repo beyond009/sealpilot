@@ -5,6 +5,7 @@ import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
 import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { demoTrial } from "./trial";
+import type { TagSettings, TripNote } from "../journal";
 
 const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
 
@@ -27,6 +28,24 @@ let rules: RuleSettings = {
   remind_min: 60,
   enabled: { no_stop: true, risk_cap: true, open_risk: true, add_loser: true, long_hold: true, crowded: true, win_rush: true, daily_limit: true, loss_cap: true, liquidation: true, off_list: false },
 };
+// A few notes on recent made-up trades, so the notes part shows something.
+let tripNotes: TripNote[] = TRIPS.slice(0, 40)
+  .filter((_, i) => i % 6 === 1)
+  .map((t, i) => {
+    const off = t.rules.length > 0;
+    return {
+      account_id: t.account_id,
+      key: t.key,
+      note: off
+        ? ["Saw it run and jumped in without a stop. Exactly the trade I keep saying I won't take.", "Down early, added instead of cutting. Waited for it to come back."][i % 2]
+        : ["Clean retest of the range high, stop under the wick, took half at 2R.", ""][i % 2],
+      tags: off ? (i % 2 ? ["addedLoser", "heldTooLong"] : ["chase", "fomo"]) : ["plan", "pullback"],
+      plan: !off,
+      updated_at: t.closed_ms + 3_600_000,
+    };
+  });
+let tagSettings: TagSettings = { tags: ["range fade"], hidden_presets: [] };
+
 let channels: Channel[] = [
   { id: 1, kind: "telegram", label: "My phone (Telegram)", enabled: true },
   { id: 2, kind: "email", label: "Daily report email", enabled: true },
@@ -120,6 +139,27 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /candles": {
       const t = TRIPS.find((x) => x.account_id === Number(q.get("account")) && x.inst === q.get("inst") && x.opened_ms === Number(q.get("from")));
       return candles(q.get("base") ?? "BTC", q.get("inst") ?? "", Number(q.get("from")), Number(q.get("to")), t?.entry_px ?? 0, t?.exit_px ?? 0);
+    }
+    case "GET /trade/notes":
+      return tripNotes;
+    case "PUT /trade/notes": {
+      const n = b as unknown as TripNote;
+      const rest = tripNotes.filter((x) => !(x.account_id === n.account_id && x.key === n.key));
+      const empty = !n.note?.trim() && !(n.tags ?? []).length && (n.plan ?? null) === null;
+      tripNotes = empty ? rest : [...rest, { ...n, updated_at: Date.now() }];
+      return empty ? null : n;
+    }
+    case "GET /journal/tags":
+      return tagSettings;
+    case "PUT /journal/tags":
+      tagSettings = b as unknown as TagSettings;
+      return tagSettings;
+    case "POST /journal/tags/rename": {
+      const from = String(b.from);
+      const to = String(b.to).trim();
+      tagSettings = { ...tagSettings, tags: tagSettings.tags.map((x) => (x === from ? to : x)) };
+      tripNotes = tripNotes.map((n) => ({ ...n, tags: n.tags.map((x) => (x === from ? to : x)) }));
+      return tagSettings;
     }
     case "GET /trade/fills":
       return { fills: fillsOf(tripByQuery(q)) };
