@@ -54,6 +54,7 @@ impl TradeStore for Store {
                 account: a,
                 account_label: l.into(),
                 trip: trip(&format!("k{a}"), 10),
+                adds: None,
             })
             .collect())
     }

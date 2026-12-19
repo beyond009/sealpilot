@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{SqliteArguments, SqlitePoolOptions, SqliteRow};
 use sqlx::Sqlite;
-use sqlx::{Column, Row, SqlitePool, TypeInfo, ValueRef};
+use sqlx::{Column, Row, SqliteConnection, SqlitePool, TypeInfo, ValueRef};
 
 pub use guard::{check_sql, check_sql_in, Namespace, SqlMode};
 
@@ -404,6 +404,28 @@ impl Migration {
     }
 }
 
+/// Starts a write transaction on a plugin-pool connection for DDL, with the connection's view of the schema
+/// brought up to date first.
+///
+/// Each pooled connection caches the schema it last read. When another connection changed it since (a migration
+/// applied on the other plugin-pool connection, or the app's own migrations), SQLite notices only when a statement
+/// *runs*, and then prepares it again. `BEGIN IMMEDIATE` does not check, and some DDL fails while it is being
+/// *prepared* against the old schema: `ALTER TABLE .. DROP COLUMN n` says "no such column" for a column another
+/// connection added. Reading the schema table inside the transaction makes SQLite compare the schema cookie and
+/// reload; the write lock then keeps the schema from changing under the migration. Call it with the kernel
+/// policy set.
+async fn begin_immediate(conn: &mut SqliteConnection) -> Result<()> {
+    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let fresh = sqlx::query("SELECT 1 FROM sqlite_schema LIMIT 1")
+        .fetch_optional(&mut *conn)
+        .await;
+    if let Err(e) = fresh {
+        let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 /// The plugin's applied migrations, oldest first.
 pub(crate) async fn applied_migrations(
     main: &SqlitePool,
@@ -460,8 +482,8 @@ pub(crate) async fn revert_migrations(
         }
     }
     let mut conn = plugin_pool.acquire().await?;
-    let guard = PolicyGuard::new(&mut conn, Policy::Plugin(ns.clone())).await?;
-    sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+    let guard = PolicyGuard::new(&mut conn, Policy::Kernel).await?;
+    begin_immediate(&mut conn).await?;
     let done = async {
         let mut done = Vec::new();
         for (version, down) in &rows {
@@ -588,8 +610,9 @@ impl PluginDb {
                 continue;
             }
             let mut conn = pool.acquire().await?;
-            let guard = PolicyGuard::new(&mut conn, Policy::Plugin(ns.clone())).await?;
-            sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+            let guard = PolicyGuard::new(&mut conn, Policy::Kernel).await?;
+            begin_immediate(&mut conn).await?;
+            guard.switch(Policy::Plugin(ns.clone()));
             let applied = async {
                 sqlx::Executor::execute(&mut *conn, sqlx::raw_sql(&m.sql)).await.map_err(map_sql_err)?;
                 guard.switch(Policy::Kernel);
@@ -971,6 +994,84 @@ mod tests {
             "cleared on drop"
         );
         drop(conn);
+        drop(pp);
+        drop(main);
+        for s in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{s}", path.display()));
+        }
+    }
+
+    /// A down script that drops a column added by another connection. The plugin-pool connection that runs it
+    /// read the schema before the column existed; it must reload the schema rather than fail with "no such
+    /// column" while preparing the `DROP COLUMN`. The app database also has an adopted table with a foreign key,
+    /// as the real one does.
+    #[tokio::test]
+    async fn revert_sees_columns_added_by_other_connections() {
+        let (main, path) = crate::testing::temp_pool().await.unwrap();
+        migrate_kernel(&main).await.unwrap();
+        exec(
+            &mut main.acquire().await.unwrap(),
+            "CREATE TABLE accounts (id INTEGER PRIMARY KEY, label TEXT);\n\
+             CREATE TABLE trip_notes (id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id));\n\
+             CREATE TABLE p_a_b__cells (hour INTEGER, pnl REAL);",
+        )
+        .await
+        .unwrap();
+        let ns = || std::sync::Arc::new(Namespace::new("p_a_b__", &["trip_notes".to_string()]));
+        let pp = plugin_pool(&main).await.unwrap();
+        {
+            // The plugin pool's only connection caches the schema as it is now.
+            let mut conn = pp.acquire().await.unwrap();
+            let _guard = PolicyGuard::new(&mut conn, Policy::Plugin(ns()))
+                .await
+                .unwrap();
+            exec(&mut conn, "SELECT * FROM p_a_b__cells").await.unwrap();
+        }
+        // Migration 2 runs elsewhere and adds a column and a table.
+        exec(
+            &mut main.acquire().await.unwrap(),
+            "ALTER TABLE p_a_b__cells ADD COLUMN n INTEGER;\n\
+             CREATE TABLE p_a_b__notes (k TEXT PRIMARY KEY, v TEXT);",
+        )
+        .await
+        .unwrap();
+        for (version, down) in [
+            (1, None),
+            (
+                2,
+                Some("ALTER TABLE p_a_b__cells DROP COLUMN n;\nDROP TABLE p_a_b__notes;\n"),
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO kernel_plugin_migrations (plugin, version, checksum, applied_at, down) VALUES ('a.b', ?, '', 0, ?)",
+            )
+            .bind(version)
+            .bind(down)
+            .execute(&main)
+            .await
+            .unwrap();
+        }
+        let done = revert_migrations(&main, &pp, "a.b", ns(), 1).await.unwrap();
+        assert_eq!(done, vec![2]);
+        let cols: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('p_a_b__cells') ORDER BY cid")
+                .fetch_all(&main)
+                .await
+                .unwrap();
+        assert_eq!(cols, ["hour", "pnl"]);
+        let notes: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE name = 'p_a_b__notes'")
+                .fetch_one(&main)
+                .await
+                .unwrap();
+        assert_eq!(notes, 0);
+        let left: Vec<i64> = sqlx::query_scalar(
+            "SELECT version FROM kernel_plugin_migrations WHERE plugin = 'a.b' ORDER BY version",
+        )
+        .fetch_all(&main)
+        .await
+        .unwrap();
+        assert_eq!(left, [1]);
         drop(pp);
         drop(main);
         for s in ["", "-wal", "-shm"] {

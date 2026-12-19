@@ -7,6 +7,7 @@ import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
 import { alertText } from "./alertText";
+import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
 
 // The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
@@ -34,11 +35,9 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
-  // Running rules engines (rules.core by default); none: positions are watched but no rule is checked.
-  const [engines, setEngines] = useState<string[] | null>(null);
-  useEffect(() => {
-    api<{ active: string[] }>("GET", "/rules/engines").then((r) => setEngines(r.active), () => {});
-  }, []);
+  // Running rules engines (rules.core by default); none: positions are watched but no rule is checked. Only
+  // rules.custom: the built-in rules are off.
+  const engines = useEngineState();
   const journal = useJournal();
   // The position whose plan is open (account|key|opened), one at a time.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
@@ -92,14 +91,25 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </button>
         </p>
       )}
-      {engines !== null && engines.length === 0 && (
-        <p className="banner warn no-engine" role="alert">
+      {(engines === "none" || engines === "custom_only") && (
+        <p className={`banner warn no-engine ${engines === "custom_only" ? "core-off" : ""}`} role="alert">
           <FlagGlyph size={14} />
           <span>
-            <b>{t("noEngineTitle")}</b> {t("noEngineText")}{" "}
-            <a className="link" href="#plugins">
-              {t("noEngineFix")}
-            </a>
+            {engines === "none" ? (
+              <>
+                <b>{t("noEngineTitle")}</b> {t("noEngineText")}{" "}
+                <a className="link" href="#plugins">
+                  {t("noEngineFix")}
+                </a>
+              </>
+            ) : (
+              <>
+                <b>{t("coreOffTitle")}</b> {t("coreOffText")}{" "}
+                <a className="link" href="#plugins">
+                  {t("coreOffFix")}
+                </a>
+              </>
+            )}
           </span>
         </p>
       )}

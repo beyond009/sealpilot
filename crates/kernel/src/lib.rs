@@ -85,10 +85,10 @@ pub use storage::{
     check_sql, check_sql_in, AppliedMigration, Kv, Migration, Namespace, PluginDb, SqlMode,
 };
 pub use stores::{
-    may_hear, trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore,
-    DailyNote, FillQuery, FillRecord, HealthDayRecord, HealthLink, HealthLinkState, HealthSend,
-    HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord, JOURNAL_EVENTS,
-    MAX_ROWS, TRADE_EVENTS, WRITE_SERVICES,
+    may_hear, trade_scope, AccountInfo, AccountStore, Accounts, AddCounts, CheckinRecord,
+    CheckinStore, DailyNote, FillQuery, FillRecord, HealthDayRecord, HealthLink, HealthLinkState,
+    HealthSend, HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord,
+    JOURNAL_EVENTS, MAX_ROWS, TRADE_EVENTS, WRITE_SERVICES,
 };
 pub use trade_write::{HistoryJob, SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
 pub use transport::{

@@ -275,8 +275,6 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
             None => ls.pending.push(t),
         }
     }
-    // For the custom-rule test's "current account" mode (rules.custom runs the rules on `live.pass@1`).
-    crate::custom_rules::remember(&snap);
     save_state(state, &ls).await?;
     let streams = {
         let s = state.monitor.streams.lock().expect("streams lock");
