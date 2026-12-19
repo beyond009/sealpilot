@@ -166,6 +166,17 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       tripNotes = empty ? rest : [...rest, { ...n, updated_at: Date.now() }];
       return empty ? null : n;
     }
+    case "GET /trade/observed-stops":
+      // Stops "seen" by the monitor on a few recent trades without a written one.
+      return TRIPS.slice(0, 30)
+        .filter((_, i) => i % 5 === 3)
+        .map((t) => ({
+          account_id: t.account_id,
+          base: t.base,
+          dir: t.dir,
+          opened_ms: t.opened_ms,
+          stop_px: Number((t.dir === "long" ? t.entry_px * 0.985 : t.entry_px * 1.015).toPrecision(6)),
+        }));
     case "GET /journal/tags":
       return tagSettings;
     case "PUT /journal/tags":
