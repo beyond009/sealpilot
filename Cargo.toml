@@ -26,3 +26,14 @@ hex = "0.4"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 async-trait = "0.1"
+
+# The release binary (scripts/deploy.sh, .github/workflows/release.yml).
+# Measured in docs/binary-size.md.
+[profile.release]
+# Symbols are about a third of the unstripped file; panics still print
+# messages, backtraces lose function names.
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
+# panic stays "unwind": the authorizer and plugin isolation rely on
+# catch_unwind. Do not set panic = "abort".

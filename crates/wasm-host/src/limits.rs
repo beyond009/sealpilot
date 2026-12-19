@@ -119,7 +119,9 @@ pub struct HostConfig {
     /// Bounds host memory at about this many times `Limits::memory_bytes`.
     /// Default 8.
     pub max_concurrent_calls: usize,
-    /// Compile cache. Default [`CompileCache::System`].
+    /// Compile cache. Default [`CompileCache::System`] with the `cache`
+    /// feature, [`CompileCache::Disabled`] without it (the other variants
+    /// then make [`crate::WasmHost::new`] fail).
     pub cache: CompileCache,
     /// Auto-disable policy. `None` only counts failures and leaves the
     /// decision to the caller. Default: 3 failures in 10 minutes.
@@ -134,7 +136,11 @@ impl Default for HostConfig {
             max_wasm_stack: 512 << 10,
             max_component_bytes: crate::inspect::DEFAULT_MAX_COMPONENT_BYTES,
             max_concurrent_calls: 8,
-            cache: CompileCache::System,
+            cache: if cfg!(feature = "cache") {
+                CompileCache::System
+            } else {
+                CompileCache::Disabled
+            },
             failure_policy: Some(FailurePolicy::default()),
         }
     }

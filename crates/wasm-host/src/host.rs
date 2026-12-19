@@ -266,19 +266,28 @@ fn engine_config(cfg: &HostConfig) -> Result<wasmtime::Config, HostError> {
         .wasm_memory64(false)
         .max_wasm_stack(cfg.max_wasm_stack)
         .async_stack_size((cfg.max_wasm_stack * 4).max(2 << 20));
-    let cache = match &cfg.cache {
-        CompileCache::Disabled => None,
-        CompileCache::System => Some(wasmtime::CacheConfig::new()),
-        CompileCache::Dir(dir) => {
-            let mut c = wasmtime::CacheConfig::new();
-            c.with_directory(dir);
-            Some(c)
+    #[cfg(feature = "cache")]
+    {
+        let cache = match &cfg.cache {
+            CompileCache::Disabled => None,
+            CompileCache::System => Some(wasmtime::CacheConfig::new()),
+            CompileCache::Dir(dir) => {
+                let mut c = wasmtime::CacheConfig::new();
+                c.with_directory(dir);
+                Some(c)
+            }
+        };
+        if let Some(cache) = cache {
+            let cache = wasmtime::Cache::new(cache)
+                .map_err(|e| HostError::Internal(format!("compile cache: {e}")))?;
+            c.cache(Some(cache));
         }
-    };
-    if let Some(cache) = cache {
-        let cache = wasmtime::Cache::new(cache)
-            .map_err(|e| HostError::Internal(format!("compile cache: {e}")))?;
-        c.cache(Some(cache));
+    }
+    #[cfg(not(feature = "cache"))]
+    if cfg.cache != CompileCache::Disabled {
+        return Err(HostError::Internal(
+            "compile cache: built without the `cache` feature".into(),
+        ));
     }
     Ok(c)
 }

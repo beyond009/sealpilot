@@ -14,6 +14,15 @@ runtime = ["dep:wasmtime", "dep:tokio", "dep:async-trait", "dep:url", "dep:traci
 # The test harness: a recording HostApi, synthetic data, the hostile suite and
 # the privacy probe (`harness` module). Used by `sp-plugin test` and the tests.
 harness = ["runtime"]
+# wasmtime's on-disk compile cache (`CompileCache::System` / `CompileCache::Dir`).
+# The app compiles with `CompileCache::Disabled`, so it leaves this off; it pulls
+# in zstd and the cache worker. Without it `HostConfig::default()` uses
+# `CompileCache::Disabled` and the other two variants are refused.
+cache = ["runtime", "wasmtime/cache"]
+# Wasm frame backtraces on traps (and the wasmprinter they use). A developer aid:
+# `sp-plugin` turns it on for `sp-plugin test`; the app leaves it off, and traps
+# still map to the same `HostError`s.
+backtrace = ["runtime", "wasmtime/backtrace"]
 # The `sp-wasm` developer tool (inspect, componentize).
 cli = ["dep:wit-component", "dep:serde_json"]
 
@@ -31,12 +40,9 @@ wasmtime = { version = "51", optional = true, default-features = false, features
     "std",
     "runtime",
     "async",
-    "cache",
     "cranelift",
     "component-model",
     "parallel-compilation",
-    "backtrace",
-    "demangle",
 ] }
 
 [dev-dependencies]
