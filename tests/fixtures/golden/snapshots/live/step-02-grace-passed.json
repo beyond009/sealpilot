@@ -1,0 +1,412 @@
+{
+  "alerts": [
+    {
+      "key": "order|4|by-live-1|new",
+      "message": {
+        "account": "Bybit UTA",
+        "inst": "SOLUSDT",
+        "kind": "limit",
+        "pnl": 0,
+        "px": 185,
+        "qty": 10,
+        "reduce_only": true,
+        "side": "buy",
+        "status": "new",
+        "type": "order_update"
+      },
+      "rule": "order",
+      "text": "New order: Bybit UTA SOLUSDT buy 10 @ 185 limit (reduce only)",
+      "ts": 1773071220000
+    },
+    {
+      "key": "no_stop|1|BTC-USDT-SWAP|long|1773070680000",
+      "message": {
+        "age_ms": 540000,
+        "covered": 0,
+        "pos": {
+          "account": "OKX main",
+          "base": "BTC",
+          "dir": "long",
+          "entry": 98000,
+          "inst": "BTC-USDT-SWAP",
+          "qty": 0.1,
+          "upl": -20
+        },
+        "type": "no_stop"
+      },
+      "rule": "no_stop",
+      "text": "⚠️ No stop: OKX main BTC-USDT-SWAP long 0.1 BTC @ 98000, unrealized -20.00 (open for 9 min) (broken rule #1 this period)",
+      "ts": 1773071220000
+    },
+    {
+      "key": "no_stop|6|ETH|short|1773070800000",
+      "message": {
+        "age_ms": 420000,
+        "covered": 0.5,
+        "pos": {
+          "account": "HL wallet",
+          "base": "ETH",
+          "dir": "short",
+          "entry": 3300,
+          "inst": "ETH",
+          "qty": 2,
+          "upl": -20
+        },
+        "type": "no_stop"
+      },
+      "rule": "no_stop",
+      "text": "⚠️ Stops cover only 50% of the position: HL wallet ETH short 2 ETH @ 3300, unrealized -20.00 (open for 7 min) (broken rule #2 this period)",
+      "ts": 1773071220000
+    },
+    {
+      "key": "equity_floor|1",
+      "message": {
+        "account": "OKX main",
+        "equity": 4800,
+        "floor": 5000,
+        "type": "equity_floor"
+      },
+      "rule": "equity_floor",
+      "text": "🛑 OKX main equity $4,800 is at the floor $5,000: stop trading and review",
+      "ts": 1773071220000
+    }
+  ],
+  "check_error": null,
+  "clock": 1773071220000,
+  "delivered": [
+    "SealPilot\nNew order: Bybit UTA SOLUSDT buy 10 @ 185 limit (reduce only)",
+    "SealPilot\n⚠️ No stop: OKX main BTC-USDT-SWAP long 0.1 BTC @ 98000, unrealized -20.00 (open for 9 min) (broken rule #1 this period)",
+    "SealPilot\n⚠️ Stops cover only 50% of the position: HL wallet ETH short 2 ETH @ 3300, unrealized -20.00 (open for 7 min) (broken rule #2 this period)",
+    "SealPilot\n🛑 OKX main equity $4,800 is at the floor $5,000: stop trading and review"
+  ],
+  "live": {
+    "daily_limit": 150,
+    "day_pnl": {
+      "1": 9.7,
+      "2": -2.4,
+      "3": -0.94,
+      "4": -2.85,
+      "5": 0,
+      "6": -2.31
+    },
+    "day_start": 1772985600000,
+    "failed": {},
+    "max_loss": 50,
+    "orders": [
+      {
+        "account": 1,
+        "dir": "long",
+        "id": "o131",
+        "inst": "BTC-USDT-SWAP",
+        "kind": "limit",
+        "px": 97400,
+        "qty": 5,
+        "reduce_only": false,
+        "side": "buy"
+      },
+      {
+        "account": 6,
+        "dir": null,
+        "id": "66002",
+        "inst": "ETH",
+        "kind": "limit",
+        "px": 3200,
+        "qty": 0.5,
+        "reduce_only": false,
+        "side": "buy"
+      }
+    ],
+    "streams": {
+      "1": false,
+      "2": false,
+      "3": false,
+      "4": false,
+      "5": false,
+      "6": false
+    },
+    "trips": [
+      {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 98000,
+        "first_full_ms": null,
+        "first_seen": 1773070800000,
+        "first_stop": null,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.1,
+        "last_upl": -20,
+        "mark": 97800,
+        "max_notional": 9790,
+        "max_qty": 0.1,
+        "notional": 9780,
+        "opened_ms": 1773070680000,
+        "qty": 0.1,
+        "stop_frac": 0,
+        "stop_loss": 0,
+        "upl": -20
+      },
+      {
+        "account": 2,
+        "base": "XRP",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 2.4,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 2.3,
+        "inst": "XRPUSDT",
+        "key": "2|XRPUSDT|long",
+        "last_qty": 2000,
+        "last_upl": 20,
+        "mark": 2.41,
+        "max_notional": 4820,
+        "max_qty": 2000,
+        "notional": 4820,
+        "opened_ms": 1773070800000,
+        "qty": 2000,
+        "stop_frac": 1,
+        "stop_loss": 200,
+        "upl": 20
+      },
+      {
+        "account": 3,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 188,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 185,
+        "inst": "SOLUSDT",
+        "key": "3|SOLUSDT|long",
+        "last_qty": 10,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 1895,
+        "max_qty": 10,
+        "notional": 1895,
+        "opened_ms": 1773070800000,
+        "qty": 10,
+        "stop_frac": 1,
+        "stop_loss": 30,
+        "upl": 15
+      },
+      {
+        "account": 4,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "short",
+        "entry": 190,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 195,
+        "inst": "SOLUSDT",
+        "key": "4|SOLUSDT|short",
+        "last_qty": 30,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 5685,
+        "max_qty": 30,
+        "notional": 5685,
+        "opened_ms": 1773069000000,
+        "qty": 30,
+        "stop_frac": 1,
+        "stop_loss": 150,
+        "upl": 15
+      },
+      {
+        "account": 6,
+        "base": "ETH",
+        "closed_ms": null,
+        "dir": "short",
+        "entry": 3300,
+        "first_full_ms": null,
+        "first_seen": 1773070800000,
+        "first_stop": 3350,
+        "inst": "ETH",
+        "key": "6|ETH|short",
+        "last_qty": 2,
+        "last_upl": -20,
+        "mark": 3310,
+        "max_notional": 6620,
+        "max_qty": 2,
+        "notional": 6620,
+        "opened_ms": 1773070800000,
+        "qty": 2,
+        "stop_frac": 0.5,
+        "stop_loss": 50,
+        "upl": -20
+      }
+    ],
+    "ts": 1773071220000
+  },
+  "live_state": {
+    "closed": [],
+    "day": 1772985600000,
+    "day_stop_hit": false,
+    "last_win": null,
+    "pending": [],
+    "sent": {
+      "crowded|1|BTC-USDT-SWAP|long|1773070680000": 1773070800000,
+      "crowded|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "crowded|3|SOLUSDT|long|1773070800000": 1773070800000,
+      "equity_floor|1": 1773071220000,
+      "no_stop|1|BTC-USDT-SWAP|long|1773070680000": 1773071220000,
+      "no_stop|6|ETH|short|1773070800000": 1773071220000,
+      "off_list|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "open_risk|1772985600000|4": 1773070800000,
+      "risk_cap|2|XRPUSDT|long|1773070800000|20": 1773070800000,
+      "risk_cap|4|SOLUSDT|short|1773069000000|15": 1773070800000
+    },
+    "trips": {
+      "1|BTC-USDT-SWAP|long": {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 98000,
+        "first_full_ms": null,
+        "first_seen": 1773070800000,
+        "first_stop": null,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.1,
+        "last_upl": -20,
+        "mark": 97800,
+        "max_notional": 9790,
+        "max_qty": 0.1,
+        "notional": 9780,
+        "opened_ms": 1773070680000,
+        "qty": 0.1,
+        "stop_frac": 0,
+        "stop_loss": 0,
+        "upl": -20
+      },
+      "2|XRPUSDT|long": {
+        "account": 2,
+        "base": "XRP",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 2.4,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 2.3,
+        "inst": "XRPUSDT",
+        "key": "2|XRPUSDT|long",
+        "last_qty": 2000,
+        "last_upl": 20,
+        "mark": 2.41,
+        "max_notional": 4820,
+        "max_qty": 2000,
+        "notional": 4820,
+        "opened_ms": 1773070800000,
+        "qty": 2000,
+        "stop_frac": 1,
+        "stop_loss": 200,
+        "upl": 20
+      },
+      "3|SOLUSDT|long": {
+        "account": 3,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 188,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 185,
+        "inst": "SOLUSDT",
+        "key": "3|SOLUSDT|long",
+        "last_qty": 10,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 1895,
+        "max_qty": 10,
+        "notional": 1895,
+        "opened_ms": 1773070800000,
+        "qty": 10,
+        "stop_frac": 1,
+        "stop_loss": 30,
+        "upl": 15
+      },
+      "4|SOLUSDT|short": {
+        "account": 4,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "short",
+        "entry": 190,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 195,
+        "inst": "SOLUSDT",
+        "key": "4|SOLUSDT|short",
+        "last_qty": 30,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 5685,
+        "max_qty": 30,
+        "notional": 5685,
+        "opened_ms": 1773069000000,
+        "qty": 30,
+        "stop_frac": 1,
+        "stop_loss": 150,
+        "upl": 15
+      },
+      "6|ETH|short": {
+        "account": 6,
+        "base": "ETH",
+        "closed_ms": null,
+        "dir": "short",
+        "entry": 3300,
+        "first_full_ms": null,
+        "first_seen": 1773070800000,
+        "first_stop": 3350,
+        "inst": "ETH",
+        "key": "6|ETH|short",
+        "last_qty": 2,
+        "last_upl": -20,
+        "mark": 3310,
+        "max_notional": 6620,
+        "max_qty": 2,
+        "notional": 6620,
+        "opened_ms": 1773070800000,
+        "qty": 2,
+        "stop_frac": 0.5,
+        "stop_loss": 50,
+        "upl": -20
+      }
+    }
+  },
+  "step": "grace-passed",
+  "stop_cover": [],
+  "stream": [
+    {
+      "events": [
+        {
+          "order": {
+            "avg": 0,
+            "filled": 0,
+            "id": "by-live-1",
+            "inst": "SOLUSDT",
+            "kind": "limit",
+            "liquidation": false,
+            "pnl": 0,
+            "px": 185,
+            "qty": 10,
+            "reduce_only": true,
+            "side": "buy",
+            "status": "new",
+            "ts": 1773071160000
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        "account_changed"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,373 @@
+{
+  "fills": [
+    {
+      "fee": -0.875,
+      "inst": "HYPE",
+      "maker": false,
+      "order_id": "4400001",
+      "pos_side": "both",
+      "px": 25,
+      "qty": 100,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "910000017",
+      "ts": 1770876000000
+    },
+    {
+      "fee": -0.917,
+      "inst": "HYPE",
+      "maker": false,
+      "order_id": "4400002",
+      "pos_side": "both",
+      "px": 26.2,
+      "qty": 100,
+      "realized": 120,
+      "side": "sell",
+      "trade_id": "910000034",
+      "ts": 1770973200000
+    },
+    {
+      "fee": -0.33,
+      "inst": "ETH",
+      "maker": true,
+      "order_id": "4400003",
+      "pos_side": "both",
+      "px": 3300,
+      "qty": 1,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "910000051",
+      "ts": 1772100000000
+    },
+    {
+      "fee": -1.1025,
+      "inst": "ETH",
+      "maker": false,
+      "order_id": "4400004",
+      "pos_side": "both",
+      "px": 3150,
+      "qty": 1,
+      "realized": -150,
+      "side": "sell",
+      "trade_id": "910000068",
+      "ts": 1772146800000
+    },
+    {
+      "fee": -0.868,
+      "inst": "kPEPE",
+      "maker": false,
+      "order_id": "4400005",
+      "pos_side": "both",
+      "px": 0.0124,
+      "qty": 200000,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "910000085",
+      "ts": 1772193600000
+    },
+    {
+      "fee": -0.254,
+      "inst": "kPEPE",
+      "maker": true,
+      "order_id": "4400007",
+      "pos_side": "both",
+      "px": 0.0127,
+      "qty": 200000,
+      "realized": 60,
+      "side": "sell",
+      "trade_id": "910000119",
+      "ts": 1772292600000
+    },
+    {
+      "fee": -0.3395,
+      "inst": "BTC",
+      "maker": false,
+      "order_id": "4400008",
+      "pos_side": "both",
+      "px": 97000,
+      "qty": 0.01,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "910000136",
+      "ts": 1772370000000
+    },
+    {
+      "fee": -1.02375,
+      "inst": "BTC",
+      "maker": false,
+      "order_id": "4400009",
+      "pos_side": "both",
+      "px": 97500,
+      "qty": 0.03,
+      "realized": 5,
+      "side": "sell",
+      "trade_id": "910000153",
+      "ts": 1772388000000
+    },
+    {
+      "fee": -0.6804,
+      "inst": "BTC",
+      "maker": false,
+      "order_id": "4400010",
+      "pos_side": "both",
+      "px": 97200,
+      "qty": 0.02,
+      "realized": 6,
+      "side": "buy",
+      "trade_id": "910000170",
+      "ts": 1772431200000
+    },
+    {
+      "fee": -2.31,
+      "inst": "ETH",
+      "maker": false,
+      "order_id": "4400011",
+      "pos_side": "both",
+      "px": 3300,
+      "qty": 2,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "910000187",
+      "ts": 1773067800000
+    },
+    {
+      "fee": -2.492,
+      "inst": "ETH",
+      "maker": false,
+      "order_id": "4400012",
+      "pos_side": "both",
+      "px": 3560,
+      "qty": 2,
+      "realized": -520,
+      "side": "buy",
+      "trade_id": "910000204",
+      "ts": 1773072480000
+    }
+  ],
+  "income": [
+    {
+      "amount": -0.3,
+      "inst": "HYPE",
+      "kind": "funding",
+      "ts": 1770883200000,
+      "tx_id": "f:0x0000000000000000000000000000000000000000000000000000000000000000:HYPE:1770883200000"
+    },
+    {
+      "amount": -0.2,
+      "inst": "ETH",
+      "kind": "funding",
+      "ts": 1772121600000,
+      "tx_id": "f:0x0000000000000000000000000000000000000000000000000000000000000000:ETH:1772121600000"
+    },
+    {
+      "amount": 0,
+      "inst": "ETH",
+      "kind": "liquidation_fee",
+      "ts": 1772146800000,
+      "tx_id": "liq:910000068"
+    },
+    {
+      "amount": -0.05,
+      "inst": "BTC",
+      "kind": "funding",
+      "ts": 1772380800000,
+      "tx_id": "f:0x0000000000000000000000000000000000000000000000000000000000000000:BTC:1772380800000"
+    },
+    {
+      "amount": 0.08,
+      "inst": "BTC",
+      "kind": "funding",
+      "ts": 1772409600000,
+      "tx_id": "f:0x0000000000000000000000000000000000000000000000000000000000000000:BTC:1772409600000"
+    },
+    {
+      "amount": 0,
+      "inst": "ETH",
+      "kind": "liquidation_fee",
+      "ts": 1773072480000,
+      "tx_id": "liq:910000204"
+    }
+  ],
+  "trips": [
+    {
+      "key": "910000017",
+      "source": "fills",
+      "trip": {
+        "base": "HYPE",
+        "carried": false,
+        "closed_ms": 1770973200000,
+        "dir": "long",
+        "entry_px": 25,
+        "exit_px": 26.2,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 1
+        },
+        "fee": -1.792,
+        "funding": -0.3,
+        "gross": 120,
+        "inst": "HYPE",
+        "key": "910000017",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 100,
+        "net": 117.908,
+        "notional": 2500,
+        "opened_ms": 1770876000000
+      }
+    },
+    {
+      "key": "910000051",
+      "source": "fills",
+      "trip": {
+        "base": "ETH",
+        "carried": false,
+        "closed_ms": 1772146800000,
+        "dir": "long",
+        "entry_px": 3300,
+        "exit_px": 3150,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 0.5
+        },
+        "fee": -1.4325,
+        "funding": -0.2,
+        "gross": -150,
+        "inst": "ETH",
+        "key": "910000051",
+        "leverage": null,
+        "liquidated": true,
+        "max_qty": 1,
+        "net": -151.6325,
+        "notional": 3300,
+        "opened_ms": 1772100000000
+      }
+    },
+    {
+      "key": "910000085",
+      "source": "fills",
+      "trip": {
+        "base": "kPEPE",
+        "carried": false,
+        "closed_ms": 1772292600000,
+        "dir": "long",
+        "entry_px": 0.0124,
+        "exit_px": 0.0127,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 0.5
+        },
+        "fee": -1.122,
+        "funding": 0,
+        "gross": 60,
+        "inst": "kPEPE",
+        "key": "910000085",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 200000,
+        "net": 58.878,
+        "notional": 2480,
+        "opened_ms": 1772193600000
+      }
+    },
+    {
+      "key": "910000136",
+      "source": "fills",
+      "trip": {
+        "base": "BTC",
+        "carried": false,
+        "closed_ms": 1772388000000,
+        "dir": "long",
+        "entry_px": 97000,
+        "exit_px": 97500,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 1
+        },
+        "fee": -0.68075,
+        "funding": -0.05,
+        "gross": 5,
+        "inst": "BTC",
+        "key": "910000136",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 0.01,
+        "net": 4.26925,
+        "notional": 970,
+        "opened_ms": 1772370000000
+      }
+    },
+    {
+      "key": "910000153~",
+      "source": "fills",
+      "trip": {
+        "base": "BTC",
+        "carried": false,
+        "closed_ms": 1772431200000,
+        "dir": "short",
+        "entry_px": 97500,
+        "exit_px": 97200,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 1
+        },
+        "fee": -1.3629,
+        "funding": 0.08,
+        "gross": 6,
+        "inst": "BTC",
+        "key": "910000153~",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 0.02,
+        "net": 4.7171,
+        "notional": 1950,
+        "opened_ms": 1772388000000
+      }
+    },
+    {
+      "key": "910000187",
+      "source": "fills",
+      "trip": {
+        "base": "ETH",
+        "carried": false,
+        "closed_ms": 1773072480000,
+        "dir": "short",
+        "entry_px": 3300,
+        "exit_px": 3560,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 1
+        },
+        "fee": -4.802,
+        "funding": 0,
+        "gross": -520,
+        "inst": "ETH",
+        "key": "910000187",
+        "leverage": null,
+        "liquidated": true,
+        "max_qty": 2,
+        "net": -524.802,
+        "notional": 6600,
+        "opened_ms": 1773067800000
+      }
+    }
+  ]
+}

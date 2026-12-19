@@ -1,0 +1,245 @@
+{
+ "add": {
+  "exchange": "hyperliquid",
+  "key": "0x0000000000000000000000000000000000C0FFEE",
+  "label": "HL wallet"
+ },
+ "auth": "0x0000000000000000000000000000000000c0ffee",
+ "objects": {
+  "clearinghouse": {
+   "assetPositions": [],
+   "marginSummary": {
+    "accountValue": "2500.0"
+   }
+  },
+  "role": {
+   "role": "user"
+  }
+ },
+ "tables": {
+  "fills": [
+   {
+    "closedPnl": "0",
+    "coin": "HYPE",
+    "crossed": true,
+    "dir": "Open Long",
+    "fee": "0.875",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7f91",
+    "liquidation": null,
+    "oid": 4400001,
+    "px": "25",
+    "side": "B",
+    "startPosition": "0",
+    "sz": "100",
+    "tid": 910000017,
+    "time": 1770876000000
+   },
+   {
+    "closedPnl": "120",
+    "coin": "HYPE",
+    "crossed": true,
+    "dir": "Close Long",
+    "fee": "0.917",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7fa2",
+    "liquidation": null,
+    "oid": 4400002,
+    "px": "26.2",
+    "side": "A",
+    "startPosition": "0",
+    "sz": "100",
+    "tid": 910000034,
+    "time": 1770973200000
+   },
+   {
+    "closedPnl": "0",
+    "coin": "ETH",
+    "crossed": false,
+    "dir": "Open Long",
+    "fee": "0.33",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7fb3",
+    "liquidation": null,
+    "oid": 4400003,
+    "px": "3300",
+    "side": "B",
+    "startPosition": "0",
+    "sz": "1",
+    "tid": 910000051,
+    "time": 1772100000000
+   },
+   {
+    "closedPnl": "-150",
+    "coin": "ETH",
+    "crossed": true,
+    "dir": "Close Long",
+    "fee": "1.1025",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7fc4",
+    "liquidation": {
+     "liquidatedUser": "0x0000000000000000000000000000000000c0ffee",
+     "markPx": "3150",
+     "method": "market"
+    },
+    "oid": 4400004,
+    "px": "3150",
+    "side": "A",
+    "startPosition": "0",
+    "sz": "1",
+    "tid": 910000068,
+    "time": 1772146800000
+   },
+   {
+    "closedPnl": "0",
+    "coin": "kPEPE",
+    "crossed": true,
+    "dir": "Open Long",
+    "fee": "0.868",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7fd5",
+    "liquidation": null,
+    "oid": 4400005,
+    "px": "0.0124",
+    "side": "B",
+    "startPosition": "0",
+    "sz": "200000",
+    "tid": 910000085,
+    "time": 1772193600000
+   },
+   {
+    "closedPnl": "0",
+    "coin": "@107",
+    "crossed": true,
+    "dir": "Buy",
+    "fee": "0.0875",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7fe6",
+    "liquidation": null,
+    "oid": 4400006,
+    "px": "25",
+    "side": "B",
+    "startPosition": "0",
+    "sz": "10",
+    "tid": 910000102,
+    "time": 1772195400000
+   },
+   {
+    "closedPnl": "60",
+    "coin": "kPEPE",
+    "crossed": false,
+    "dir": "Close Long",
+    "fee": "0.254",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d7ff7",
+    "liquidation": null,
+    "oid": 4400007,
+    "px": "0.0127",
+    "side": "A",
+    "startPosition": "0",
+    "sz": "200000",
+    "tid": 910000119,
+    "time": 1772292600000
+   },
+   {
+    "closedPnl": "0",
+    "coin": "BTC",
+    "crossed": true,
+    "dir": "Open Long",
+    "fee": "0.3395",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d8008",
+    "liquidation": null,
+    "oid": 4400008,
+    "px": "97000",
+    "side": "B",
+    "startPosition": "0",
+    "sz": "0.01",
+    "tid": 910000136,
+    "time": 1772370000000
+   },
+   {
+    "closedPnl": "5",
+    "coin": "BTC",
+    "crossed": true,
+    "dir": "Long > Short",
+    "fee": "1.02375",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d8019",
+    "liquidation": null,
+    "oid": 4400009,
+    "px": "97500",
+    "side": "A",
+    "startPosition": "0",
+    "sz": "0.03",
+    "tid": 910000153,
+    "time": 1772388000000
+   },
+   {
+    "closedPnl": "6",
+    "coin": "BTC",
+    "crossed": true,
+    "dir": "Close Short",
+    "fee": "0.6804",
+    "feeToken": "USDC",
+    "hash": "0x00000000000000000000000000000000000000000000000000000000363d802a",
+    "liquidation": null,
+    "oid": 4400010,
+    "px": "97200",
+    "side": "B",
+    "startPosition": "0",
+    "sz": "0.02",
+    "tid": 910000170,
+    "time": 1772431200000
+   }
+  ],
+  "funding": [
+   {
+    "delta": {
+     "coin": "HYPE",
+     "fundingRate": "0.0000125",
+     "szi": "1",
+     "type": "funding",
+     "usdc": "-0.3"
+    },
+    "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "time": 1770883200000
+   },
+   {
+    "delta": {
+     "coin": "ETH",
+     "fundingRate": "0.0000125",
+     "szi": "1",
+     "type": "funding",
+     "usdc": "-0.2"
+    },
+    "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "time": 1772121600000
+   },
+   {
+    "delta": {
+     "coin": "BTC",
+     "fundingRate": "0.0000125",
+     "szi": "1",
+     "type": "funding",
+     "usdc": "-0.05"
+    },
+    "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "time": 1772380800000
+   },
+   {
+    "delta": {
+     "coin": "BTC",
+     "fundingRate": "0.0000125",
+     "szi": "1",
+     "type": "funding",
+     "usdc": "0.08"
+    },
+    "hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "time": 1772409600000
+   }
+  ],
+  "open_orders": []
+ },
+ "venue": "hyperliquid"
+}

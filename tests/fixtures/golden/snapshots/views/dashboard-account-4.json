@@ -1,0 +1,374 @@
+{
+  "broken": {
+    "avg_loss": -339.615,
+    "avg_win": 0,
+    "expectancy": -339.615,
+    "fee": -9.615,
+    "funding": 0,
+    "gross": -330,
+    "n": 1,
+    "net": -339.615,
+    "profit_factor": 0,
+    "win_rate": 0,
+    "wins": 0
+  },
+  "clean": {
+    "avg_loss": 0,
+    "avg_win": 52.3424625,
+    "expectancy": 52.3424625,
+    "fee": -9.03015,
+    "funding": -1.1,
+    "gross": 219.5,
+    "n": 4,
+    "net": 209.36985,
+    "profit_factor": null,
+    "win_rate": 1,
+    "wins": 4
+  },
+  "directions": [
+    {
+      "avg_loss": 0,
+      "avg_win": 60.69795,
+      "expectancy": 60.69795,
+      "fee": -6.30615,
+      "funding": -1.1,
+      "gross": 189.5,
+      "key": "long",
+      "n": 3,
+      "net": 182.09385,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 3
+    },
+    {
+      "avg_loss": -339.615,
+      "avg_win": 27.276,
+      "expectancy": -156.1695,
+      "fee": -12.339,
+      "funding": 0,
+      "gross": -300,
+      "key": "short",
+      "n": 2,
+      "net": -312.339,
+      "profit_factor": 0.0803144737423,
+      "win_rate": 0.5,
+      "wins": 1
+    }
+  ],
+  "equity": [
+    [
+      1768898700000,
+      4.271
+    ],
+    [
+      1771050300000,
+      31.547
+    ],
+    [
+      1771981200000,
+      -308.068
+    ],
+    [
+      1772154000000,
+      -140.85675
+    ],
+    [
+      1772402400000,
+      -130.24515
+    ]
+  ],
+  "first_ms": 1768896000000,
+  "hold": [
+    {
+      "avg_loss": 0,
+      "avg_win": 27.276,
+      "expectancy": 27.276,
+      "fee": -2.724,
+      "funding": 0,
+      "gross": 30,
+      "key": "<30m",
+      "n": 1,
+      "net": 27.276,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 4.271,
+      "expectancy": 4.271,
+      "fee": -0.729,
+      "funding": 0,
+      "gross": 5,
+      "key": "30m-2h",
+      "n": 1,
+      "net": 4.271,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 10.6116,
+      "expectancy": 10.6116,
+      "fee": -1.3884,
+      "funding": 0,
+      "gross": 12,
+      "key": "2h-12h",
+      "n": 1,
+      "net": 10.6116,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    },
+    {
+      "avg_loss": -339.615,
+      "avg_win": 167.21125,
+      "expectancy": -86.201875,
+      "fee": -13.80375,
+      "funding": -1.1,
+      "gross": -157.5,
+      "key": "12h-48h",
+      "n": 2,
+      "net": -172.40375,
+      "profit_factor": 0.492355314106,
+      "win_rate": 0.5,
+      "wins": 1
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 0,
+      "expectancy": 0,
+      "fee": 0,
+      "funding": 0,
+      "gross": 0,
+      "key": ">48h",
+      "n": 0,
+      "net": 0,
+      "profit_factor": null,
+      "win_rate": 0,
+      "wins": 0
+    }
+  ],
+  "instruments": [
+    {
+      "avg_loss": -339.615,
+      "avg_win": 0,
+      "expectancy": -339.615,
+      "fee": -9.615,
+      "funding": 0,
+      "gross": -330,
+      "key": "ETH",
+      "n": 1,
+      "net": -339.615,
+      "profit_factor": 0,
+      "win_rate": 0,
+      "wins": 0
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 7.4413,
+      "expectancy": 7.4413,
+      "fee": -2.1174,
+      "funding": 0,
+      "gross": 17,
+      "key": "BTC",
+      "n": 2,
+      "net": 14.8826,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 2
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 27.276,
+      "expectancy": 27.276,
+      "fee": -2.724,
+      "funding": 0,
+      "gross": 30,
+      "key": "SOL",
+      "n": 1,
+      "net": 27.276,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 167.21125,
+      "expectancy": 167.21125,
+      "fee": -4.18875,
+      "funding": -1.1,
+      "gross": 172.5,
+      "key": "DOGE",
+      "n": 1,
+      "net": 167.21125,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    }
+  ],
+  "last_ms": 1772402400000,
+  "max_drawdown": 339.615,
+  "monthly": [
+    {
+      "avg_loss": 0,
+      "avg_win": 4.271,
+      "expectancy": 4.271,
+      "fee": -0.729,
+      "funding": 0,
+      "gross": 5,
+      "key": "2026-01",
+      "n": 1,
+      "net": 4.271,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    },
+    {
+      "avg_loss": -339.615,
+      "avg_win": 97.243625,
+      "expectancy": -48.3759166667,
+      "fee": -16.52775,
+      "funding": -1.1,
+      "gross": -127.5,
+      "key": "2026-02",
+      "n": 3,
+      "net": -145.12775,
+      "profit_factor": 0.572669787848,
+      "win_rate": 0.666666666667,
+      "wins": 2
+    },
+    {
+      "avg_loss": 0,
+      "avg_win": 10.6116,
+      "expectancy": 10.6116,
+      "fee": -1.3884,
+      "funding": 0,
+      "gross": 12,
+      "key": "2026-03",
+      "n": 1,
+      "net": 10.6116,
+      "profit_factor": null,
+      "win_rate": 1,
+      "wins": 1
+    }
+  ],
+  "rules": [
+    {
+      "n": 1,
+      "net": -339.615,
+      "rule": "loss_cap"
+    },
+    {
+      "n": 0,
+      "net": 0,
+      "rule": "long_hold"
+    },
+    {
+      "n": 0,
+      "net": 0,
+      "rule": "add_loser"
+    },
+    {
+      "n": 0,
+      "net": 0,
+      "rule": "crowded"
+    },
+    {
+      "n": 0,
+      "net": 0,
+      "rule": "win_rush"
+    },
+    {
+      "n": 0,
+      "net": 0,
+      "rule": "daily_limit"
+    },
+    {
+      "n": 1,
+      "net": -339.615,
+      "rule": "liquidation"
+    },
+    {
+      "n": 0,
+      "net": 0,
+      "rule": "off_list"
+    }
+  ],
+  "summary": {
+    "avg_loss": -339.615,
+    "avg_win": 52.3424625,
+    "expectancy": -26.04903,
+    "fee": -18.64515,
+    "funding": -1.1,
+    "gross": -110.5,
+    "n": 5,
+    "net": -130.24515,
+    "profit_factor": 0.616491762731,
+    "win_rate": 0.8,
+    "wins": 4
+  },
+  "taker_share": 0.694444444444,
+  "top_k": 10,
+  "top_loss_share": 1,
+  "top_losses": [
+    {
+      "account_id": 4,
+      "adds": 0,
+      "adds_loser": 0,
+      "base": "ETH",
+      "carried": false,
+      "closed_ms": 1771981200000,
+      "dir": "short",
+      "entry_px": 3150,
+      "exit_px": 3260,
+      "fee": -9.615,
+      "funding": 0,
+      "gross": -330,
+      "inst": "ETHUSDT",
+      "key": "e-ethusdt-40065",
+      "leverage": null,
+      "liquidated": true,
+      "max_qty": 3,
+      "net": -339.615,
+      "notional": 9450,
+      "opened_ms": 1771923600000,
+      "orders": 2,
+      "rules": [
+        "loss_cap",
+        "liquidation"
+      ],
+      "taker_share": 1
+    }
+  ],
+  "without_top": {
+    "avg_loss": 0,
+    "avg_win": 52.3424625,
+    "expectancy": 52.3424625,
+    "fee": -9.03015,
+    "funding": -1.1,
+    "gross": 219.5,
+    "n": 4,
+    "net": 209.36985,
+    "profit_factor": null,
+    "win_rate": 1,
+    "wins": 4
+  },
+  "yearly": [
+    {
+      "avg_loss": -339.615,
+      "avg_win": 52.3424625,
+      "expectancy": -26.04903,
+      "fee": -18.64515,
+      "funding": -1.1,
+      "gross": -110.5,
+      "key": "2026",
+      "n": 5,
+      "net": -130.24515,
+      "profit_factor": 0.616491762731,
+      "win_rate": 0.8,
+      "wins": 4
+    }
+  ]
+}
