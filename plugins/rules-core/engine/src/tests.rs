@@ -260,10 +260,7 @@ fn win_rush_after_a_winning_close() {
     let a = i.run(&mut st, T0 + HOUR + 5 * MINUTE, &r);
     assert_eq!(ids(&a), ["win_rush"]);
     assert!(render(&a[0].message, "en").contains("bigger"));
-    let late = In::of(
-        vec![trip(1, "SOL", Dir::Short, 2.0, T0 + 2 * HOUR)],
-        true,
-    );
+    let late = In::of(vec![trip(1, "SOL", Dir::Short, 2.0, T0 + 2 * HOUR)], true);
     assert!(late.run(&mut st, T0 + 2 * HOUR, &r).is_empty());
 }
 
@@ -283,7 +280,10 @@ fn loss_cap_and_liquidation_on_close() {
     );
     let a = on_close(&mut st, &t, Some(-80.0), true, &r, "OKX");
     assert_eq!(ids(&a), ["liquidation"]);
-    assert!(on_close(&mut st, &t, Some(-80.0), true, &r, "OKX").is_empty(), "once");
+    assert!(
+        on_close(&mut st, &t, Some(-80.0), true, &r, "OKX").is_empty(),
+        "once"
+    );
 }
 
 #[test]
@@ -299,8 +299,14 @@ fn stream_rules() {
         liquidation: true,
     };
     let a = on_stream(1, "OKX", &fill, T0, &r).unwrap();
-    assert_eq!((a.rule.as_str(), a.key.as_str()), ("liquidation", "liq_fill|1|9"));
-    assert_eq!(render(&a.message, "zh"), "💥 强平成交：OKX BTC-USDT-SWAP 卖 1 @ 90");
+    assert_eq!(
+        (a.rule.as_str(), a.key.as_str()),
+        ("liquidation", "liq_fill|1|9")
+    );
+    assert_eq!(
+        render(&a.message, "zh"),
+        "💥 强平成交：OKX BTC-USDT-SWAP 卖 1 @ 90"
+    );
     let normal = StreamFact::Fill {
         id: "9",
         inst: "BTC-USDT-SWAP",
@@ -375,7 +381,10 @@ fn every_switch_silences_its_rule() {
     };
     let all = run(&r);
     for id in RULE_IDS {
-        assert!(all.contains(*id), "{id} fires in the full scenario: {all:?}");
+        assert!(
+            all.contains(*id),
+            "{id} fires in the full scenario: {all:?}"
+        );
         let mut off = r.clone();
         off.enabled.set(id, false);
         assert!(!run(&off).contains(*id), "{id} is silent when off");

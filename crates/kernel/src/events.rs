@@ -154,6 +154,13 @@ pub struct RuleBroken {
     /// owner's language. Account labels in it are masked (additive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
+    /// The message as a translation key (for `rules.core`, the message type: `no_stop`, `risk_cap`, …), so the
+    /// browser and the notifications render it in the reader's language (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg_key: Option<String>,
+    /// The key's parameters (labels masked) (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<serde_json::Value>,
 }
 impl Event for RuleBroken {
     const NAME: &'static str = "rule.broken";

@@ -1532,6 +1532,8 @@ mod tests {
                 alert_key: None,
                 ts: None,
                 detail: None,
+                msg_key: None,
+                params: None,
             })
             .await
             .unwrap();

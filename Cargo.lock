@@ -4483,11 +4483,14 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "http-body-util",
+ "sealpilot-core",
  "sealpilot-kernel",
  "sealpilot-rules",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
 ]
 

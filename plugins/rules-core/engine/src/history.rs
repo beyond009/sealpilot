@@ -99,7 +99,8 @@ pub fn tag_rules<T: HistTrip>(
                     .iter()
                     .map(|&i| trips[i])
                     .filter(|q| {
-                        q.closed_ms() <= t.opened_ms() && local_day(q.closed_ms(), offset_min) == day
+                        q.closed_ms() <= t.opened_ms()
+                            && local_day(q.closed_ms(), offset_min) == day
                     })
                     .map(|q| q.net())
                     .sum();

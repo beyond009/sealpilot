@@ -235,6 +235,10 @@ pub trait Locale: Send + Sync + 'static {
     async fn tz_offset_min(&self) -> i32;
     /// IANA zone name, or a `UTC±hh:mm` label when only an offset is set.
     async fn tz_name(&self) -> String;
+    /// The owner's language for messages (notifications, the daily report): `en` or `zh` (additive).
+    async fn lang(&self) -> String {
+        "en".into()
+    }
 }
 
 impl Service for dyn Locale {

@@ -154,6 +154,13 @@ pub async fn rules(s: &AppState, alerts: &[Alert], names: &BTreeMap<i64, String>
     for a in alerts.iter().filter(|a| a.rule != "order") {
         let mut message = serde_json::Value::String(render(&a.message, "en"));
         crate::plug::strip_labels(&mut message, &labels);
+        // The same message as a key and parameters, account names masked, for renderers in other languages.
+        let mut masked = a.message.clone();
+        if masked.account().is_some() {
+            masked.set_account("[account]");
+        }
+        let mut params = masked.params();
+        sealpilot_kernel::journal::strip_value(&mut params, &labels);
         send(
             s,
             RuleBroken {
@@ -166,6 +173,8 @@ pub async fn rules(s: &AppState, alerts: &[Alert], names: &BTreeMap<i64, String>
                 alert_key: Some(a.key.clone()),
                 ts: Some(a.ts),
                 detail: None,
+                msg_key: Some(masked.key()),
+                params: Some(params),
             },
         )
         .await;

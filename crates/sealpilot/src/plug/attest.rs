@@ -117,6 +117,8 @@ pub fn verify(sha256_hex: &str, bundle: &[u8], repo: &str, url: Option<String>) 
                 url,
                 identity,
                 detail: None,
+                msg_key: None,
+                params: None,
             }
         }
         Some(id) => Attestation {

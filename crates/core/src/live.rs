@@ -69,7 +69,6 @@ pub struct Snapshot {
     pub failed: BTreeSet<i64>,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClosedTrip {
     pub account: i64,
@@ -98,7 +97,6 @@ pub struct LiveState {
     pub day: i64,
     pub day_stop_hit: bool,
 }
-
 
 /// Of the stops on the loss side of the entry, the trigger furthest from it.
 pub fn first_loss_stop(dir: Dir, entry: f64, stops: &[&Stop]) -> Option<f64> {
@@ -136,7 +134,6 @@ fn trip_key(account: i64, inst: &str, dir: Dir) -> String {
         if dir == Dir::Long { "long" } else { "short" }
     )
 }
-
 
 /// What [`track`] found.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -682,11 +679,19 @@ mod tests {
     #[test]
     fn track_keeps_the_previous_size_for_the_rules() {
         let mut st = LiveState::default();
-        let s1 = snap(T0, vec![pos(2, "SOLUSDT", Dir::Long, 1.0, -5.0, None)], vec![]);
+        let s1 = snap(
+            T0,
+            vec![pos(2, "SOLUSDT", Dir::Long, 1.0, -5.0, None)],
+            vec![],
+        );
         let t = track(&mut st, &s1);
         assert_eq!(t.new, vec!["2|SOLUSDT|long".to_string()]);
         advance(&mut st, &s1);
-        let s2 = snap(T0 + MINUTE, vec![pos(2, "SOLUSDT", Dir::Long, 2.0, -6.0, None)], vec![]);
+        let s2 = snap(
+            T0 + MINUTE,
+            vec![pos(2, "SOLUSDT", Dir::Long, 2.0, -6.0, None)],
+            vec![],
+        );
         let t = track(&mut st, &s2);
         assert!(t.new.is_empty());
         let trip = st.trips.values().next().unwrap();

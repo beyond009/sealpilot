@@ -38,8 +38,8 @@ impl HistTrip for Trip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Dir, RuleSettings};
     use crate::FillFacts;
+    use crate::{Dir, RuleSettings};
 
     fn trip(open_h: f64, close_h: f64, net: f64, notional: f64, dir: Dir) -> Trip {
         Trip {

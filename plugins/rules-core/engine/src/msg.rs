@@ -204,7 +204,9 @@ impl Message {
             | Message::NearLiquidation { account, .. }
             | Message::EquityFloor { account, .. }
             | Message::OrderUpdate { account, .. } => account,
-            Message::OpenRisk { .. } | Message::DailyLimit { .. } | Message::Custom { .. } => return,
+            Message::OpenRisk { .. } | Message::DailyLimit { .. } | Message::Custom { .. } => {
+                return
+            }
         };
         *slot = name.to_string();
     }
@@ -734,4 +736,3 @@ pub fn render(m: &Message, lang: &str) -> String {
         }
     }
 }
-
