@@ -6,6 +6,7 @@ use sealpilot_ai::{Call, Tool};
 use sealpilot_core::history::{dir_name, tag_rules, HISTORY_RULES};
 use sealpilot_core::query::{group, local_time, streaks, TradeFilter, GROUP_BY};
 use sealpilot_core::stats::summary;
+use sealpilot_core::trips::Dir;
 use sealpilot_core::{RuleSettings, Trip};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,6 +17,8 @@ pub struct Note {
     pub text: String,
     pub tags: Vec<String>,
     pub plan: Option<bool>,
+    /// The stop price the user planned.
+    pub stop: Option<f64>,
 }
 
 /// All closed trades with their rule tags and the user's notes, loaded once per question.
@@ -64,6 +67,7 @@ impl Data {
         let mut v = trade_json(*a, t, &self.tags[i], self.tz);
         if let Some(n) = &self.notes[i] {
             note_into(&mut v, n);
+            planned_risk_into(&mut v, t, n.stop);
         }
         v
     }
@@ -99,23 +103,52 @@ pub fn note_into(v: &mut Value, n: &Note) {
     }
 }
 
+/// The planned stop, what it risked and the result in R, the same way the trades page works them out:
+/// risk = largest size held × distance from the average entry to the stop.
+pub fn planned_risk_into(v: &mut Value, t: &Trip, stop: Option<f64>) {
+    let Some(stop) = stop.filter(|s| *s > 0.0) else {
+        return;
+    };
+    if t.entry_px <= 0.0 {
+        return;
+    }
+    v["planned_stop"] = json!(stop);
+    let wrong_side = match t.dir {
+        Dir::Long => stop >= t.entry_px,
+        Dir::Short => stop <= t.entry_px,
+    };
+    if wrong_side {
+        v["planned_stop_wrong_side"] = json!(true);
+        return;
+    }
+    let risk = t.notional * (t.entry_px - stop).abs() / t.entry_px;
+    if risk > 0.0 {
+        v["planned_risk_usd"] = json!(round(risk, 2));
+        v["result_r"] = json!(round(t.net / risk, 2));
+    }
+}
+
+/// account_id, trip_key, note, tags (JSON), plan, stop
+type NoteRow = (i64, String, String, String, Option<i64>, Option<f64>);
+
 /// Notes for each trade, in the order of `trips`; account labels in the text are replaced.
 async fn load_notes(s: &AppState, trips: &[(i64, Trip)]) -> anyhow::Result<Vec<Option<Note>>> {
-    let rows: Vec<(i64, String, String, String, Option<i64>)> =
-        sqlx::query_as("SELECT account_id, trip_key, note, tags, plan FROM trip_notes")
+    let rows: Vec<NoteRow> =
+        sqlx::query_as("SELECT account_id, trip_key, note, tags, plan, stop FROM trip_notes")
             .fetch_all(&s.db)
             .await?;
     let labels = account_labels(s).await;
     let mut m: std::collections::HashMap<(i64, String), Note> = Default::default();
-    for (a, k, text, tags, plan) in rows {
+    for (a, k, text, tags, plan, stop) in rows {
         let mut text = Value::String(text.trim().chars().take(2000).collect());
         strip_labels(&mut text, &labels);
         let n = Note {
             text: text.as_str().unwrap_or_default().to_string(),
             tags: serde_json::from_str(&tags).unwrap_or_default(),
             plan: plan.map(|p| p != 0),
+            stop,
         };
-        if !n.text.is_empty() || !n.tags.is_empty() || n.plan.is_some() {
+        if !n.text.is_empty() || !n.tags.is_empty() || n.plan.is_some() || n.stop.is_some() {
             m.insert((a, k), n);
         }
     }
@@ -318,7 +351,7 @@ pub fn definitions() -> Vec<Tool> {
             name: "list_trades".into(),
             description: "Closed trades that match the filter, sorted, at most `limit` (default 20, max 50). \
                 Each has times, prices, size, fees, funding, net result, leverage, adds and the rules it broke, \
-                plus the user's own note, tags and to-plan mark where they wrote one."
+                plus the user's own note, tags, to-plan mark and planned stop (with the risk it set and the result in R) where they wrote one."
                 .into(),
             schema: object(
                 filter_props(),
@@ -639,6 +672,7 @@ mod tests {
             text: "chased".into(),
             tags: vec!["Chase".into()],
             plan: Some(false),
+            stop: None,
         };
         let f = |v: Value| serde_json::from_value::<NoteFilter>(v).unwrap();
         assert!(f(json!({"my_tag": "chase"})).matches(Some(&n)));
@@ -649,6 +683,36 @@ mod tests {
         assert!(f(json!({"has_note": false})).matches(None));
         assert!(!f(json!({"has_note": true})).matches(None));
         assert!(f(json!({"plan": "maybe"})).check().is_err());
+        let mut t = Trip {
+            key: "k".into(),
+            inst: "BTC-USDT-SWAP".into(),
+            base: "BTC".into(),
+            dir: Dir::Long,
+            opened_ms: 0,
+            closed_ms: 1,
+            entry_px: 100.0,
+            exit_px: 95.0,
+            max_qty: 1.0,
+            notional: 1000.0,
+            gross: -50.0,
+            fee: 0.0,
+            funding: 0.0,
+            net: -50.0,
+            liquidated: false,
+            carried: false,
+            leverage: None,
+            facts: None,
+        };
+        let mut r = json!({});
+        planned_risk_into(&mut r, &t, Some(98.0));
+        assert_eq!(
+            r,
+            json!({"planned_stop": 98.0, "planned_risk_usd": 20.0, "result_r": -2.5})
+        );
+        t.dir = Dir::Short;
+        let mut r = json!({});
+        planned_risk_into(&mut r, &t, Some(98.0));
+        assert_eq!(r["planned_stop_wrong_side"], true);
         let mut v = json!({});
         note_into(&mut v, &n);
         assert_eq!(
