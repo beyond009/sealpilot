@@ -35,7 +35,7 @@ pub use egress::{
 };
 pub use error::{KernelError, Result};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
-pub use kernel::{Kernel, KernelConfig, Limits, PluginState, PluginStatus};
+pub use kernel::{Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent};
 pub use llm::{
     privacy_filter, scan_secrets, strip_labels, LabelSource, LlmBackend, LlmGateway, LlmResponse,
     StaticLabels, LABEL_MASK,

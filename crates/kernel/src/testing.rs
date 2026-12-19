@@ -33,7 +33,7 @@ use crate::{BoxFuture, Ctx, KernelError, Plugin, Result};
 
 static DB_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// A pool on a fresh database file in the temp directory (WAL, busy timeout). Returns the pool and the path.
+/// A pool on a fresh database file in the temp directory (journal in memory, busy timeout). Returns the pool and the path.
 pub async fn temp_pool() -> Result<(SqlitePool, PathBuf)> {
     let n = DB_SEQ.fetch_add(1, Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
@@ -44,7 +44,7 @@ pub async fn temp_pool() -> Result<(SqlitePool, PathBuf)> {
     let opts = SqliteConnectOptions::new()
         .filename(&path)
         .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
+        .journal_mode(SqliteJournalMode::Memory)
         .busy_timeout(Duration::from_secs(10));
     let pool = SqlitePoolOptions::new()
         .max_connections(4)
@@ -77,7 +77,9 @@ pub struct FnPlugin {
 type ApplyFn = Arc<dyn Fn(Ctx, Value) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
 impl FnPlugin {
-    /// Panics if the manifest is invalid (tests want to know at once).
+    /// Panics if the manifest is invalid (tests want to know at once). Returns the boxed plugin, ready for
+    /// the kernel config.
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(
         manifest_toml: &str,
         f: impl Fn(Ctx, Value) -> BoxFuture<'static, Result<()>> + Send + Sync + 'static,
@@ -373,6 +375,26 @@ impl TestKernel {
                 .all(|s| s.live_tasks == 0)
         })
         .await
+    }
+
+    /// Runs `f` with the lifecycle lock held, after reconciling and after the tasks of plugins that are not
+    /// running have gone (up to 2 s). Nothing can start or stop while `f` looks.
+    pub async fn quiescent<R>(&self, f: impl FnOnce(&TestKernel) -> R) -> R {
+        let _g = self.kernel.ops_lock().await;
+        self.kernel.reconcile_held().await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline {
+            let busy = self
+                .kernel
+                .status()
+                .iter()
+                .any(|s| !matches!(s.state, PluginState::Active) && s.live_tasks > 0);
+            if !busy {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        f(self)
     }
 
     /// Everything a plugin has registered that is still live: effects, routes, handlers and tasks.

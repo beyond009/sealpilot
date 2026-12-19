@@ -152,6 +152,17 @@ pub struct PluginStatus {
     pub last_error: Option<String>,
 }
 
+/// An event as seen by [`Kernel::subscribe`]: for the app's SSE stream (`GET /api/kernel/events`) and for
+/// hosts that forward events as JSON.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TappedEvent {
+    pub event: String,
+    pub version: u32,
+    pub payload: Value,
+    /// Log sequence for durable events.
+    pub seq: Option<i64>,
+}
+
 struct Slot {
     plugin: Arc<dyn Plugin>,
     shared: Arc<PluginShared>,
@@ -184,6 +195,7 @@ pub struct Kernel {
     pub(crate) resolver: Arc<dyn Resolver>,
     pub(crate) auth: Arc<dyn AuthCheck>,
     reconcile: Arc<Notify>,
+    tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
 }
 
@@ -221,6 +233,7 @@ impl Kernel {
             resolver: cfg.resolver,
             auth: cfg.auth,
             reconcile: Arc::new(Notify::new()),
+            tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),
         });
         kernel.services.set_defaults(cfg.default_providers);
@@ -738,6 +751,16 @@ impl Kernel {
         self.services.list()
     }
 
+    /// Holds the lifecycle lock (for the test harness: inspect state while nothing changes).
+    pub(crate) async fn ops_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.ops.lock().await
+    }
+
+    /// Reconciles; the caller holds [`Kernel::ops_lock`].
+    pub(crate) async fn reconcile_held(&self) {
+        self.reconcile_locked().await;
+    }
+
     /// Waits until pending reconciliation (after services came or went) is done.
     pub async fn settle(&self) {
         let _g = self.ops.lock().await;
@@ -769,6 +792,13 @@ impl Kernel {
             .await
     }
 
+    /// Every broadcast event (emit / parallel, from the app or plugins) as JSON. Slow receivers miss events
+    /// (`RecvError::Lagged`); durable ones can be re-read from the log by `seq`. The app filters what it streams
+    /// to the browser.
+    pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<TappedEvent> {
+        self.tap.subscribe()
+    }
+
     pub async fn run_waterfall<E: Waterfall>(&self, v: E) -> Result<E> {
         Ok(self.waterfall_inner(v).await)
     }
@@ -792,6 +822,18 @@ impl Kernel {
         } else {
             None
         };
+        // The tap serializes only when someone is subscribed, so emit stays cheap otherwise.
+        if self.tap.receiver_count() > 0 {
+            if let Some(payload) = (payload.to_json)(&*payload.any) {
+                let event = TappedEvent {
+                    event: name.to_string(),
+                    version,
+                    payload,
+                    seq,
+                };
+                let _ = self.tap.send(event);
+            }
+        }
         let Some(listeners) = self.bus.listeners(name, version) else {
             return Ok(());
         };
