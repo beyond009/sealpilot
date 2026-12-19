@@ -6,7 +6,14 @@ import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { TradeDetail, useAiView } from "./Ai";
-import { formatR, isReviewed, noteId, riskOf, useJournal } from "./journal";
+import { formatR, isReviewed, matchOpen, noteId, riskOf, useJournal } from "./journal";
+
+/** `#trades/t/<account>/<base>/<dir>/<opened_ms>`: the trade to open (from a "closed" message). */
+function tradeFromHash() {
+  const m = /^#trades\/t\/(\d+)\/([^/]+)\/(long|short)\/(\d+)$/.exec(window.location.hash);
+  return m ? { account_id: Number(m[1]), base: decodeURIComponent(m[2]), dir: m[3], opened_ms: Number(m[4]) } : null;
+}
+const SYNC_RETRIES = 6;
 import { TagStats, TradeNotes, useTagLabel } from "./TradeNotes";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
@@ -33,12 +40,29 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const [limit, setLimit] = useState(PAGE);
   // The trade whose chart is open (account and key), one at a time.
   const [open, setOpen] = useState<string | null>(null);
+  // Working through the trades in view that have no notes yet, one after another.
+  const [reviewing, setReviewing] = useState(false);
+  // A trade asked for by a link, until it is found (it may need the sync after its close).
+  const [wanted, setWanted] = useState(tradeFromHash);
+  const [tries, setTries] = useState(0);
+  // A link followed while this page is already open.
+  useEffect(() => {
+    const follow = () => {
+      const w = tradeFromHash();
+      if (w) {
+        setWanted(w);
+        setTries(0);
+      }
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   const [ai] = useAiView();
   const reviewOn = !!ai?.settings.enabled && !!ai.settings.features.trade_review;
   useEffect(() => setLimit(PAGE), [view, search, rule, noted, sort]);
   useEffect(() => {
     api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
-  }, [view]);
+  }, [view, tries]);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
   const shown = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -68,6 +92,36 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     const val = (r: TripRow) => (sort.key === "hold" ? r.closed_ms - r.opened_ms : r[sort.key]);
     return out.sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b)));
   }, [rows, search, rule, noted, sort, journal.notes]);
+  const rowId = (r: TripRow) => `${r.account_id}-${r.key}`;
+  // Open a trade and bring it into view (showing more rows if it is further down).
+  const focus = (r: TripRow) => {
+    const i = shown.indexOf(r);
+    if (i >= limit) setLimit(i + 1 + PAGE - ((i + 1) % PAGE));
+    setOpen(rowId(r));
+    setTimeout(() => document.getElementById(`trip-${rowId(r)}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+  };
+  // A trade asked for by a link: open it when it is in the list; until then ask again now and then,
+  // since a trade appears after the sync that follows its close.
+  useEffect(() => {
+    if (!wanted || rows === null) return;
+    const hit = matchOpen(rows, wanted);
+    if (hit) {
+      const r = shown.includes(hit) ? hit : null;
+      if (!r) {
+        setSearch("");
+        setRule("");
+        setNoted("");
+        return;
+      }
+      focus(r);
+      setWanted(null);
+      window.history.replaceState(null, "", "#trades");
+      return;
+    }
+    if (tries >= SYNC_RETRIES) return;
+    const id = setTimeout(() => setTries((n) => n + 1), 20_000);
+    return () => clearTimeout(id);
+  }, [wanted, rows, shown]);
   if (err) return <p className="error">{err}</p>;
   const head = (key: SortKey, text: string) => (
     <th className="r sortable" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
@@ -77,6 +131,12 @@ export function Trades({ accounts }: { accounts: Account[] }) {
       </button>
     </th>
   );
+  const unwritten = shown.filter((r) => !isReviewed(journal.notes.get(noteId(r.account_id, r.key))));
+  /** The next trade without notes after the open one (from the top if none after it). */
+  const nextUnwritten = () => {
+    const at = shown.findIndex((r) => rowId(r) === open);
+    return shown.slice(at + 1).find((r) => unwritten.includes(r)) ?? unwritten.find((r) => rowId(r) !== open) ?? null;
+  };
   const total = shown.reduce((s, r) => s + r.net, 0);
   const broken = shown.filter((r) => r.rules.length > 0);
   const brokenNet = broken.reduce((s, r) => s + r.net, 0);
@@ -121,6 +181,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
         <p className="finding-sub">{t("clickForChart")}</p>
         <TagStats journal={journal} rows={shown} />
       </header>
+      {wanted && <p className="banner">{tries >= SYNC_RETRIES ? t("tradeNotFound") : t("tradeSyncing")}</p>}
       <div className="filters">
         <input placeholder={t("notesSearch")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={rule} onChange={(e) => setRule(e.target.value)}>
@@ -145,6 +206,18 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
+        {unwritten.length > 0 && !reviewing && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setReviewing(true);
+              focus(unwritten[0]);
+            }}
+          >
+            {t("reviewStart", { n: unwritten.length })}
+          </button>
+        )}
       </div>
       <div className="card scroll table-card">
         <table>
@@ -174,7 +247,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               const n = journal.notes.get(noteId(r.account_id, r.key));
               return (
               <Fragment key={id}>
-              <tr className={open === id ? "trip-row open" : "trip-row"} onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}>
+              <tr id={`trip-${id}`} className={open === id ? "trip-row open" : "trip-row"} onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}>
                 <td className="nowrap stacked">
                   {dateTime(r.closed_ms).slice(0, 10)}
                   <span className="sub">{dateTime(r.closed_ms).slice(11)}</span>
@@ -234,6 +307,19 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                           <Suspense fallback={<p className="muted small">…</p>}>
                             <TradeChart trip={r} marks={marks} />
                           </Suspense>
+                          {reviewing && (
+                            <div className="review-bar" role="status">
+                              <span>{unwritten.length > 0 ? t("reviewLeft", { n: unwritten.length }) : t("reviewAllDone")}</span>
+                              {nextUnwritten() && (
+                                <button type="button" className="secondary" onClick={() => focus(nextUnwritten()!)}>
+                                  {t("reviewNext")}
+                                </button>
+                              )}
+                              <button type="button" className="link" onClick={() => setReviewing(false)}>
+                                {t("reviewStop")}
+                              </button>
+                            </div>
+                          )}
                           <TradeNotes journal={journal} trip={r} />
                         </>
                       )}
