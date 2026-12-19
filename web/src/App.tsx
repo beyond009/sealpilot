@@ -11,7 +11,10 @@ import { Trial } from "./Trial";
 import { AiPage } from "./Ai";
 import { allZones, browserZone } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
-import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
+import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
+import { Plugins } from "./Plugins";
+import { PluginsProvider, usePlugins } from "./plugins/host";
+import { Slot, usePluginHost, useSlotList } from "@sealpilot/plugin-client/host";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -32,7 +35,9 @@ export function App() {
       ) : !session.logged_in ? (
         <Gate mode="login" onDone={refresh} />
       ) : (
-        <Shell onLogout={refresh} />
+        <PluginsProvider>
+          <Shell onLogout={refresh} />
+        </PluginsProvider>
       )}
     </LangContext.Provider>
   );
@@ -116,7 +121,7 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   );
 }
 
-type Page = "live" | "dashboard" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels";
+type Page = "live" | "dashboard" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels" | "plugins" | "plugin";
 // Grouped by what the trader is doing: keeping watch now, reviewing what happened, setting up.
 const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "watch" | "review" | "setup" }[] = [
   { id: "live", label: "navLive", icon: IconLive, group: "watch" },
@@ -127,6 +132,7 @@ const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "
   { id: "trial", label: "navTrial", icon: IconTrial, group: "review" },
   { id: "ai", label: "navAi", icon: IconSpark, group: "review" },
   { id: "accounts", label: "navAccounts", icon: IconAccounts, group: "setup" },
+  { id: "plugins", label: "navPlugins", icon: IconPlugins, group: "setup" },
 ];
 const GROUPS = [
   ["watch", "navGroupWatch"],
@@ -139,12 +145,49 @@ const PAGE_SUB: Partial<Record<Page, string>> = {};
 const pageFromHash = (): Page => {
   // "#trades/t/..." and "#live/plan/..." (links in messages) open a page with something in it.
   const h = window.location.hash.slice(1).split("/")[0];
+  // "#p/<plugin>/<key>": a page a plugin adds to the sidebar (slot nav.page).
+  if (h === "p") return "plugin";
   return PAGES.some((p) => p.id === h) ? (h as Page) : "live";
 };
+const pluginPageFromHash = (): { plugin: string; key: string } | null => {
+  const [h, plugin, key] = window.location.hash.slice(1).split("/");
+  return h === "p" && plugin && key ? { plugin: decodeURIComponent(plugin), key: decodeURIComponent(key) } : null;
+};
+
+/** Sidebar entries for pages that plugins add (slot nav.page). */
+function PluginNav({ current, collapsed, onOpen }: { current: { plugin: string; key: string } | null; collapsed: boolean; onOpen: (plugin: string, key: string) => void }) {
+  const t = useT();
+  const host = usePluginHost();
+  const pages = useSlotList("nav.page");
+  if (pages.length === 0) return null;
+  const many = (id: string) => pages.filter((c) => c.pluginId === id).length > 1;
+  return (
+    <div className="nav-group" role="group" aria-label={t("navGroupPlugins")}>
+      {pages.map((c) => {
+        const label = many(c.pluginId) ? `${host.displayName(c.pluginId)} · ${c.key}` : host.displayName(c.pluginId);
+        const on = current?.plugin === c.pluginId && current.key === c.key;
+        return (
+          <button key={c.id} className={on ? "nav-item active" : "nav-item"} aria-current={on ? "page" : undefined} title={collapsed ? label : undefined} onClick={() => onOpen(c.pluginId, c.key)}>
+            <IconPlugins />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function Shell({ onLogout }: { onLogout: () => void }) {
   const t = useT();
   const [page, setPageState] = useState<Page>(pageFromHash);
+  const [plugPage, setPlugPage] = useState(pluginPageFromHash);
+  const { devMode } = usePlugins();
+  const openPluginPage = (plugin: string, key: string) => {
+    const h = `#p/${encodeURIComponent(plugin)}/${encodeURIComponent(key)}`;
+    if (window.location.hash !== h) window.history.pushState(null, "", h);
+    setPlugPage({ plugin, key });
+    setPageState("plugin");
+  };
   // The page lives in the address (#trades), so a reload or a bookmark comes back to it.
   const setPage = (p: Page) => {
     if (window.location.hash !== `#${p}`) window.history.pushState(null, "", `#${p}`);
@@ -157,7 +200,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     api("PUT", "/settings/app-url", { url: window.location.origin }).catch(() => {});
   }, []);
   useEffect(() => {
-    const back = () => setPageState(pageFromHash());
+    const back = () => {
+      setPageState(pageFromHash());
+      setPlugPage(pluginPageFromHash());
+    };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
@@ -194,7 +240,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       return !c;
     });
   };
-  const current = PAGES.find((p) => p.id === page)!;
+  const current = PAGES.find((p) => p.id === page);
   const sub = PAGE_SUB[page];
   return (
     <div className={collapsed ? "app collapsed" : "app"}>
@@ -217,6 +263,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               ))}
             </div>
           ))}
+          <PluginNav current={page === "plugin" ? plugPage : null} collapsed={collapsed} onOpen={openPluginPage} />
         </nav>
         <div className="side-foot">
           {accounts && accounts.length > 0 && (
@@ -240,9 +287,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       </aside>
       <main className={page === "trades" ? "page page-wide" : "page"}>
         {import.meta.env.VITE_DEMO === "1" && <p className="demo-bar">{t("demoBar")}</p>}
+        {devMode && (
+          <p className="dev-bar" role="alert">
+            {t("plgDevOn")}
+          </p>
+        )}
         {sub && (
           <header className="page-head">
-            <h1>{t(current.label)}</h1>
+            <h1>{current ? t(current.label) : ""}</h1>
             <p>{t(sub)}</p>
           </header>
         )}
@@ -260,6 +312,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Accounts />
         ) : page === "rules" ? (
           <Rules />
+        ) : page === "plugins" ? (
+          <Plugins />
+        ) : page === "plugin" ? (
+          <Slot
+            name="nav.page"
+            filter={(c) => c.pluginId === plugPage?.plugin && c.key === plugPage?.key}
+            fallback={<div className="empty">{t("plgNone")}</div>}
+          />
         ) : (
           <Channels />
         )}
@@ -434,6 +494,7 @@ function Rules() {
         </div>
       </form>
       <CustomRules />
+      <Slot name="settings.section" className="plugin-sections" />
     </section>
   );
 }

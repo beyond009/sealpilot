@@ -16,8 +16,10 @@
       "@sealpilot/plugin-client/host": ["./packages/plugin-client/src/host/index.ts"],
       "@sealpilot/plugin-client/sandbox-assets": ["./packages/plugin-client/src/sandbox-assets.ts"],
       "@sealpilot/ui": ["./packages/ui/src/index.ts"],
-      "@sealpilot/ui/*": ["./packages/ui/src/*"]
+      "@sealpilot/ui/*": ["./packages/ui/src/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"]
     }
   },
-  "include": ["src", "packages/ui/src", "packages/plugin-client/src", "packages/plugin-client/examples", "plugin-dev"]
+  "include": ["src", "packages/ui/src", "packages/plugin-client/src", "packages/plugin-client/examples", "plugin-dev", "../plugins/*/client"]
 }

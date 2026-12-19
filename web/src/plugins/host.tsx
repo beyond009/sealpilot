@@ -1,0 +1,143 @@
+// The page's plugin host: loads the browser parts of enabled plugins from the kernel and mounts them in slots.
+//
+// - GET /api/kernel/client-plugins lists them, with the manifest subset, the bundle URL and the sandbox flag.
+// - Official plugins run in the page: their bundle is imported as a module from this origin (CSP 'self'); the
+//   modules it shares with the page (React, @sealpilot/ui, @sealpilot/plugin-client) come from
+//   globalThis.__sealpilot.modules, so hooks share one React.
+// - Every other plugin runs in sandboxed frames; its bundle is fetched as text and handed to the host.
+// - Services (for `inject`) are the kernel's service kinds.
+// Nothing here may break the app: a failed list or bundle is logged and the plugin left out.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import * as React from "react";
+import * as ReactDOM from "react-dom";
+import * as ReactDOMClient from "react-dom/client";
+import * as jsxRuntime from "react/jsx-runtime";
+import * as SealpilotUi from "@sealpilot/ui";
+import * as PluginClient from "@sealpilot/plugin-client";
+import { EventStream, MockEventSource, PluginHost, PluginHostProvider } from "@sealpilot/plugin-client/host";
+import type { ClientManifest, PluginDefinition } from "@sealpilot/plugin-client";
+import "@sealpilot/ui/ui.css";
+import { api } from "../api";
+import { useLang } from "../i18n";
+
+export interface ClientPlugin {
+  manifest: ClientManifest;
+  bundle: string;
+  trust: "official" | "reviewed" | "developer";
+  inject: string[];
+  active: boolean;
+}
+
+interface ClientPlugins {
+  plugins: ClientPlugin[];
+  services: string[];
+  dev_mode: boolean;
+}
+
+const DEMO = import.meta.env.VITE_DEMO === "1";
+
+function shareModules() {
+  const g = globalThis as unknown as { __sealpilot?: { modules?: Record<string, unknown> } };
+  g.__sealpilot ??= {};
+  g.__sealpilot.modules = {
+    react: React,
+    "react/jsx-runtime": jsxRuntime,
+    "react/jsx-dev-runtime": jsxRuntime,
+    "react-dom": ReactDOM,
+    "react-dom/client": ReactDOMClient,
+    "@sealpilot/ui": SealpilotUi,
+    "@sealpilot/plugin-client": PluginClient,
+  };
+}
+
+async function loadDefinition(url: string): Promise<PluginDefinition> {
+  const m = (await import(/* @vite-ignore */ url)) as { default?: PluginDefinition };
+  if (!m.default || typeof m.default.apply !== "function") throw new Error(`${url} has no plugin definition`);
+  return m.default;
+}
+
+async function loadText(url: string): Promise<string> {
+  const r = await fetch(url, { credentials: "same-origin" });
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.text();
+}
+
+interface Ctl {
+  /** Re-reads the list from the kernel (after a plugin is turned on or off). */
+  reload: () => Promise<void>;
+  devMode: boolean;
+}
+
+const CtlContext = createContext<Ctl>({ reload: async () => {}, devMode: false });
+
+export const usePlugins = () => useContext(CtlContext);
+
+const log = (msg: string, err?: unknown) => console.warn(`plugins: ${msg}`, err ?? "");
+
+/** Wraps the signed-in shell: creates the host, keeps it in step with the kernel and the language. */
+export function PluginsProvider({ children }: { children: ReactNode }) {
+  const lang = useLang();
+  const host = useMemo(() => {
+    shareModules();
+    return new PluginHost({
+      lang,
+      events: DEMO ? new EventStream({ factory: MockEventSource.factory }) : undefined,
+      sandboxAssets: () => import("@sealpilot/plugin-client/sandbox-assets").then((m) => m.default()),
+      log,
+    });
+    // One host for the session; the language is pushed below.
+  }, []);
+  // Torn down when the shell goes (sign-out). StrictMode's mount, unmount, mount must not destroy it.
+  const mounted = useRef(0);
+  useEffect(() => {
+    mounted.current++;
+    return () => {
+      mounted.current--;
+      setTimeout(() => {
+        if (mounted.current === 0) host.destroy();
+      }, 0);
+    };
+  }, [host]);
+  useEffect(() => host.setEnv({ lang }), [host, lang]);
+  const [devMode, setDevMode] = useState(false);
+
+  const reload = useCallback(async () => {
+    let list: ClientPlugins;
+    try {
+      list = await api<ClientPlugins>("GET", "/kernel/client-plugins");
+    } catch (e) {
+      log("cannot list plugins", e);
+      return;
+    }
+    setDevMode(list.dev_mode);
+    const wanted = new Map(list.plugins.map((p) => [p.manifest.id, p]));
+    for (const s of host.statuses()) if (!wanted.has(s.id)) host.unregister(s.id);
+    await Promise.all(
+      list.plugins.map(async (p) => {
+        const id = p.manifest.id;
+        if (host.status(id)) return;
+        try {
+          if (p.manifest.sandbox || p.trust !== "official") {
+            host.register({ manifest: { ...p.manifest, sandbox: true }, bundle: await loadText(p.bundle), inject: p.inject });
+          } else {
+            host.register({ manifest: p.manifest, definition: await loadDefinition(p.bundle) });
+          }
+          await host.enable(id);
+        } catch (e) {
+          log(`${id} not loaded`, e);
+        }
+      }),
+    );
+    await host.setServices(list.services);
+  }, [host]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const ctl = useMemo(() => ({ reload, devMode }), [reload, devMode]);
+  return (
+    <CtlContext.Provider value={ctl}>
+      <PluginHostProvider host={host}>{children}</PluginHostProvider>
+    </CtlContext.Provider>
+  );
+}

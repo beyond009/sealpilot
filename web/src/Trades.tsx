@@ -1,3 +1,4 @@
+import { Slot } from "@sealpilot/plugin-client/host";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { api, errorText, type Account, type TripRow } from "./api";
 import { ViewFilters, viewQuery, type View } from "./Dashboard";
@@ -340,6 +341,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                             </div>
                           )}
                           <TradeNotes journal={journal} trip={r} />
+                          <Slot name="trade.panel" className="plugin-sections" props={{ account: r.account_id, key: r.key }} />
                         </>
                       )}
                     />

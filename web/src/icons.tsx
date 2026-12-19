@@ -92,3 +92,8 @@ export const IconSidebar = () => (
     <path d="M9 4v16" />
   </Icon>
 );
+export const IconPlugins = () => (
+  <Icon>
+    <path d="M9 3h6v3a2 2 0 1 0 4 0V3h2v6h-3a2 2 0 1 0 0 4h3v8H3V3h6Z" />
+  </Icon>
+);
