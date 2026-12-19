@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { errorText, type TripRow } from "./api";
 import { money, price, tone } from "./format";
 import { useT } from "./i18n";
-import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, formatR, isPreset, noteId, riskOf, type Journal } from "./journal";
+import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, formatR, isPreset, noteId, riskOf, type Journal, type PositionPlan } from "./journal";
 import "./journal.css";
 
 export function useTagLabel() {
@@ -20,8 +20,11 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
   const note = journal.notes.get(id) ?? { account_id: account, key: tradeKey, note: "", tags: [], plan: null, stop: null };
   // The box keeps what is typed; the note gets a stop only when it reads as a price above zero.
   const [stopText, setStopText] = useState(note.stop ? String(note.stop) : "");
-  const seen = journal.observedOf(trip);
-  const planned = note.stop ?? seen;
+  const plan = journal.planOf(trip);
+  // Without a stop in the note: the plan's, else the first the monitor saw.
+  const fallback = plan?.stop ?? journal.observedOf(trip);
+  const fallbackSource = plan?.stop ? "notesStopFromPlan" : "notesStopMonitor";
+  const planned = note.stop ?? fallback;
   const risk = riskOf(trip, planned);
   const state = journal.saveState[id] ?? "idle";
   const [text, setText] = useState("");
@@ -43,6 +46,7 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
           {state === "saving" ? t("notesSaving") : state === "saved" ? t("notesSaved") : state === "failed" ? t("notesFailed") : ""}
         </span>
       </div>
+      {plan && <PlanRecap plan={plan} entry={trip.entry_px} exit={trip.exit_px} />}
       <div className="plan-choice" role="group" aria-label={t("notesPlanQ")}>
         <span>{t("notesPlanQ")}</span>
         <button type="button" aria-pressed={note.plan === true} onClick={() => setPlan(true)}>
@@ -80,7 +84,7 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
             inputMode="decimal"
             min="0"
             step="any"
-            placeholder={seen ? price(seen, 6) : t("notesStopPlaceholder", { px: price(trip.entry_px) })}
+            placeholder={fallback ? price(fallback, 6) : t("notesStopPlaceholder", { px: price(trip.entry_px) })}
             value={stopText}
             onChange={(e) => {
               const raw = e.target.value;
@@ -97,7 +101,7 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
             <span className="warn">{t(trip.dir === "long" ? "notesStopWrongLong" : "notesStopWrongShort")}</span>
           ) : (
             <>
-              {!note.stop && seen ? `${t("notesStopMonitor")} ` : ""}
+              {!note.stop && fallback ? `${t(fallbackSource)} ` : ""}
               {t("notesStopRisk", { risk: money(risk.risk).replace("+", "") })} <b className="fig">{risk.r === null ? "—" : formatR(risk.r)}</b>
             </>
           )}
@@ -240,5 +244,23 @@ export function TagStats({ journal, rows }: { journal: Journal; rows: TripRow[] 
         </tbody>
       </table>
     </details>
+  );
+}
+
+/** The plan written while the trade was open, read back next to what happened. */
+function PlanRecap({ plan, entry, exit }: { plan: PositionPlan; entry: number; exit: number }) {
+  const t = useT();
+  const rr = plan.stop && plan.target && Math.abs(entry - plan.stop) > 0 ? Math.abs(plan.target - entry) / Math.abs(entry - plan.stop) : null;
+  return (
+    <div className="plan-recap">
+      <h5>{t("planRecapTitle")}</h5>
+      {plan.reason.trim() ? <p className="plan-reason">{plan.reason}</p> : null}
+      <p className="plan-figures">
+        {plan.stop ? <span>{t("planStop")} <b>{price(plan.stop, 6)}</b></span> : null}
+        {plan.target ? <span>{t("planTarget")} <b>{price(plan.target, 6)}</b></span> : null}
+        {rr !== null ? <span>{t("planRR")} <b>{rr.toFixed(2)}</b></span> : null}
+        <span>{t("planActualExit")} <b>{price(exit, 6)}</b></span>
+      </p>
+    </div>
   );
 }

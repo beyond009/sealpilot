@@ -137,7 +137,8 @@ const GROUPS = [
 // Live, Dashboard and Trades open with their own finding as the title.
 const PAGE_SUB: Partial<Record<Page, string>> = {};
 const pageFromHash = (): Page => {
-  const h = window.location.hash.slice(1);
+  // "#trades/t/..." and "#live/plan/..." (links in messages) open a page with something in it.
+  const h = window.location.hash.slice(1).split("/")[0];
   return PAGES.some((p) => p.id === h) ? (h as Page) : "live";
 };
 
@@ -152,6 +153,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     // The day is cut in the browser's time zone unless one was set by hand on the rules page.
     api("PUT", "/settings/tz", { name: browserZone() }).catch(() => {});
+    // The server keeps this address so its messages can link back to a trade or a position.
+    api("PUT", "/settings/app-url", { url: window.location.origin }).catch(() => {});
   }, []);
   useEffect(() => {
     const back = () => setPageState(pageFromHash());
@@ -399,6 +402,10 @@ function Rules() {
               )}
             </p>
           </div>
+          <label className="toggle-row">
+            <span>{t("f_note_prompts")}</span>
+            <input type="checkbox" className="switch" checked={r.note_prompts} onChange={(e) => setR({ ...r, note_prompts: e.target.checked })} />
+          </label>
           <label className="toggle-row">
             <span>{t("f_push_orders")}</span>
             <input type="checkbox" className="switch" checked={r.push_orders} onChange={(e) => setR({ ...r, push_orders: e.target.checked })} />

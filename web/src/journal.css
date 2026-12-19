@@ -37,3 +37,25 @@ td .r-sub { font-weight: 450; }
 .tag-stats summary:hover { color: var(--text); }
 .tag-stats table { margin-top: 8px; font-size: 13.5px; }
 .tag-stats th, .tag-stats td { padding: 5px 10px; }
+/* The plan written while a position was open, read back on the closed trade. */
+.plan-recap { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-left: 3px solid var(--line); background: var(--bg); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.plan-recap h5 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.plan-reason { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
+.plan-figures { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+.plan-figures b { color: var(--text); font-weight: 600; }
+.plan-prices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13.5px; color: var(--muted); }
+.plan-price { flex-direction: row; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 450; }
+.plan-price input { height: 30px; width: 140px; font-size: 13.5px; }
+button.link.plan-missing { color: var(--muted); }
+/* Live page: trades closed in the last day. */
+.recent-closes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.recent-closes > li { border-bottom: 1px solid var(--line); }
+button.recent-row:where(:not(.ch button)) { width: 100%; display: flex; align-items: center; gap: 10px; height: auto; padding: 10px 6px; background: none; color: var(--text); font-weight: 450; text-align: left; border-radius: 0; }
+button.recent-row:hover:not(:disabled) { filter: none; background: var(--card-2); }
+.recent-row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
+.recent-row .dot.done { background: transparent; border: 1px solid var(--line); }
+.recent-row .r-net { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.recent-row .link-text { color: var(--accent); font-size: 13px; min-width: 5em; text-align: right; }
+.recent-detail { padding: 4px 0 14px; }
+/* Trades page: working through the trades without notes. */
+.review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 4px 0; font-size: 13.5px; color: var(--muted); }

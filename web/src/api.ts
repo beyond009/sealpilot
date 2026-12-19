@@ -44,6 +44,7 @@ export type RuleSettings = {
   tz_source: "default" | "browser" | "manual";
   alert_lang: "en" | "zh";
   push_orders: boolean;
+  note_prompts: boolean;
   daily_report: boolean;
   report_at: string;
   max_loss_usd: number;

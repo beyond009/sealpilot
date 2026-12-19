@@ -21,8 +21,25 @@ export const formatR = (r: number) => `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math
 export type TagSettings = { tags: string[]; hidden_presets: string[] };
 /** The first loss-side stop the live monitor saw on a position it watched. */
 export type ObservedStop = { account_id: number; base: string; dir: string; opened_ms: number; stop_px: number };
-/** A trade's planned stop: written in its notes, or else the one the monitor saw. */
-export type PlannedStop = { px: number; source: "note" | "monitor" };
+/** A trade's planned stop: written in its notes, else in the plan made while it was open, else the one the monitor saw. */
+export type PlannedStop = { px: number; source: "note" | "plan" | "monitor" };
+/** The plan written while a position was open (why in, stop, target). */
+export type PositionPlan = { account_id: number; inst: string; base: string; dir: string; opened_ms: number; reason: string; stop: number | null; target: number | null; updated_at?: number };
+/** Where a live position or a closed trade is: what plans and monitor records are matched on. */
+export type PositionRef = { account_id: number; base: string; dir: string; opened_ms: number };
+export const planId = (p: PositionRef) => `plan:${p.account_id}:${p.base}:${p.dir}:${p.opened_ms}`;
+export const planWritten = (p: PositionPlan | undefined) => !!p && (!!p.reason.trim() || !!p.stop || !!p.target);
+
+/** The record closest in open time to the position, within a few minutes. */
+export function matchOpen<T extends PositionRef>(list: readonly T[], t: PositionRef): T | undefined {
+  let best: T | undefined;
+  for (const o of list) {
+    if (o.account_id !== t.account_id || o.base !== t.base || o.dir !== t.dir) continue;
+    const d = Math.abs(o.opened_ms - t.opened_ms);
+    if (d <= OBSERVED_MATCH_MS && (!best || d < Math.abs(best.opened_ms - t.opened_ms))) best = o;
+  }
+  return best;
+}
 /** The live open time and the history's first fill can differ by a little (as in the trial scorecard). */
 const OBSERVED_MATCH_MS = 3 * 60_000;
 
@@ -47,12 +64,15 @@ export function useJournal() {
   const [tagSettings, setTagSettings] = useState<TagSettings>({ tags: [], hidden_presets: [] });
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({});
   const [observed, setObserved] = useState<ObservedStop[]>([]);
-  const pending = useRef(new Map<string, { note: TripNote; timer: ReturnType<typeof setTimeout> }>());
+  const [plans, setPlans] = useState<PositionPlan[]>([]);
+  // Edits waiting to be saved, by note or plan id: where they go and what is sent.
+  const pending = useRef(new Map<string, { path: string; body: unknown; timer: ReturnType<typeof setTimeout> }>());
 
   useEffect(() => {
     api<TripNote[]>("GET", "/trade/notes").then((rows) => setNotes(new Map(rows.map((n) => [noteId(n.account_id, n.key), n]))), () => {});
     api<TagSettings>("GET", "/journal/tags").then(setTagSettings, () => {});
     api<ObservedStop[]>("GET", "/trade/observed-stops").then(setObserved, () => {});
+    api<PositionPlan[]>("GET", "/plans").then(setPlans, () => {});
   }, []);
 
   const send = useCallback((id: string) => {
@@ -61,7 +81,7 @@ export function useJournal() {
     pending.current.delete(id);
     clearTimeout(entry.timer);
     setSaveState((s) => ({ ...s, [id]: "saving" }));
-    api<TripNote | null>("PUT", "/trade/notes", entry.note).then(
+    api<unknown>("PUT", entry.path, entry.body).then(
       () => setSaveState((s) => (pending.current.has(id) ? s : { ...s, [id]: "saved" })),
       () => setSaveState((s) => ({ ...s, [id]: "failed" })),
     );
@@ -88,8 +108,27 @@ export function useJournal() {
         else next.delete(id);
         const old = pending.current.get(id);
         if (old) clearTimeout(old.timer);
-        pending.current.set(id, { note: after, timer: setTimeout(() => send(id), SAVE_DELAY_MS) });
+        pending.current.set(id, { path: "/trade/notes", body: after, timer: setTimeout(() => send(id), SAVE_DELAY_MS) });
         return next;
+      });
+    },
+    [send],
+  );
+
+  const planOf = useCallback((t: PositionRef) => matchOpen(plans, t), [plans]);
+  /** Edit the plan of an open position (found by its exact open time; a new one is made if none). */
+  const changePlan = useCallback(
+    (pos: PositionRef & { inst: string }, update: (p: PositionPlan) => PositionPlan) => {
+      const id = planId(pos);
+      setPlans((prev) => {
+        const i = prev.findIndex((p) => planId(p) === id);
+        const before = i >= 0 ? prev[i] : { account_id: pos.account_id, inst: pos.inst, base: pos.base, dir: pos.dir, opened_ms: pos.opened_ms, reason: "", stop: null, target: null };
+        const after = update(before);
+        const next = i >= 0 ? prev.map((p, j) => (j === i ? after : p)) : [after, ...prev];
+        const old = pending.current.get(id);
+        if (old) clearTimeout(old.timer);
+        pending.current.set(id, { path: "/plans", body: after, timer: setTimeout(() => send(id), SAVE_DELAY_MS) });
+        return planWritten(after) ? next : next.filter((p) => planId(p) !== id);
       });
     },
     [send],
@@ -135,28 +174,22 @@ export function useJournal() {
   const offered = useCallback((selected: readonly string[]) => [...shownTags, ...selected.filter((x) => !shownTags.includes(x))], [shownTags]);
 
   const observedOf = useCallback(
-    (t: { account_id: number; base: string; dir: string; opened_ms: number }) => {
-      let best: ObservedStop | undefined;
-      for (const o of observed) {
-        if (o.account_id !== t.account_id || o.base !== t.base || o.dir !== t.dir) continue;
-        const d = Math.abs(o.opened_ms - t.opened_ms);
-        if (d <= OBSERVED_MATCH_MS && (!best || d < Math.abs(best.opened_ms - t.opened_ms))) best = o;
-      }
-      return best?.stop_px ?? null;
-    },
+    (t: PositionRef) => matchOpen(observed, t)?.stop_px ?? null,
     [observed],
   );
   const stopOf = useCallback(
     (t: { account_id: number; key: string; base: string; dir: string; opened_ms: number }): PlannedStop | null => {
       const written = notes.get(noteId(t.account_id, t.key))?.stop;
       if (written) return { px: written, source: "note" };
+      const planned = matchOpen(plans, t)?.stop;
+      if (planned) return { px: planned, source: "plan" };
       const seen = observedOf(t);
       return seen ? { px: seen, source: "monitor" } : null;
     },
-    [notes, observedOf],
+    [notes, plans, observedOf],
   );
 
-  return { notes, change, saveState, stopOf, observedOf, tagSettings, shownTags, offered, addTag, removeTag, renameTag, setPresetHidden };
+  return { notes, change, saveState, stopOf, observedOf, plans, planOf, changePlan, tagSettings, shownTags, offered, addTag, removeTag, renameTag, setPresetHidden };
 }
 
 export type Journal = ReturnType<typeof useJournal>;

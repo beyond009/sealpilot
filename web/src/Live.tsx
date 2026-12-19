@@ -1,10 +1,18 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api, errorText, type Account, type AlertRow, type Channel, type LiveView } from "./api";
 import { dateTime, holdText, money, pct, tone, price } from "./format";
 import { useLang, useT } from "./i18n";
 import { IconBell } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
+import { matchOpen, planWritten, useJournal } from "./journal";
+import { PlanEditor, RecentCloses } from "./LiveJournal";
+
+/** `#live/plan/<account>/<base>/<dir>/<opened_ms>`: the position whose plan to open (from a message). */
+function planFromHash() {
+  const m = /^#live\/plan\/(\d+)\/([^/]+)\/(long|short)\/(\d+)$/.exec(window.location.hash);
+  return m ? { account_id: Number(m[1]), base: decodeURIComponent(m[2]), dir: m[3], opened_ms: Number(m[4]) } : null;
+}
 
 const REFRESH_MS = 10_000;
 
@@ -15,6 +23,15 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
+  const journal = useJournal();
+  // The position whose plan is open (account|key|opened), one at a time.
+  const [planOpen, setPlanOpen] = useState<string | null>(null);
+  const [wanted, setWanted] = useState(planFromHash);
+  useEffect(() => {
+    const follow = () => setWanted(planFromHash());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   useEffect(() => {
     Promise.all([api<Channel[]>("GET", "/channels"), api<unknown[]>("GET", "/push")]).then(
       ([c, d]) => setDestinations(c.filter((x) => x.enabled).length + d.length),
@@ -31,6 +48,19 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
     return () => clearInterval(id);
   }, []);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
+  const posId = (p: { account: number; key: string; opened_ms: number }) => `${p.account}|${p.key}|${p.opened_ms}`;
+  // Coming from an "opened" message: open that position's plan once it is on the page.
+  useEffect(() => {
+    if (!wanted || !v) return;
+    const refs = v.trips.map((p) => ({ account_id: p.account, base: p.base, dir: p.dir, opened_ms: p.opened_ms, p }));
+    const hit = matchOpen(refs, wanted);
+    if (hit) {
+      setPlanOpen(posId(hit.p));
+      setTimeout(() => document.getElementById(`plan-${posId(hit.p)}`)?.scrollIntoView({ block: "center" }), 50);
+    }
+    window.history.replaceState(null, "", "#live");
+  }, [wanted, v === null]);
+
   if (err) return <p className="error">{err}</p>;
   if (!v) return <div className="empty">{t("liveWaiting")}</div>;
   const now = Date.now();
@@ -92,14 +122,18 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                 <th className="r">{t("stopCover")}</th>
                 <th className="r">{t("lossAtStop")}</th>
                 <th className="r">{t("hold")}</th>
+                <th>{t("planCol")}</th>
               </tr>
             </thead>
             <tbody>
               {v.trips.map((p) => {
                 const noStop = p.stop_frac < 0.99;
                 const overCap = p.stop_loss > v.max_loss * 1.05;
+                const pid = posId(p);
+                const hasPlan = planWritten(journal.plans.find((x) => x.account_id === p.account && x.base === p.base && x.dir === p.dir && x.opened_ms === p.opened_ms));
                 return (
-                  <tr key={p.key}>
+                  <Fragment key={p.key}>
+                  <tr id={`plan-${pid}`}>
                     <td className="nowrap">
                       {p.base} <span className="muted small">{label(p.account)}</span>
                     </td>
@@ -111,13 +145,28 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     <td className="r">{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
                     <td className="r">{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
                     <td className="r nowrap">{holdText(now - p.opened_ms, lang)}</td>
+                    <td className="nowrap">
+                      <button type="button" className={hasPlan ? "link" : "link plan-missing"} aria-expanded={planOpen === pid} onClick={() => setPlanOpen(planOpen === pid ? null : pid)}>
+                        {hasPlan ? t("planEdit") : t("planWrite")}
+                      </button>
+                    </td>
                   </tr>
+                  {planOpen === pid && (
+                    <tr className="detail-row">
+                      <td colSpan={10}>
+                        <PlanEditor journal={journal} pos={p} maxLoss={v.max_loss} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
         )}
       </div>
+
+      <RecentCloses journal={journal} label={label} />
 
       <div className="log-sec scroll-x">
         <h2>{t("openOrders")}</h2>
