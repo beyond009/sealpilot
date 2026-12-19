@@ -247,6 +247,12 @@ pub fn rule_name(rule: &str, zh: bool) -> &str {
         ("liquidation", false) => "liquidation",
         ("off_list", true) => "不在品种列表",
         ("off_list", false) => "not on my list",
+        ("equity_floor", true) => "账户权益跌破下限",
+        ("equity_floor", false) => "equity below the floor",
+        ("risk_level", true) => "保证金风险",
+        ("risk_level", false) => "margin risk",
+        ("custom", true) => "自定义规则",
+        ("custom", false) => "custom rule",
         ("order", true) => "订单",
         ("order", false) => "orders",
         (r, _) => r,
@@ -734,5 +740,25 @@ pub fn render(m: &Message, lang: &str) -> String {
                 num(*px)
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod rule_name_tests {
+    use super::rule_name;
+
+    #[test]
+    fn every_rule_the_monitor_raises_has_a_name() {
+        for id in [
+            "equity_floor",
+            "risk_level",
+            "custom",
+            "no_stop",
+            "daily_limit",
+        ] {
+            assert_ne!(rule_name(id, true), id);
+            assert_ne!(rule_name(id, false), id);
+        }
+        assert_eq!(rule_name("equity_floor", false), "equity below the floor");
     }
 }
