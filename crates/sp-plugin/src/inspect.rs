@@ -9,7 +9,7 @@
 //! - it is at most [`crate::spx::MAX_WASM_BYTES`] by default.
 //!
 //! Two back ends:
-//! - with the cargo feature `wasm` (what CI uses): `sealpilot_wasm_host::inspect`,
+//! - with the cargo feature `inspect` (part of `wasm`, what CI uses; the app's installer): `sealpilot_wasm_host::inspect`,
 //!   the exact check the host runs before compiling a plugin. It also finds the
 //!   world from the exports, and only the world's imports are accepted;
 //! - without it, a fallback that shells out to `wasm-tools component wit` and
@@ -180,7 +180,7 @@ pub fn inspect(wasm: &[u8], manifest: Option<&Manifest>, max_bytes: usize) -> Re
     r
 }
 
-#[cfg(feature = "wasm")]
+#[cfg(feature = "inspect")]
 mod backend {
     //! `sealpilot_wasm_host::inspect`: one definition for host and marketplace.
     use super::Report;
@@ -213,7 +213,7 @@ mod backend {
     }
 }
 
-#[cfg(not(feature = "wasm"))]
+#[cfg(not(feature = "inspect"))]
 mod backend {
     //! Placeholder: shell out to `wasm-tools`.
     use super::Report;

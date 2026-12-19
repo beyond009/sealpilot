@@ -3810,6 +3810,7 @@ name = "sealpilot-wasm-host"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "sealpilot-wasm-host",
  "serde",
  "serde_json",
  "tempfile",
@@ -4107,6 +4108,7 @@ dependencies = [
  "sqlparser",
  "tempfile",
  "thiserror",
+ "tokio",
  "toml 0.9.12+spec-1.1.0",
  "walkdir",
  "wat",

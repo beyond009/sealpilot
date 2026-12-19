@@ -225,6 +225,25 @@ fn default_migrations() -> String {
 #[serde(deny_unknown_fields)]
 pub struct Client {
     pub entry: String,
+    /// rpc methods the browser part may call at `/api/p/<id>/rpc/<method>`
+    /// (the kernel's `[client] remote`). Needs `routes = ["api"]`.
+    #[serde(default)]
+    pub remote: Vec<String>,
+    /// Always run the browser part in the sandboxed frame. Marketplace plugins
+    /// are sandboxed anyway; accepted so manifests match the kernel's.
+    #[serde(default)]
+    pub sandbox: bool,
+}
+
+/// An rpc method name: `[A-Za-z0-9_.-]{1,64}`, one path segment (the kernel's
+/// `valid_rpc_method`).
+pub fn valid_rpc_method(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 64
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && m != "."
+        && m != ".."
 }
 
 /// A parsed `plugin.toml`. Unknown keys are rejected so that typos such as
@@ -1059,6 +1078,35 @@ impl Manifest {
                 d.push(at(
                     Diagnostic::error("manifest/path", format!("client.entry: {e}")),
                     "entry",
+                ));
+            }
+            let mut seen = BTreeSet::new();
+            for m in &c.remote {
+                if !valid_rpc_method(m) {
+                    d.push(at(
+                        Diagnostic::error(
+                            "manifest/rpc",
+                            format!("client.remote: `{m}` is not a method name ([A-Za-z0-9_.-], 1 to 64)"),
+                        ),
+                        "remote",
+                    ));
+                } else if !seen.insert(m.as_str()) {
+                    d.push(at(
+                        Diagnostic::error(
+                            "manifest/rpc",
+                            format!("client.remote: `{m}` is listed twice"),
+                        ),
+                        "remote",
+                    ));
+                }
+            }
+            if !c.remote.is_empty() && !self.permissions.routes.iter().any(|r| r == "api") {
+                d.push(at(
+                    Diagnostic::error(
+                        "manifest/rpc",
+                        "client.remote needs routes = [\"api\"]: rpc methods are served under /api/p/<id>/",
+                    ),
+                    "remote",
                 ));
             }
         }

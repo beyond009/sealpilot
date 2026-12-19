@@ -12,14 +12,22 @@ path = "src/lib.rs"
 [[bin]]
 name = "sp-plugin"
 path = "src/main.rs"
+required-features = ["cli"]
 
 [features]
-default = []
+default = ["cli"]
+# The command line (clap). The SealPilot app uses the library without it.
+cli = ["dep:clap"]
 # Component inspection through `sealpilot_wasm_host::inspect` (the same check the
-# host runs before compiling a plugin), and in-process componentizing with
-# wit-component (what `sp-wasm componentize` does). Without it, `inspect` and
-# `build` shell out to `wasm-tools`. CI builds with this feature.
-wasm = ["dep:sealpilot-wasm-host", "dep:wit-component"]
+# host runs before compiling a plugin). Without it, `inspect` shells out to
+# `wasm-tools` and `verify::verify_package` refuses every package. The app's
+# installer uses this feature.
+inspect = ["dep:sealpilot-wasm-host"]
+# Everything CI needs: `inspect`, in-process componentizing with wit-component
+# (what `sp-wasm componentize` does; without it `build` shells out to
+# `wasm-tools`), and `sp-plugin test` running the hostile suite and the privacy
+# probe on the WASM host (`sealpilot_wasm_host::harness`).
+wasm = ["inspect", "dep:wit-component", "dep:tokio", "sealpilot-wasm-host/harness"]
 
 [dependencies]
 anyhow.workspace = true
@@ -30,7 +38,7 @@ sha2.workspace = true
 hex.workspace = true
 base64.workspace = true
 chrono.workspace = true
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive"], optional = true }
 toml = "0.9"
 semver = "1"
 regex = "1"
@@ -43,6 +51,7 @@ tempfile = "3"
 sealpilot-wasm-host = { path = "../wasm-host", default-features = false, optional = true }
 # Same version as sealpilot-wasm-host's `cli` feature, so components are byte-identical.
 wit-component = { version = "0.263", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time"], optional = true }
 
 [dev-dependencies]
 wat = "1"
