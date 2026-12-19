@@ -3982,6 +3982,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "base64 0.22.1",
+ "base64ct",
  "bytes",
  "chrono",
  "chrono-tz",
@@ -4001,6 +4002,7 @@ dependencies = [
  "sealpilot-notify",
  "sealpilot-plugin-ai-all",
  "sealpilot-plugin-health-ios-shortcut",
+ "sealpilot-plugin-notify-all",
  "sealpilot-wasm-host",
  "semver",
  "serde",
@@ -4019,6 +4021,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "web-push-native",
 ]
 
 [[package]]
