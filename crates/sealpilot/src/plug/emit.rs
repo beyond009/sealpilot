@@ -1,22 +1,18 @@
-//! Trade events from the live monitor (RFC 0001 §6): `trade.opened@1`, `trade.closed@1`, `fill@1`,
-//! `rule.broken@1` and `day.closed@1`. They are emitted next to the monitor's own work, never instead of it, and
+//! Trade events from the live monitor (RFC 0001 §6): `trade.opened@1`, `trade.closed@1` and `day.closed@1`. They are emitted next to the monitor's own work, never instead of it, and
 //! a failure is logged, not returned.
 //!
-//! (`live.pass@1` and `account.event@1` for the rules engines are in `plug::rules_sink`.)
+//! (`live.pass@1` and `account.event@1` for the rules engines are in `plug::rules_sink`; `rule.broken@1` comes
+//! from the engines and sealpilot.trial.)
 //!
 //! - The event key of a trade is the monitor's `<account>|<inst>|<dir>|<opened_ms>`; `trade.closed` also carries
 //!   the synced history's key and trip (real fee and funding split) once `sync.history` has it.
 //! - `fill@1` comes from `sync.history` (stored fills, real fees), not from here.
 
-use std::collections::BTreeMap;
-
 use std::sync::Arc;
 
-use sealpilot_core::live::{render, Alert, LiveTrip};
+use sealpilot_core::live::LiveTrip;
 use sealpilot_exchange::stream::{Event, OrderEvent};
-use sealpilot_kernel::events::{
-    DayClosed, RuleBroken, SeenClose, Severity, TradeClosed, TradeOpened, Trip,
-};
+use sealpilot_kernel::events::{DayClosed, SeenClose, TradeClosed, TradeOpened, Trip};
 use sealpilot_kernel::exchange::{AccountView, CloseResult, HistorySync, StreamEvent};
 
 pub use super::stores::dir;
@@ -183,70 +179,12 @@ pub fn library_event(e: StreamEvent) -> Event {
     }
 }
 
-fn severity(rule: &str) -> Severity {
-    match rule {
-        "liquidation" | "risk_cap" | "daily_loss" | "daily_stop" | "equity_floor" => {
-            Severity::Breach
-        }
-        "plan_prompt" | "note" => Severity::Info,
-        _ => Severity::Warn,
-    }
-}
-
-/// The account an alert is about: its key starts with the trip key or names the account id; otherwise the label
-/// in the message. 0 when it is about no single account.
-fn account_of(a: &Alert, names: &BTreeMap<i64, String>) -> i64 {
-    let msg = serde_json::to_value(&a.message).unwrap_or_default();
-    let label = msg
-        .get("account")
-        .or_else(|| msg.get("pos").and_then(|p| p.get("account")))
-        .and_then(|v| v.as_str());
-    if let Some(l) = label {
-        if let Some((id, _)) = names.iter().find(|(_, n)| n.as_str() == l) {
-            return *id;
-        }
-    }
-    a.key
-        .split('|')
-        .find_map(|p| p.parse::<i64>().ok().filter(|id| names.contains_key(id)))
+/// The account an alert key names (`<rule>|<account>|...`), 0 when none.
+pub fn account_of_key(key: &str) -> i64 {
+    key.split('|')
+        .nth(1)
+        .and_then(|p| p.parse().ok())
         .unwrap_or(0)
-}
-
-/// Rule alerts (order updates are not rules). The message is the English text with every account label
-/// replaced by `[account]`.
-pub async fn rules(s: &AppState, alerts: &[Alert], names: &BTreeMap<i64, String>) {
-    let mut labels: Vec<String> = names.values().cloned().collect();
-    labels.extend(s.plug.labels.current());
-    labels.retain(|l| !l.trim().is_empty());
-    labels.sort_by_key(|l| std::cmp::Reverse(l.len()));
-    for a in alerts.iter().filter(|a| a.rule != "order") {
-        let mut message = serde_json::Value::String(render(&a.message, "en"));
-        crate::plug::strip_labels(&mut message, &labels);
-        // The same message as a key and parameters, account names masked, for renderers in other languages.
-        let mut masked = a.message.clone();
-        if masked.account().is_some() {
-            masked.set_account("[account]");
-        }
-        let mut params = masked.params();
-        sealpilot_kernel::journal::strip_value(&mut params, &labels);
-        send(
-            s,
-            RuleBroken {
-                account: account_of(a, names),
-                // Alert keys do not name the trip in a stable way; left out rather than guessed.
-                key: None,
-                rule_id: a.rule.clone(),
-                severity: severity(&a.rule),
-                message: message.as_str().unwrap_or_default().to_string(),
-                alert_key: Some(a.key.clone()),
-                ts: Some(a.ts),
-                detail: None,
-                msg_key: Some(masked.key()),
-                params: Some(params),
-            },
-        )
-        .await;
-    }
 }
 
 /// The trading day rolled over: `prev` (ms, start of the day that ended).
@@ -265,40 +203,4 @@ pub async fn day_closed(s: &AppState, prev: i64, tz_offset_min: i32, tz_name: Op
         },
     )
     .await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sealpilot_core::live::{Message, PosText};
-
-    #[test]
-    fn alerts_map_to_accounts() {
-        let names: BTreeMap<i64, String> = [(3, "Main".to_string()), (4, "Alt".to_string())].into();
-        let a = Alert {
-            rule: "long_hold".into(),
-            key: "long_hold|x".into(),
-            ts: 0,
-            message: Message::LongHold {
-                pos: PosText {
-                    account: "Alt".into(),
-                    inst: "BTC-USDT-SWAP".into(),
-                    base: "BTC".into(),
-                    dir: sealpilot_core::Dir::Long,
-                    qty: 1.0,
-                    entry: 1.0,
-                    upl: 0.0,
-                },
-                age_ms: 1,
-                limit_h: 1.0,
-            },
-        };
-        assert_eq!(account_of(&a, &names), 4);
-        let b = Alert {
-            key: "liq_fill|3|9".into(),
-            ..a.clone()
-        };
-        assert_eq!(account_of(&b, &names), 4, "the label wins");
-        assert_eq!(severity("liquidation"), Severity::Breach);
-    }
 }

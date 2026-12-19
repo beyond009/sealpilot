@@ -5,70 +5,143 @@ SealPilot is a self-hosted trading co-pilot. You run it on your own server, conn
 
 1. **A dashboard built from your full history**: equity curve, monthly results, biggest losses, holding time,
    fees and funding, per-instrument results, and how much your own rules would have saved you.
-2. **Live monitoring with alerts**: rule checks on every order and position (no stop, adding to a loser,
-   too many positions in one direction, daily loss limit, …), pushed to Telegram, Discord, email, browser push or WeChat.
-3. **A daily report** and a per-trade review page.
+2. **Live monitoring with alerts**: rule checks on every position and stop (no stop, adding to a loser,
+   too many positions in one direction, daily loss limit, …), pushed to Telegram, Discord, email, Resend, browser
+   push or WeChat relays.
+3. **A daily report**, a per-trade journal (notes, tags, plans) and trial periods.
+4. **Optional AI features** that read your trades through a privacy filter, with a model provider you choose.
 
 It never places, changes or cancels orders, and it refuses keys that can trade or withdraw.
 
+This file describes the system as it is. The plugin architecture is specified in
+[RFC 0001](docs/rfc/0001-plugins.md); implementation records are in [docs/rfc/notes/](docs/rfc/notes/).
+
 ## Principles
 
-- **Your keys stay on your server.** No telemetry, no phone-home, no third party sees keys or trades
-  (except the notification services you configure, which receive only the alert text).
-- **One binary, one file.** A single Rust executable serves the API and the web UI; all state is one SQLite file.
-  `docker compose up` is the whole install. Backup = copy `data/`.
-- **Read-only by construction.** Keys are checked for read-only permissions when added and on every start;
-  exchange clients only implement read endpoints.
+- **Your keys stay on your server.** No telemetry, no phone-home. Nobody else sees keys. Trades and alerts reach
+  only the services you configure: notification services receive the alert text, and model providers (only if you
+  turn on an AI feature) receive trade data with account labels replaced, never a key. The plugin marketplace index
+  is fetched only when you open the Market tab or check for updates.
+- **One binary, one database.** A single Rust executable serves the API and the web UI; all state is one SQLite
+  file in `data/`. `docker compose up` is the whole install. Backup = copy `data/` **and** the master key (kept
+  outside `data/`, see [Key storage](#key-storage)).
+- **Read-only by construction.** A key is checked for read-only permissions when it is added, and refused if it can
+  trade, transfer or withdraw. The exchange clients implement read endpoints only (plus Binance's listen key, which
+  grants no trading), and the kernel has no order API and no permission that could grant one.
 - **Rules you choose.** Every rule can be switched off and every threshold changed; nothing is on by surprise.
+- **A small core, everything else a plugin.** Features are plugins that can be turned on and off without a restart,
+  under one permission model.
 
 ## Architecture
 
 ```
-            ┌───────────────── sealpilot (one process) ─────────────────┐
- browser ──►│ axum HTTP: /api/*  +  embedded web UI (React build)        │
-            │                                                            │
-            │ accounts ─► exchange clients (REST, signed, read-only)     │
-            │               │            └─► history sync ─► trades      │
-            │               └─► private WebSocket streams ─► events      │
-            │ monitor: reconcile every N s + on each event ─► rules      │
-            │ rules ─► alerts ─► notifier (telegram, discord, email,     │
-            │                      web push, wecom, serverchan, pushplus)│
-            │ scheduler: daily report                                    │
-            │ SQLite (sqlx, WAL)                                         │
-            └────────────────────────────────────────────────────────────┘
+            ┌──────────────────────── sealpilot (one process) ─────────────────────────┐
+ browser ──►│ axum HTTP: /api/*, /api/p/<plugin>/*, /hook/<plugin>/*, embedded web UI    │
+            │                                                                           │
+            │ app core                                                                  │
+            │   accounts ─► exchange clients (REST + private streams, read-only)        │
+            │   history sync (hourly) ─► fills, income, trips                           │
+            │   live monitor (every 60 s + on each stream event) ─► rules ─► alerts     │
+            │   daily report, trial periods, random-entry benchmark                     │
+            │                                                                           │
+            │ kernel: identity · vault · storage · trade data · events · permissions    │
+            │         · audit · LLM gateway (privacy filter) · egress checks            │
+            │   ├─ built-in plugins (Rust, linked in): rules.*, journal.*, llm.*, ai.*, │
+            │   │                                       mcp.server, health.*, notify.*  │
+            │   ├─ WASM host (wasmtime, no WASI): third-party .spx plugins             │
+            │   └─ process bridge (JSON-RPC, developer mode only)                      │
+            │                                                                           │
+            │ SQLite (sqlx, WAL)                                                        │
+            └───────────────────────────────────────────────────────────────────────────┘
 ```
+
+### Core and plugins
+
+The **core** is the app plus the kernel.
+
+- The **kernel** (`crates/kernel`) owns what every plugin shares: identity, sealed secrets (the vault), storage
+  namespaces and migrations, the trade data plane, events, services, permissions, audit, outbound network checks and
+  the LLM gateway. A plugin receives a `Ctx`; everything it registers (routes, hooks, timers, listeners, services,
+  UI slots) is an effect undone when the plugin stops, so enabling and disabling need no restart.
+- The **app** (`crates/sealpilot`) builds the kernel and still holds the parts that have not moved into plugins
+  yet: accounts and the exchange clients, history sync, the live monitor, the daily report, trial periods and the
+  benchmark, auth and the HTTP shell.
+
+**Plugins** come in three kinds with one permission model (RFC 0001 §5):
+
+| kind | runs as | who ships it |
+| --- | --- | --- |
+| built-in | Rust crates in `plugins/`, registered at link time | this repository (official, reserved id prefixes) |
+| WASM | components on wasmtime: no WASI, 2 s per call, 64 MiB memory, permission-checked imports | anyone; signed `.spx` packages |
+| process | a local program over JSON-RPC | the owner, in developer mode only |
+
+Built-in plugins today:
+
+| group | plugins | state |
+| --- | --- | --- |
+| Rules | `rules.core` (default engine), `rules.custom` (JavaScript rules in QuickJS) | engines, settings and Rules pages are plugins; the live monitor still runs the same engine code in-process ([rules-wiring](docs/rfc/notes/rules-wiring.md)) |
+| Journal | `journal.notes` (notes, tags), `journal.plans` (plans and their stops) | plugins |
+| Model providers | `llm.openai-compat`, `llm.anthropic`, `llm.gemini` | plugins |
+| AI features | `ai.chat`, `ai.review`, `ai.coach`, `ai.daily`, `ai.weekly`, `ai.alert-advice`, `ai.precedent`, `ai.mind` | plugins |
+| MCP | `mcp.server` | plugin |
+| Health | `health.ios-shortcut` | plugin |
+| Notifications | `notify.telegram`, `.discord`, `.email`, `.resend`, `.wecom`, `.serverchan`, `.pushplus`, `.webpush` | built and tested, not yet linked into the app: alerts are still delivered by the app's channel code ([notify-wiring](docs/rfc/notes/notify-wiring.md)) |
+
+Browser parts of plugins register into UI slots through `@sealpilot/plugin-client`. Official plugins run in the
+page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">` behind a permission-checked bridge.
 
 ### Crates
 
 | Crate | Role |
 | --- | --- |
-| `sealpilot-core` | Domain types (fills, positions, round trips, stats), rule engine, report text. Pure, no I/O, unit tested. |
-| `sealpilot-exchange` | Read-only clients: OKX v5, Binance Portfolio Margin (papi), Binance USDⓈ-M (fapi). REST + private streams, normalized into core types. |
-| `sealpilot-notify` | Notification channels behind one trait. |
-| `sealpilot` (bin) | Config, SQLite store, key encryption, auth, HTTP API, monitor loop, scheduler, embedded web UI. |
+| `sealpilot-core` | Domain types, round trips, live tracking, history statistics, trial and benchmark scoring, report text. Pure, no I/O. Re-exports the rule engine. |
+| `sealpilot-rules` (`plugins/rules-core/engine`) | The rule checks, rule costs, rule settings and alert texts. Pure. |
+| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate and Hyperliquid: REST, private streams, history files. Requests are signed through a `Keys` trait, so a client never holds the secret. |
+| `sealpilot-notify` | Message formatting and the channel clients the app uses today. |
+| `sealpilot-ai`, `sealpilot-ai-kit` | Model wire protocols (OpenAI-compatible, Anthropic, Gemini) and shared parts of the `ai.*` and `llm.*` plugins. |
+| `sealpilot-kernel` | The plugin kernel (above). |
+| `sealpilot-wasm-host` | wasmtime host for the WIT package `sealpilot:plugin@0.1.0` (`wit/`). |
+| `sealpilot-plugin` (`crates/plugin-guest`) | Guest SDK for WASM plugin authors. |
+| `sp-plugin` | CLI: scaffold, build, lint, inspect, test, pack, sign, verify, marketplace index and revocation. |
+| `sealpilot` (bin) | Config, SQLite, key sealing, auth, HTTP API, exchange sync, live monitor, scheduler, plugin installer, embedded web UI. |
 
-`web/` holds the React + Vite UI, built into `web/dist` and embedded in the binary.
+`web/` holds the React + Vite UI, built into `web/dist` and embedded in the binary, plus the packages
+`@sealpilot/plugin-client` and `@sealpilot/ui`.
 
 ### Data (SQLite)
 
-- `settings` – key/value (rule thresholds, timezone, report time).
+App tables (`crates/sealpilot/migrations`, 0001–0016, frozen as the kernel's baseline):
+
+- `settings` – key/value: rule settings, timezone, report time, the live monitor's state (`live_state`), the VAPID
+  key, plugin installer settings.
 - `users` – one admin account (argon2 password hash); sessions in `sessions`.
-- `accounts` – exchange, label, encrypted key material, status, last sync.
-- `fills` – every fill from history sync and streams; unique per (account, exchange trade id).
+- `accounts` – exchange, label, account kind, sealed key material, IP restriction seen at the check, sync status.
+- `fills` – every fill from history sync; unique per (account, exchange trade id).
 - `income` – funding, fees, liquidation fees, transfers.
 - `trips` – round trips rebuilt from fills (open → flat), with result, fees, funding, hold time, rule tags.
-- `orders_events` – live order events (new / filled / cancelled / liquidation).
-- `positions_live` – the monitor's view of open positions (first seen, max size, last uPnL).
-- `alerts` – every alert raised and where it was sent.
-- `channels` – notification channel configs (secrets encrypted).
+- `history_jobs` – Binance's asynchronous history downloads.
+- `alerts` – every alert sent: rule, de-duplication key, the structured message and the text that was sent.
+- `channels`, `push_subscriptions` – notification channels and browser push subscriptions (secrets sealed).
+- `custom_rules`, `trial_periods`, `trade_benchmarks`, `candle_cache`, `trip_stop_cover`, `trip_notes`,
+  `position_plans` – custom rules, trials, the benchmark, and journal data.
+- `ai_usage`, `ai_notes`, `ai_precedents`, `mind_checkins`, `health_days` – AI features and health data.
+
+Kernel tables (`crates/kernel/migrations`): `kernel_event_log` and `kernel_event_cursor` (durable events),
+`kernel_audit`, `kernel_plugin_state`, `kernel_plugin_migrations`, `kernel_kv`, `kernel_hook_token` and
+`kernel_table_owner` (which plugin adopted which app table or rows). A plugin's own tables are named
+`p_<id>_*`; a SQLite authorizer keeps it inside that namespace.
 
 ### Key storage
 
-API secrets, passphrases and channel tokens are encrypted with AES-256-GCM. The data key comes from
-`SEALPILOT_MASTER_KEY` (env or a file outside `data/`). A stolen database file alone does not reveal keys.
-Users are told to bind each key to the server's IP on the exchange side.
+API secrets, passphrases, channel tokens, push subscriptions, the VAPID key and model provider keys are sealed with
+AES-256-GCM, each bound to its row by associated data. The key comes from `SEALPILOT_MASTER_KEY` (base64 or hex of
+32 bytes) or, when that is unset, from `SEALPILOT_MASTER_KEY_FILE` (default `secrets/master.key`, outside `data/`),
+which is created with mode 600 on first start; a key file readable by other users is refused. A stolen database
+file alone does not reveal keys. Plugins never receive a secret: the kernel signs exchange requests and places
+tokens into outgoing requests itself. The account form records whether the exchange reports the key as IP-restricted;
+users are told to bind each key to the server's IP.
 
-### Rules (first set)
+### Rules
 
 | Rule | Live | History |
 | --- | --- | --- |
@@ -84,44 +157,72 @@ Users are told to bind each key to the server's IP on the exchange side.
 | Liquidation / liquidation warning | ✓ | ✓ |
 | Instrument outside the user's list | ✓ | ✓ |
 
-The same rule engine runs on history ("what breaking each rule cost you") and live.
+The same engine (`sealpilot-rules`) runs on history ("what breaking each rule cost you") and live. Custom rules in
+JavaScript run in a QuickJS sandbox and can only read and alert ([docs/custom-rules.md](docs/custom-rules.md)). A
+trial period adds its own equity-floor alert.
 
-### Exchanges (first set)
+### Exchanges
 
 - OKX: swaps and futures (positions-history for full trade results, fills, bills archives for older years).
-- Binance Portfolio Margin: UM fills via the async download (years of history), income, conditional/algo orders, user stream.
-- Binance classic USDⓈ-M futures (fapi): same as above for non-PM accounts.
+- Binance Portfolio Margin: UM fills via the asynchronous download (years of history), income, conditional/algo
+  orders, user stream.
+- Binance USDⓈ-M futures (fapi): the same for non-PM accounts.
+- Bybit unified accounts, Gate USDT futures.
+- Hyperliquid: a wallet address only, no key.
 
 Notes learned the hard way:
 - OKX blocks requests without a User-Agent (Cloudflare 1010); WebSocket port 8443 is being retired (use 443);
   algo-order channels live on `/ws/v5/business`.
-- Binance returns HTTP 451 to US IPs. PM conditional-order endpoints return 404 since 2026-04; use
-  `/papi/v1/um/algo/openAlgoOrders`. Async downloads are rate-limited per month: request once, never retry blindly.
+- Binance returns HTTP 451 to US IPs (Bybit, Gate and Hyperliquid refuse some locations too). PM conditional-order
+  endpoints return 404 since 2026-04; use `/papi/v1/um/algo/openAlgoOrders`. Async downloads are rate-limited per
+  month: request once, never retry blindly.
 
 ### Notifications
 
-Telegram bot, Discord webhook, email (SMTP), browser push (Web Push / VAPID; on phones, after adding the page to the home screen),
-and WeChat through a WeCom (企业微信) group robot webhook, ServerChan (Server酱) or PushPlus.
-Personal WeChat has no official bot API, so these relays are the supported routes.
+Telegram bot, Discord webhook, email (SMTP), Resend, browser push (Web Push / VAPID; on phones, after adding the page
+to the home screen), and WeChat through a WeCom (企业微信) group robot webhook, ServerChan (Server酱) or PushPlus.
+Personal WeChat has no official bot API, so these relays are the supported routes. Channels receive the alert text
+only.
 
 ### Web UI
 
-- First run: create the admin password, then a setup wizard (add account → test key → choose rules → add a channel → send a test).
-- Dashboard: KPI tiles, equity curve, monthly bars, biggest losses, hold-time and instrument breakdowns, rule cost table.
-- Trades: filterable list; each trade shows its fills, chart, rule tags and a note.
-- Live: open positions with stop coverage and risk, open orders, today's result.
-- Alerts: history and rule settings. Channels: add, test, enable per rule.
+- First run: enter the setup token printed in the server log and create the admin password; with no account yet,
+  the app opens the Accounts page.
+- Live: open positions with stop coverage and risk, open orders, today's result, alerts and the day's closes.
+- Rules (from `rules.core`) and custom rules (from `rules.custom`), Channels (add, test, enable).
+- Dashboard: KPI tiles, equity curve, monthly bars, biggest losses, hold-time and instrument breakdowns, rule cost
+  table. Trades: filterable list; each trade shows its fills, chart, rule tags, notes and plan.
+- Trial, AI, Accounts.
+- Plugins: installed plugins (enable, configure, permissions, rollback, uninstall) and the Market tab.
 
 ### Security
 
-- Binds to `127.0.0.1` by default; expose it through your own reverse proxy with HTTPS, or a tunnel.
-- Session cookie: HttpOnly, SameSite=Strict, Secure behind HTTPS. Login rate limit.
-- No secrets in logs; API responses never return stored secrets (only "set / not set").
+- Binds to `127.0.0.1:8080` by default (`SEALPILOT_BIND`); the Docker image listens on all interfaces inside the
+  container and `docker-compose.yml` publishes it on `127.0.0.1` only. Expose it through your own reverse proxy with
+  HTTPS, or a tunnel.
+- Session cookie: HttpOnly, SameSite=Strict; Secure when `SEALPILOT_SECURE_COOKIE` is set (do so behind HTTPS).
+  Failed logins are rate-limited.
+- No secrets in logs; API responses never return stored secrets.
+- Plugins: every kernel call is checked against the manifest's permissions and audited; outbound requests are https
+  to listed hosts only, with private and loopback addresses refused after DNS; third-party packages are installed
+  only after hash, signature and import checks.
 
-## Milestones
+## Roadmap
 
-1. **Skeleton**: workspace, config, SQLite migrations, key encryption, admin login, health, Docker, CI, leak guard.
-2. **History + dashboard**: OKX and Binance sync, round trips, stats, dashboard and trades pages.
-3. **Live monitor + alerts**: streams, reconcile loop, rule engine, Telegram / Discord / email / WeCom / ServerChan / PushPlus.
-4. **Browser push, daily report, trade review notes.**
-5. **Docs and first release** (images on a registry, upgrade notes).
+Done: skeleton, history and dashboard, live monitor and alerts, browser push, daily report, journal, trial periods,
+AI features; the plugin kernel, WASM host, `sp-plugin`, signed packages and the browser sandbox (RFC 0001 P1–P3,
+P5–P7 and most of P4).
+
+Next:
+
+- [ ] **TODO: re-check every stored key's permissions on start.** Today a key is checked only when it is added; a
+      key whose permissions are widened on the exchange later is not noticed. On start (and periodically), run the
+      same `check_key` on every account and stop syncing, with an alert, any account whose key is no longer
+      read-only.
+- [ ] Deliver alerts through the `notify.*` plugins ([notify-wiring](docs/rfc/notes/notify-wiring.md)).
+- [ ] Run the live monitor's rule checks through `live.pass@1` and the rules engines
+      ([rules-wiring](docs/rfc/notes/rules-wiring.md)).
+- [ ] Exchanges, history sync, trial and benchmark as plugins (RFC 0001 P4), checked by the
+      [golden tests](docs/rfc/notes/golden-trading.md).
+- [ ] Public marketplace repository, signing key and index ([market/docs/go-live.md](market/docs/go-live.md)).
+- [ ] First tagged release (images on a registry, upgrade notes).

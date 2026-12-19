@@ -1,7 +1,9 @@
-// The trial page in the demo: a period that started 30 days before NOW, scored from the made-up trades
-// the way the server does it (counted trades, broken rules, profit factor, taker share).
-import type { RuleSettings } from "../api";
-import { NOW, TRIPS } from "./data";
+// The demo build's stand-in for sealpilot.trial's backend (gathered by web/src/demo/plugins.ts; never in the app
+// build): a period that started 30 days before NOW, scored from the made-up trades the way the server does it
+// (counted trades, broken rules, profit factor, taker share).
+import type { RuleSettings } from "../../../web/src/api";
+import type { PluginDemo } from "../../../web/src/demo/plugins";
+import { NOW, TRIPS } from "../../../web/src/demo/data";
 
 const DAY = 86_400_000;
 const METRIC_RULES = ["loss_cap", "long_hold", "add_loser", "daily_limit", "win_rush"];
@@ -80,3 +82,14 @@ export function demoTrial(rules: RuleSettings) {
   };
   return { active: { trial, card, trips }, past: [], defaults: settings };
 }
+
+const demo: PluginDemo = {
+  route(key, _q, _b, env) {
+    if (key === "GET /trial") return demoTrial(env.rules());
+    if (key.startsWith("GET /trial/")) return demoTrial(env.rules()).active;
+    if (key.startsWith("POST /trial") || key.startsWith("PUT /trial") || key.startsWith("DELETE /trial")) env.refuse();
+    return undefined;
+  },
+};
+
+export default demo;

@@ -3,7 +3,6 @@
 mod alert_sink;
 mod api;
 mod auth;
-mod bench;
 mod config;
 mod crypto;
 mod custom_rules;
@@ -13,7 +12,6 @@ mod monitor;
 mod plug;
 mod push;
 mod sync;
-mod trial;
 mod web;
 
 use axum::http::{header, HeaderValue, StatusCode};
@@ -40,7 +38,6 @@ pub const CSP: &str = "default-src 'self'; script-src 'self' 'sha256-xl18r3Hg2ck
 pub struct AppState {
     pub db: SqlitePool,
     pub sealer: crypto::Sealer,
-    pub exchange: sealpilot_exchange::Client,
     pub secure_cookie: bool,
     /// One-time token required by the first-run setup; None once an admin exists.
     pub setup_token: Mutex<Option<String>>,
@@ -123,12 +120,9 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/custom-rules",
             get(custom_rules::list).post(custom_rules::create),
         )
-        .route("/trial", get(trial::get).post(trial::create))
-        .route(
-            "/trial/{id}",
-            get(trial::get_one).put(trial::update).delete(trial::remove),
-        )
-        .route("/trial/{id}/end", post(trial::end))
+        // The trial period lives in sealpilot.trial; its old addresses stay for the browser and scripts.
+        .route("/trial", axum::routing::any(plug::trial_alias))
+        .route("/trial/{*rest}", axum::routing::any(plug::trial_alias))
         .route("/custom-rules/spec", get(custom_rules::spec))
         .route("/custom-rules/test", post(custom_rules::test))
         .route(
@@ -279,7 +273,6 @@ async fn main() -> anyhow::Result<()> {
     // Stores and delivers the rules engines' `rule.broken@1`.
     plug::rules_sink::spawn(state.clone());
     tokio::spawn(monitor::run(state.clone()));
-    tokio::spawn(bench::run(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -320,7 +313,6 @@ async fn build_state(
     Ok(Arc::new(AppState {
         db,
         sealer,
-        exchange: sealpilot_exchange::Client::new(),
         secure_cookie,
         setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
@@ -641,7 +633,13 @@ mod tests {
         .await;
         assert_eq!(v["tz_name"], "America/New_York");
         // The time zone and the 80 above both count as limit changes for the trial scorecard.
-        assert!(api::thresholds_changed_at(&state).await.is_some());
+        let at: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM settings WHERE key = 'rule_thresholds_changed_at'",
+        )
+        .fetch_optional(&state.db)
+        .await
+        .unwrap();
+        assert!(at.is_some_and(|v| v.parse::<i64>().is_ok()));
     }
 
     #[tokio::test]
@@ -2009,13 +2007,9 @@ mod tests {
         // The stop the monitor saw on a watched position.
         sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (2, 'okx', 'y', 'okx', '', 0)")
             .execute(&state.db).await.unwrap();
-        let mut lt: sealpilot_core::live::LiveTrip = serde_json::from_value(json!({
-            "key": "k", "account": 2, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "first_seen": 1,
-            "opened_ms": 1, "entry": 100.0, "mark": 100.0, "qty": 1.0, "upl": 0.0, "notional": 100.0, "last_qty": 1.0,
-            "last_upl": 0.0, "max_qty": 1.0, "max_notional": 100.0, "stop_frac": 1.0, "stop_loss": 5.0, "closed_ms": 9
-        })).unwrap();
-        lt.first_stop = Some(95.0);
-        trial::record_cover(&state, &[lt]).await;
+        // (sealpilot.trial records it from `live.pass@1`; seeded here as it writes it.)
+        sqlx::query("INSERT INTO trip_stop_cover (account_id, inst, base, dir, opened_ms, first_seen, first_full_ms, closed_ms, first_stop_px) VALUES (2, 'BTC-USDT-SWAP', 'BTC', 'long', 1, 1, NULL, 9, 95.0)")
+            .execute(&state.db).await.unwrap();
         let (_, v, _) = call(
             &app,
             "GET",

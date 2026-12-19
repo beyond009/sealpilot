@@ -343,6 +343,8 @@ fn scaffold_lints_clean_for_every_world() {
         ]);
         assert_eq!(common::code(&o), 0, "{}", common::stderr(&o));
         common::write(&dir, "Cargo.lock", "version = 4\n");
+        // What the first `sp-plugin build` creates with npm install.
+        common::write(&dir, "client/package-lock.json", "{}\n");
         let d = sp_plugin::lint::lint_path(&dir, Profile::default()).unwrap();
         let errs: Vec<_> = d.iter().filter(|x| x.is_error()).collect();
         assert!(errs.is_empty(), "{world}: {errs:?}");

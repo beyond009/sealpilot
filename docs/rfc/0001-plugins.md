@@ -1,12 +1,12 @@
 # RFC 0001: SealPilot as a small kernel plus plugins
 
-- Status: **accepted by the owner (2026-12-19)**; peer-session review in progress
-- Owner decisions:
-  - an open plugin marketplace, listed after a GitHub review;
+- Status: **accepted** (2026-12-19). Implementation is under way; the phases are in §13.
+- Decisions:
+  - an open plugin marketplace, listed after a review on GitHub;
   - plugins may ship UI code, written the DeepSeek Harness way; third-party UI runs in a sandbox;
   - the rules engine is a plugin, and the official `rules.core` is the default.
-- Readable version with the research behind it: the owner's planning page. This file is the contract.
-- Effort is not a criterion. If it can be built, it is in.
+- This file is the contract. Implementation records for individual areas are in [`notes/`](notes/).
+- In this document the *owner* is the person who runs a SealPilot instance.
 
 ## 1. Goals and non-goals
 
@@ -21,7 +21,7 @@ Goals:
 4. Secrets never enter a plugin. Every model request passes the kernel's privacy filter. The kernel has no order-placing API at all.
 5. An open marketplace:
    - a PR to the marketplace repo, pinned to a source SHA;
-   - a CI rebuild and checks, then human review; only the owner merges;
+   - a CI rebuild and checks, then human review; only the marketplace maintainers merge;
    - signed (ed25519) with a GitHub build attestation;
    - installed only after hash, signature and permission checks.
 6. Plugin UI written like DeepSeek Harness: a browser-side `apply(ctx)`, slots, `ctx.remote`. Official plugins run in the page. Third-party plugins run in a sandboxed opaque-origin iframe with the same `ctx` shape, behind a permission-checked bridge.
@@ -124,6 +124,7 @@ Durable events are appended to `kernel_event_log(seq, ts, type, version, payload
 ```toml
 id = "ai.mind"                 # [a-z0-9]+(\.[a-z0-9-]+)+ ; reserved prefixes for official only:
                                # sealpilot. exchange. llm. notify. rules. ai. journal. kernel.
+                               # health. mcp. sync. trial. bench.
 name = { zh = "心态", en = "State of mind" }
 description = { zh = "…", en = "…" }
 version = "1.3.0"
@@ -338,7 +339,8 @@ Limits:
 
 ## 12. Marketplace
 
-- **Repo**: `sealpilot-plugins`, public. The owner creates it.
+- **Repo**: `sealpilot-plugins`, public, created from the template in `market/` (go-live steps in
+  [`market/docs/go-live.md`](../../market/docs/go-live.md)).
 - **Entry**: a PR adds `plugins/<id>.toml` with `{repo, commit, version, category}`.
 - **CI**:
   - manifest lint and reserved-prefix check;
@@ -353,12 +355,12 @@ Limits:
 - **Review**:
   - a checklist on every PR;
   - two reviewers for high-risk permissions;
-  - only the owner merges.
+  - only the marketplace maintainers merge.
 - **Release**:
   - CI packs `.spx` (at most 16 MiB; the app refuses bigger packages with the same cap, `MAX_SPX_BYTES`, and a
     test holds it equal to the market's `MAX_SPX_BYTES`);
   - `actions/attest` adds build provenance;
-  - the marketplace ed25519 key, held in an environment that needs approval, signs the pack;
+  - the marketplace ed25519 key, held in a GitHub environment that needs a maintainer's approval, signs the pack;
   - the GitHub Release is created and `index.json` is updated on Pages.
 - **Install**:
   - index fetches happen only when the owner opens the market or checks for updates;
@@ -376,7 +378,7 @@ Limits:
 
 | phase | content | acceptance |
 |---|---|---|
-| P0 | this RFC; peer review | three sessions agree |
+| P0 | this RFC; review | the RFC is accepted |
 | P1 | kernel core: Ctx, effects, services, events, registry, linkme, failure isolation, test harness | property test: any mount/unmount order leaves zero effects; emit ~µs |
 | P2 | storage namespaces, KV, settings schema, routes/hooks, audit; `notify.*` migrated | channels hot-toggle; no data migration |
 | P3 | LLM gateway + `llm.*`; all AI features as plugins | no plugin can bypass label stripping and secret scan (e2e) |
@@ -386,13 +388,16 @@ Limits:
 | P7 | process plugins, `.spx`, developer mode, `plugins.lock`, rollback, MCP folded in | install → run → upgrade → rollback → uninstall-with-data |
 | P8 | marketplace repo template, CI pipeline, signing, index/revocation, Market tab | the hostile test plugin is stopped by CI; full submit-to-revoke loop works |
 
-## 14. Ownership
+## 14. Changing this RFC
 
-| area | owner session |
-|---|---|
-| kernel, wasm host, guest SDK, marketplace, LLM gateway, `ai.*`, `llm.*`, `health.*`, `mcp.*` | AI session |
-| `exchange.*`, `rules.*`, `trial`, `bench`, `sync.*`, `notify.*` | trading-system session |
-| `journal.*` | journal session |
-| web shell, plugin manager page and `@sealpilot/ui` visuals | UI session |
+A change to the kernel API (§3), the manifest (§4), permissions (§5), events (§6), services (§7) or slots (§8) is
+made in this file in the same pull request as the code. Additions are preferred; a change of meaning needs a new
+version of the event, service or API major.
 
-Kernel API changes need agreement from all sessions.
+The implementation notes record how each area was built:
+
+- [kernel additions for notification channels](notes/kernel-notify-additions.md);
+- [how the notification plugins connect to the app](notes/notify-wiring.md);
+- [kernel additions for trading](notes/kernel-trading-additions.md);
+- [how the live monitor connects to the rules engines](notes/rules-wiring.md);
+- [golden tests of the trading core](notes/golden-trading.md).

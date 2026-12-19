@@ -39,7 +39,7 @@ cd acme-heatmap
 ```
 
 - The id must be `[a-z0-9]+(\.[a-z0-9-]+)+` and outside the reserved prefixes (`sealpilot.` `exchange.` `llm.`
-  `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.`). Use your own namespace.
+  `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.`). Use your own namespace.
 - `--world` picks what the plugin is:
 
   | world | exports | typical use |
@@ -61,15 +61,21 @@ acme-heatmap/
   rust-toolchain.toml   exact toolchain, so the marketplace can rebuild byte for byte
   src/lib.rs            Plugin impl + the world's trait + export_<world>!
   i18n/{en,zh}.json
-  client/               (with --client) definePlugin(...) entry and an esbuild script
+  client/               (with --client) definePlugin(...) entry, package.json and build.mjs (esbuild)
 ```
 
-The scaffold's `Cargo.toml` takes the guest SDK from GitHub. To build against a local checkout instead, point it at
-the path:
+The scaffold's `Cargo.toml` takes the guest SDK from GitHub (`git = "https://github.com/beyond009/sealpilot"`);
+`Cargo.lock` pins the commit. To develop against a local checkout of SealPilot instead, for example to try SDK
+changes that are not on GitHub yet, pass `--sdk-path` with the repository root or its `crates/plugin-guest`:
 
-```toml
-sealpilot-plugin = { path = "/path/to/sealpilot/crates/plugin-guest" }
+```sh
+sp-plugin new acme.heatmap --world analyzer --sdk-path ~/src/sealpilot
 ```
+
+That writes `sealpilot-plugin = { path = "<absolute path>/crates/plugin-guest" }`, with the git line to switch back to
+in a comment. A local path is for development only: the marketplace rebuilds from your repository alone, so
+`sp-plugin lint` warns about it (`build/path-dependency`). Before publishing, restore the git dependency and run
+`cargo update -p sealpilot-plugin`. You can also switch an existing project by editing that one line.
 
 ## 4. The WASM guest
 
@@ -134,11 +140,13 @@ A third-party browser part runs in `<iframe sandbox="allow-scripts">` with an op
 `connect-src 'none'`: it cannot read cookies, call the API directly or reach the network. It talks to the host over
 a `postMessage` bridge, which checks every operation against the manifest: slots need `[permissions] ui`,
 `ctx.remote.call` needs the method in `[client] remote` and can only reach `/api/p/<id>/rpc/`, events need
-`[events] listen`. React and `@sealpilot/ui` are provided by the host; mark them external in your bundle (the scaffold
-does).
+`[events] listen`. React, `@sealpilot/ui` and `@sealpilot/plugin-client` are provided by the sandbox runtime
+(`globalThis.__sealpilot.modules`), not bundled. The frame loads your bundle from a `blob:` URL, where a bare
+`import "react"` cannot resolve, so a plain esbuild `--external` is not enough: the scaffold's `client/build.mjs`
+maps those imports to the runtime's copies and compiles JSX with the automatic runtime.
 
-Slots in v1: `nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `settings.section`,
-`plugins.detail.section`, `plugins.detail.badge`, `alert.action`, `accounts.exchange`.
+Slots in v1: `nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `live.position`,
+`live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`, `trial.section`, `accounts.exchange`.
 
 ## 6. Permissions
 
@@ -171,7 +179,6 @@ Rules worth knowing before you design a plugin:
 
 ```sh
 cargo generate-lockfile                           # once; commit Cargo.lock
-(cd client && npm install)                        # once, with --client; commit client/package-lock.json
 sp-plugin build .                                 # pinned toolchain, reproducible → target/sp-plugin/plugin.wasm
 sp-plugin lint .                                  # manifest, permissions, licence, migrations, client bundle
 sp-plugin inspect target/sp-plugin/plugin.wasm --manifest plugin.toml
@@ -180,8 +187,10 @@ sp-plugin test acme.heatmap-0.1.0.spx             # hostile-behaviour suite and 
 ```
 
 `build` uses the toolchain in `rust-toolchain.toml` (rustup installs it on first use) and, with `client/`, runs
-`npm ci` and `npm run build` there; it refuses to run without `client/package-lock.json`. Pass `--skip-client` to
-build only the component. `test` exits 0 when both suites pass.
+`npm ci` and `npm run build` there. On the first build of a new project there is no `client/package-lock.json` yet:
+`build` says so, runs `npm install --ignore-scripts` to create it, then builds. Commit the lockfile; later builds
+and the marketplace use `npm ci` with exactly those versions, and `lint` reports a missing one as
+`client/lockfile`. Pass `--skip-client` to build only the component. `test` exits 0 when both suites pass.
 
 ## 8. Install it in your SealPilot
 

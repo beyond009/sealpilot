@@ -77,7 +77,8 @@ SealPilot is a small core plus plugins. Every plugin can be switched on and off 
 | **Daily report** | At a time you choose: the day's realized result, closed trades and the rules they broke, positions without a full stop, the day's alerts. |
 | **Kernel** | Identity, sealed secrets, storage, the trade data, events, permissions and an audit log, shared by every plugin. |
 
-Exchanges, rules, journal and trial are still part of the core; they move into plugins next (see [roadmap](#roadmap)).
+Exchanges, history sync and trial are still part of the core, and the live monitor still runs the rule checks and
+delivers alerts itself; they move onto plugins next (see [roadmap](#roadmap)).
 
 ### Built-in plugins
 
@@ -264,9 +265,12 @@ screenshot above uses the demo's sample index. The template and the review rules
 Following the phases in [RFC 0001](docs/rfc/0001-plugins.md#13-phases-and-acceptance):
 
 - [x] Kernel, effects, services, events, storage namespaces, audit
-- [x] Notifications, model providers, AI features, MCP and health as built-in plugins
+- [x] Model providers, AI features, MCP, health and the journal (notes, tags, plans) as built-in plugins
+- [x] Rules engines (`rules.core`, `rules.custom`) and notification channels (`notify.*`) as built-in plugins
 - [x] WASM host, guest SDK, `sp-plugin`, signed `.spx` packages, process plugins, browser sandbox
-- [ ] Exchanges, rules, journal, trial and history sync as plugins
+- [ ] Live monitor and alert delivery running through the rules and notification plugins
+- [ ] Exchanges, trial and history sync as plugins
+- [ ] Re-check stored keys for read-only permissions on every start (today: when a key is added)
 - [ ] Public marketplace repository, signing key and index
 - [ ] More exchanges and more AI tools as WASM plugins
 

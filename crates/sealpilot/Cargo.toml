@@ -28,6 +28,8 @@ sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
 sealpilot-plugin-exchange-all = { path = "../../plugins/exchange-all" }
 sealpilot-plugin-sync-history = { path = "../../plugins/sync-history" }
+sealpilot-plugin-trial = { path = "../../plugins/trial" }
+sealpilot-plugin-bench = { path = "../../plugins/bench" }
 sealpilot-plugin-rules-core = { path = "../../plugins/rules-core" }
 sealpilot-plugin-rules-custom = { path = "../../plugins/rules-custom" }
 sealpilot-plugin-notify-all = { path = "../../plugins/notify-all" }

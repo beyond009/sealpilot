@@ -40,10 +40,10 @@ type CoverRow = (
     Option<f64>,
 );
 
-/// Build the app on an empty database, with every exchange base URL pointing at the mock.
+/// Build the app on an empty database, with the exchanges' hosts pointing at the mock.
 pub async fn start(dir: &std::path::Path, mock_url: &str) -> Arc<AppState> {
     let db = crate::open_db(&dir.join("golden.db")).await.unwrap();
-    let mut state = crate::build_state(
+    let state = crate::build_state(
         db,
         crate::crypto::Sealer::new(&[7; 32]),
         false,
@@ -52,20 +52,6 @@ pub async fn start(dir: &std::path::Path, mock_url: &str) -> Arc<AppState> {
     )
     .await
     .unwrap();
-    let ex = &mut Arc::get_mut(&mut state)
-        .expect("nothing holds the state yet")
-        .exchange;
-    for base in [
-        &mut ex.okx_base,
-        &mut ex.binance_spot_base,
-        &mut ex.binance_papi_base,
-        &mut ex.binance_fapi_base,
-        &mut ex.bybit_base,
-        &mut ex.gate_base,
-        &mut ex.hyperliquid_base,
-    ] {
-        *base = mock_url.to_string();
-    }
     // The exchange plugins reach the exchanges through the kernel's egress: send their hosts to the mock.
     state.plug.exchange_mock.set(mock_url.to_string()).unwrap();
     crate::plug::ready(&state).await;
@@ -303,7 +289,15 @@ pub async fn end_trial(h: &Harness, id: i64) -> Value {
 
 /// One pass of the random-entry benchmark (candles come from the mock's OKX market).
 pub async fn bench_pass(h: &Harness) {
-    crate::bench::pass(&h.state).await;
+    // sealpilot.bench's "compare now": one pass, as its background job runs it.
+    let (st, v) = call(
+        h,
+        "POST",
+        "/api/p/sealpilot.bench/rpc/pass",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, 200, "bench pass: {v}");
 }
 
 pub async fn bench_rows(h: &Harness) -> Value {
@@ -341,7 +335,10 @@ pub async fn stream_message(
         "binance" => stream::binance_events(raw).map_err(|e| e.to_string()),
         "bybit" => Ok(bybit::bybit_events(raw)),
         "gate" => {
-            let m = h.state.exchange.gate_multipliers().await.unwrap();
+            // Gate's contract sizes, from the mock, as exchange.gate reads them.
+            let mut c = sealpilot_exchange::Client::new();
+            c.gate_base = h.state.plug.exchange_mock.get().unwrap().clone();
+            let m = c.gate_multipliers().await.unwrap();
             Ok(gate::gate_events(raw, &m))
         }
         "hyperliquid" => Ok(hyperliquid::hl_events(raw)),
@@ -390,8 +387,8 @@ pub async fn monitor_state(h: &Harness, after_id: i64) -> (Value, i64) {
             .fetch_optional(&h.state.db)
             .await
             .unwrap();
-    // The rules' memory moved into the engines' storage (rules.core: sent keys, last win, daily stop;
-    // rules.custom: its sent keys): shown as part of the monitor's state, as before.
+    // The rules' memory moved into the plugins' storage (rules.core: sent keys, last win, daily stop;
+    // rules.custom: its sent keys; sealpilot.trial: equity-floor reminders): shown as the monitor's state, as before.
     let live_state = live_state.map(|ls| {
         let v: Value = serde_json::from_str(&ls).unwrap();
         let kv = |plugin: &str, key: &str| {
@@ -424,6 +421,19 @@ pub async fn monitor_state(h: &Harness, after_id: i64) -> (Value, i64) {
                 .flatten()
             {
                 sent.insert(k.clone(), t.clone());
+            }
+            // sealpilot.trial's equity-floor reminders (`floor_sent/<account>`).
+            let floor: Vec<(String, String)> = sqlx::query_as(
+                "SELECT key, value FROM kernel_kv WHERE plugin = 'sealpilot.trial' AND key LIKE 'floor_sent/%'",
+            )
+            .fetch_all(&h.state.db)
+            .await
+            .unwrap();
+            for (k, t) in floor {
+                sent.insert(
+                    format!("equity_floor|{}", &k["floor_sent/".len()..]),
+                    serde_json::from_str(&t).unwrap(),
+                );
             }
             if let Some(c) = &core {
                 v["last_win"] = c["last_win"].clone();

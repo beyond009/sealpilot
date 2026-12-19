@@ -139,16 +139,13 @@ pub struct KernelConfig {
     /// The app's trade storage, write side; `sync.history` writes through `Ctx::trade_writer`
     /// (`write:trades`).
     pub trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
-    /// The app's clock, ms since the epoch (`Ctx::now_ms`). Tests fix it.
-    pub clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// The time plugins read through `Ctx::now_ms`, ms since the epoch. The app's clock (a test may fix it).
+    pub clock: fn() -> i64,
 }
 
 /// The system clock, ms since the epoch.
-pub fn system_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+pub fn system_clock() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 impl KernelConfig {
@@ -173,7 +170,7 @@ impl KernelConfig {
             journal: None,
             ws: Arc::new(crate::ws::TungsteniteWs),
             trade_writer: None,
-            clock: Arc::new(system_now_ms),
+            clock: system_clock,
         }
     }
 }
@@ -266,7 +263,7 @@ pub struct Kernel {
     pub(crate) journal: Option<Arc<dyn crate::journal::JournalStore>>,
     pub(crate) ws: Arc<dyn crate::ws::WsTransport>,
     pub(crate) trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
-    pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    pub(crate) clock: fn() -> i64,
     reconcile: Arc<Notify>,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
@@ -1026,7 +1023,13 @@ impl Kernel {
             let payload = payload.clone();
             let key = key.clone();
             let weak = self.me.clone();
+            // Durable events (the logged ones) reach each listener in log order.
+            let ticket = seq.map(|_| l.order.ticket());
             let h = l.ctx.shared.clone().spawn_tracked(async move {
+                if let Some(t) = ticket {
+                    l.order.wait(t).await;
+                }
+                let _served = ticket.map(|_| Served(&l.order));
                 if l.ctx.is_disposed() {
                     return;
                 }
@@ -1341,5 +1344,14 @@ impl Kernel {
     /// The app database pool.
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+}
+
+/// Serves the next ticket when a durable handler finishes (or its task is dropped).
+struct Served<'a>(&'a crate::bus::InOrder);
+
+impl Drop for Served<'_> {
+    fn drop(&mut self) {
+        self.0.done();
     }
 }

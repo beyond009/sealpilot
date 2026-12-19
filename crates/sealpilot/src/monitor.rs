@@ -49,7 +49,6 @@ pub struct LiveView {
 struct Acc {
     id: i64,
     label: String,
-    kind: String,
     /// The account as its exchange adapter sees it.
     ex: ExchangeAccount,
 }
@@ -69,7 +68,6 @@ async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
             },
             id,
             label,
-            kind,
         })
         .collect())
 }
@@ -179,6 +177,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     // One pass: track the positions, let the rules engines check it (`live.pass@1`: rules.core, rules.custom),
     // then move the trips on. The engines' alerts come back as `rule.broken@1` (plug::rules_sink).
     ls.day = day;
+    let collecting = crate::plug::rules_sink::Collecting::start();
     let mut engines = state.kernel.subscribe();
     let tracked = sealpilot_core::live::track(&mut ls, &snap);
     crate::plug::rules_sink::live_pass(
@@ -189,8 +188,6 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     let pass_broken = crate::plug::rules_sink::take(&mut engines);
     sealpilot_core::live::advance(&mut ls, &snap);
     let closed = tracked.closed;
-    // What the monitor still alerts on itself: the trial's equity floor (below).
-    let mut alerts: Vec<Alert> = Vec::new();
     if prev_day != 0 && ls.day != prev_day {
         crate::plug::emit::day_closed(
             state,
@@ -242,7 +239,6 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
             }
         }
     }
-    crate::trial::record_cover(state, &closed).await;
     ls.pending.extend(closed);
     let pending = std::mem::take(&mut ls.pending);
     for t in pending {
@@ -281,7 +277,6 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     }
     // For the custom-rule test's "current account" mode (rules.custom runs the rules on `live.pass@1`).
     crate::custom_rules::remember(&snap);
-    alerts.extend(equity_floor(state, &accs, &mut ls, &rules, now).await);
     save_state(state, &ls).await?;
     let streams = {
         let s = state.monitor.streams.lock().expect("streams lock");
@@ -301,16 +296,23 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         streams,
     });
     // The engines' alerts in the order the monitor always sent them: the pass's rules, the closes, the owner's
-    // own rules; then the equity floor.
+    // own rules, then the trial's equity floor (sealpilot.trial, on `live.pass@1`).
     let close_broken = crate::plug::rules_sink::take(&mut engines);
-    let (custom, core): (Vec<_>, Vec<_>) =
-        pass_broken.into_iter().partition(|b| b.rule_id == "custom");
-    for b in core.iter().chain(&close_broken).chain(&custom) {
+    let stage = |b: &sealpilot_kernel::events::RuleBroken| match b.rule_id.as_str() {
+        "custom" => 2,
+        "equity_floor" => 3,
+        _ => 0,
+    };
+    let mut ordered: Vec<(u8, &sealpilot_kernel::events::RuleBroken)> = pass_broken
+        .iter()
+        .map(|b| (stage(b), b))
+        .chain(close_broken.iter().map(|b| (1, b)))
+        .collect();
+    ordered.sort_by_key(|(n, _)| *n);
+    for (_, b) in ordered {
         crate::plug::rules_sink::store_and_send(state, b).await;
     }
-    send(state, &rules, alerts.clone()).await;
-    // After storing: the rule sink skips a `rule.broken` whose alert is already stored.
-    crate::plug::emit::rules(state, &alerts, &names).await;
+    drop(collecting);
     for p in prompts {
         crate::alert_sink::deliver(state, "SealPilot", &p).await;
     }
@@ -336,78 +338,25 @@ fn record_close(ls: &mut LiveState, t: &LiveTrip, pnl: Option<f64>, liquidated: 
     ls.closed.retain(|c| closed_ms - c.closed_ms < KEEP_MS);
 }
 
-/// The trial's equity floor: total equity of its OKX accounts, read at most once a minute. Repeats
-/// every reminder interval while equity stays at or below the floor.
-async fn equity_floor(
-    state: &AppState,
-    accs: &[Acc],
-    ls: &mut LiveState,
-    rules: &RuleSettings,
-    now: i64,
-) -> Vec<Alert> {
-    static LAST: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
-    let Some(spec) = crate::trial::active_spec(state).await else {
-        return Vec::new();
-    };
-    let Some(floor) = spec.settings.equity_floor_usd else {
-        return Vec::new();
-    };
-    {
-        let mut last = LAST.lock().expect("equity check lock");
-        if now - *last < 60_000 {
-            return Vec::new();
-        }
-        *last = now;
-    }
-    let remind = (rules.remind_min * 60_000.0) as i64;
-    let mut out = Vec::new();
-    for a in accs
-        .iter()
-        .filter(|a| a.kind == "okx" && (spec.accounts.is_empty() || spec.accounts.contains(&a.id)))
-    {
-        let equity = match adapter(state, a).map(|ad| (ad, a)) {
-            Ok((ad, a)) => ad.equity(&a.ex).await.map_err(|e| format!("{e:#}")),
-            Err(e) => Err(e),
-        };
-        let equity = match equity {
-            Ok(Some(x)) => x,
-            Ok(None) => continue,
-            Err(e) => {
-                tracing::warn!("reading the equity of account {}: {e}", a.id);
-                continue;
-            }
-        };
-        let key = format!("equity_floor|{}", a.id);
-        if equity > floor {
-            ls.sent.remove(&key);
-            continue;
-        }
-        if ls.sent.get(&key).is_some_and(|t| now - t < remind) {
-            continue;
-        }
-        ls.sent.insert(key.clone(), now);
-        out.push(Alert {
-            rule: "equity_floor".into(),
-            key,
-            ts: now,
-            message: Message::EquityFloor {
-                account: a.label.clone(),
-                equity,
-                floor,
-            },
-        });
-    }
-    out
-}
-
-/// Store alerts and push them to every enabled channel.
 /// Store alerts and push them to every enabled channel. With AI alert advice on, `ai.alert-advice` (on
 /// `rule.broken`) sends advice as a second message: the alert itself is never held up.
 pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert>) {
     for a in alerts {
         let mut text = render(&a.message, &rules.alert_lang);
-        if let Some(n) = crate::trial::nth_violation(state, &a).await {
-            text = crate::trial::with_count(&text, n, &rules.alert_lang);
+        // Plugins may add to the text (sealpilot.trial numbers the rules broken this period).
+        let r = sealpilot_kernel::events::AlertRender {
+            text: text.clone(),
+            lang: rules.alert_lang.clone(),
+            context: serde_json::json!({
+                "key": a.key,
+                "ts": a.ts,
+                "rule": a.rule,
+                "account": crate::plug::emit::account_of_key(&a.key),
+            }),
+        };
+        match state.kernel.run_waterfall(r).await {
+            Ok(r) => text = r.text,
+            Err(e) => tracing::warn!("alert.render: {e:#}"),
         }
         let id =
             sqlx::query("INSERT INTO alerts (ts, rule, key, message, text) VALUES (?, ?, ?, ?, ?)")
@@ -509,9 +458,16 @@ pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64)
         text.push_str("\n\n");
         text.push_str(&line);
     }
-    if let Some(line) = crate::trial::report_line(state, &rules.alert_lang).await {
-        text.push_str("\n\n");
-        text.push_str(&line);
+    // Sections from plugins (sealpilot.trial's line), in their order.
+    let mut sections = state
+        .kernel
+        .services_of::<dyn sealpilot_kernel::ReportSection>();
+    sections.sort_by_key(|(_, s)| s.order());
+    for (_, s) in sections {
+        if let Some(line) = s.section(now, &rules.alert_lang).await {
+            text.push_str("\n\n");
+            text.push_str(&line);
+        }
     }
     Ok(text)
 }
@@ -580,11 +536,18 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
     let now = now_ms();
     let mut alerts = Vec::new();
     // Liquidation fills, near liquidation and risk levels are rules: the engines check `account.event@1`.
+    let collecting = crate::plug::rules_sink::Collecting::start();
     let mut engines = state.kernel.subscribe();
-    crate::plug::rules_sink::account_event(state, account, now, &e).await;
+    // A balance change from a stream is not passed on: it kicks the next pass (below), which is where the
+    // trial's equity floor has always been checked. (`AccountChanged` events come from adding or removing an
+    // account.)
+    if !matches!(e, Event::AccountChanged) {
+        crate::plug::rules_sink::account_event(state, account, now, &e).await;
+    }
     for b in crate::plug::rules_sink::take(&mut engines) {
         crate::plug::rules_sink::store_and_send(state, &b).await;
     }
+    drop(collecting);
     // Order updates are a notification the owner asked for, not a rule. A liquidation fill is the rules' alert.
     match &e {
         Event::Order(o) if o.liquidation && matches!(o.status.as_str(), "filled" | "partial") => {}

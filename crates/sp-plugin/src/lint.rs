@@ -118,8 +118,23 @@ pub fn lint_files(files: &Files, origin: Origin, profile: Profile) -> Vec<Diagno
                 .in_file("Cargo.lock"),
             );
         }
-        if !files.contains_key("Cargo.toml") {
-            d.push(Diagnostic::error("build/cargo", "Cargo.toml not found").in_file("Cargo.toml"));
+        match files.get("Cargo.toml") {
+            None => d.push(
+                Diagnostic::error("build/cargo", "Cargo.toml not found").in_file("Cargo.toml"),
+            ),
+            Some(raw) => d.extend(check_path_dependencies(&String::from_utf8_lossy(raw))),
+        }
+        if files.contains_key("client/package.json")
+            && !files.contains_key("client/package-lock.json")
+        {
+            d.push(
+                Diagnostic::error(
+                    "client/lockfile",
+                    "client/package-lock.json is missing; `sp-plugin build` creates it with npm install. \
+                     Commit it: the marketplace builds the bundle with `npm ci`",
+                )
+                .in_file("client/package-lock.json"),
+            );
         }
     }
     if origin == Origin::Package && m.kind == Kind::Wasm {
@@ -140,6 +155,58 @@ pub fn lint_files(files: &Files, origin: Origin, profile: Profile) -> Vec<Diagno
     d.extend(check_migrations(files, &m));
     d.extend(check_i18n(files));
     d.extend(check_client(files, &m, origin));
+    d
+}
+
+/// Dependencies on a local path (`sp-plugin new --sdk-path`, or a hand edit) build here but not in the
+/// marketplace, which rebuilds from the plugin's repository alone. Paths inside the project are fine.
+fn check_path_dependencies(cargo_toml: &str) -> Vec<Diagnostic> {
+    let Ok(v) = cargo_toml.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let mut tables: Vec<&toml::Table> = Vec::new();
+    let kinds = ["dependencies", "build-dependencies", "dev-dependencies"];
+    for k in kinds {
+        if let Some(t) = v.get(k).and_then(|t| t.as_table()) {
+            tables.push(t);
+        }
+    }
+    for t in v
+        .get("target")
+        .and_then(|t| t.as_table())
+        .into_iter()
+        .flat_map(|t| t.values())
+    {
+        for k in kinds {
+            if let Some(t) = t.get(k).and_then(|t| t.as_table()) {
+                tables.push(t);
+            }
+        }
+    }
+    let mut d = Vec::new();
+    for t in tables {
+        for (name, dep) in t {
+            let Some(path) = dep.get("path").and_then(|p| p.as_str()) else {
+                continue;
+            };
+            let p = Path::new(path);
+            let outside = p.is_absolute()
+                || p.components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir));
+            if outside {
+                d.push(
+                    Diagnostic::warning(
+                        "build/path-dependency",
+                        format!(
+                            "dependency `{name}` is a local path ({path}); the marketplace rebuilds from your \
+                             repository alone, so use a git or crates.io source before publishing"
+                        ),
+                    )
+                    .in_file("Cargo.toml"),
+                );
+            }
+        }
+    }
     d
 }
 

@@ -214,7 +214,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
       <TagStats journal={journal} rows={shown} />
       {wanted && <p className="banner">{tries >= SYNC_RETRIES ? t("tradeNotFound") : t("tradeSyncing")}</p>}
       <div className="filters">
-        <input placeholder={t("notesSearch")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder={t(journal.notesOn ? "notesSearch" : "search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={rule} onChange={(e) => setRule(e.target.value)}>
           <option value="">{t("rule")}: —</option>
           <option value="any">{t("anyRule")}</option>

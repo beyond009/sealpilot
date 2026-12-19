@@ -185,7 +185,19 @@ pub async fn store_account(
         .bind(id)
         .execute(&s.db)
         .await?;
+    account_changed(s, id).await;
     Ok((id, check))
+}
+
+/// `account.event@1` (`AccountChanged`): an account was added or removed (sealpilot.trial checks its equity floor).
+async fn account_changed(s: &AppState, id: i64) {
+    crate::plug::rules_sink::account_event(
+        s,
+        id,
+        now_ms(),
+        &sealpilot_exchange::stream::Event::AccountChanged,
+    )
+    .await;
 }
 
 pub async fn delete_account(
@@ -202,6 +214,7 @@ pub async fn delete_account(
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such account"));
     }
     s.plug.labels.refresh(&s.db).await;
+    account_changed(&s, id).await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -273,16 +286,6 @@ pub async fn load_rules(s: &AppState) -> Result<RuleSettings, ApiError> {
         r.tz_offset_min = o;
     }
     Ok(r)
-}
-
-/// When the limits a trial reads from the rules (and where the day is cut) last changed.
-pub async fn thresholds_changed_at(s: &AppState) -> Option<i64> {
-    let v: String =
-        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'rule_thresholds_changed_at'")
-            .fetch_optional(&s.db)
-            .await
-            .ok()??;
-    v.parse().ok()
 }
 
 /// Save the rules; note the time if a limit the trial scorecard uses, or the day's cut, changed.

@@ -1,0 +1,36 @@
+id = "sealpilot.trial"
+name = { zh = "验证期", en = "Trial period" }
+description = { zh = "设定一段验证期：记分卡看规则守住没有、有没有优势；止损是否按时、权益下限提醒、每日报告里的一行。", en = "A trial period: a scorecard of the rules kept and the edge shown, stop timing, an equity-floor alert and a line in the daily report." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[inject]
+# bench: the random-entry comparison; exchange: equity for the floor alert; locale: the owner's zone.
+optional = ["bench", "exchange", "locale"]
+
+[permissions]
+# Trips and the live passes (stop timing), the rule limits the scorecard reads, sent alerts (to number broken
+# rules from where a running period started), and the account list (equity floor). No labels.
+read = ["trades", "rules", "alerts", "accounts"]
+routes = ["api"]
+ui = ["nav.page"]
+
+[events]
+listen = ["live.pass@1", "rule.broken@1", "trade.closed@1", "account.event@1"]
+# The equity-floor alert.
+emit = ["rule.broken@1"]
+# Numbers a broken rule in the alert text: "(broken rule #3 this period)".
+waterfall = ["alert.render@1"]
+
+[provides]
+services = ["report-section:trial"]
+
+[storage]
+# The app's tables from migrations 0007, 0008 and 0012, taken over in place: no data moves.
+adopt = ["trial_periods", "trip_stop_cover"]
+
+[client]
+entry = "client/index.tsx"

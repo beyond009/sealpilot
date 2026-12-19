@@ -491,6 +491,7 @@ impl Ctx {
                 id,
                 ctx: self.clone(),
                 f,
+                order: Default::default(),
             },
         );
         let weak = self.kernel.clone();
@@ -634,13 +635,6 @@ impl Ctx {
         EgressClient::new(self.clone())
     }
 
-    /// The app's clock, ms since the epoch (fixed in tests). Use it instead of the system time.
-    pub fn now_ms(&self) -> i64 {
-        self.kernel()
-            .map(|k| k.now_ms())
-            .unwrap_or_else(|_| crate::kernel::system_now_ms())
-    }
-
     /// WebSocket egress with the same rules as [`Ctx::http`] (`wss://` to `net:` hosts only).
     pub fn ws(&self) -> crate::ws::WsClient {
         crate::ws::WsClient::new(self.clone())
@@ -759,6 +753,15 @@ impl Ctx {
         self.route(
             axum::Router::new().route(&format!("/rpc/{method}"), axum::routing::post(handler)),
         )
+    }
+
+    /// The time now, ms since the epoch, from the app's clock (`KernelConfig::clock`). Plugins read the time here
+    /// rather than from the system, so the app (or a test) decides what "now" is.
+    pub fn now_ms(&self) -> i64 {
+        match self.kernel.upgrade() {
+            Some(k) => (k.clock)(),
+            None => crate::kernel::system_clock(),
+        }
     }
 
     /// The plugin's audit trail.

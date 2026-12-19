@@ -45,6 +45,11 @@ enum Cmd {
         /// Allow reserved id prefixes (official plugins only).
         #[arg(long)]
         official: bool,
+        /// Take the guest SDK from a local SealPilot checkout (the repository root or
+        /// crates/plugin-guest) instead of GitHub. For development only: switch back to
+        /// the git dependency before publishing.
+        #[arg(long, value_name = "DIR")]
+        sdk_path: Option<PathBuf>,
     },
     /// Static checks on a plugin directory, plugin.toml or .spx.
     Lint {
@@ -456,7 +461,9 @@ fn run(cli: Cli) -> Result<i32> {
             license,
             repository,
             official,
+            sdk_path,
         } => {
+            let local_sdk = sdk_path.is_some();
             let d = scaffold::create(&scaffold::NewOptions {
                 id,
                 world,
@@ -466,12 +473,23 @@ fn run(cli: Cli) -> Result<i32> {
                 license,
                 repository,
                 official,
+                sdk_path,
             })?;
             println!("created {}", d.display());
             println!(
                 "next: cd {} && cargo generate-lockfile && sp-plugin build . && sp-plugin lint .",
                 d.display()
             );
+            if client {
+                println!(
+                    "      the first build creates client/package-lock.json with npm install; commit it"
+                );
+            }
+            if local_sdk {
+                println!(
+                    "note: the guest SDK is a local path; switch to the git dependency before publishing"
+                );
+            }
             Ok(0)
         }
         Cmd::Lint {

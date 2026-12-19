@@ -1,9 +1,16 @@
-# Wiring note: `notify.*` built-in plugins into the app (P2)
+# How the `notify.*` plugins connect to the app (P2)
 
-For the coordinator. This branch adds the eight channel plugins and the kernel facilities they need. It does
-**not** touch `crates/sealpilot`. Below is every change the app needs, in order. Each step is safe on its own.
-No data moves: the plugins read the existing `channels`, `push_subscriptions` and `settings` rows in place,
-sealed exactly as the app sealed them (contexts `channel:<id>`, `push:<id>`, `vapid`).
+The eight notification channels are built-in plugins (`plugins/notify-*`, linked together by
+`plugins/notify-all`), and the kernel facilities they need are described in
+[kernel-notify-additions.md](kernel-notify-additions.md). This note records how the app (`crates/sealpilot`)
+hands delivery over to them: what it links, which secrets it serves, which events it emits and which of its
+routes become thin wrappers over plugin rpc.
+
+**Status.** The plugins and the kernel side are implemented and tested. The app side below is the integration
+design; until it is applied, the app still delivers through its own channel code (`monitor::deliver` with
+`sealpilot_notify::HttpChannel` and `push::send_to`). Each step is safe on its own, and none moves data: the
+plugins read the existing `channels`, `push_subscriptions` and `settings` rows in place, sealed exactly as the
+app sealed them (contexts `channel:<id>`, `push:<id>`, `vapid`).
 
 | plugin | crate | adopts | secret attached by the kernel as | rpc (`POST /api/p/<id>/rpc/<m>`) |
 |---|---|---|---|---|
@@ -16,7 +23,7 @@ sealed exactly as the app sealed them (contexts `channel:<id>`, `push:<id>`, `va
 | `notify.email` | `plugins/notify-email` | `kind='email'` | SMTP password, via the kernel SMTP facility | `test`, `channels` |
 | `notify.webpush` | `plugins/notify-webpush` | `push_subscriptions`, `settings` row `vapid` | Web Push: kernel encrypts and signs | `test`, `channels`, `key` |
 
-All of them are `default = "on"`, so after wiring, nothing changes for the owner until they turn one off.
+All of them are `default = "on"`, so once they are connected nothing changes for the owner until they turn one off.
 
 ## 1. Link the plugins
 
@@ -147,8 +154,8 @@ async fn plugin_rpc(s: &AppState, plugin: &str, method: &str, body: Value) -> Re
 ```
 
 (`Kernel::router` checks the session with the app's `SessionCheck`. For this internal call, either forward the
-incoming request's `Cookie` header, or add a kernel-level `call_rpc` later. A direct call that skips HTTP is a
-small kernel addition I left out to avoid touching `http.rs` while it was being changed.)
+incoming request's `Cookie` header, or add a kernel-level `call_rpc`. A direct call that skips HTTP would be a
+small kernel addition; it is not part of the kernel yet.)
 
 Then:
 

@@ -41,6 +41,11 @@ function PrecCard({ item, preview }: { item: PrecItem; preview?: boolean }) {
   const t = useT();
   const r = item.result;
   const enough = r.similar >= 8;
+  // A preset tag ("chase") reads in the page's language; the reader's own tags as written.
+  const tagName = (tag: string) => {
+    const s = t(`tag_${tag}`);
+    return s === `tag_${tag}` ? tag : s;
+  };
   const verdict = !enough ? "thin" : r.bad ? "bad" : "ok";
   return (
     <article className={`prec-card prec-${verdict}`}>
@@ -81,7 +86,7 @@ function PrecCard({ item, preview }: { item: PrecItem; preview?: boolean }) {
       ) : (
         <p className="muted small">{t("aiPrecThinText", { n: r.similar })}</p>
       )}
-      {r.top_tag && <p className="small">{t("aiPrecTag", { n: r.top_tag[1], tag: r.top_tag[0] })}</p>}
+      {r.top_tag && <p className="small">{t("aiPrecTag", { n: r.top_tag[1], tag: tagName(r.top_tag[0]) })}</p>}
       {r.quote && <blockquote className="prec-quote">{r.quote}</blockquote>}
       {item.text && item.text.includes("💡") && <p className="small prec-tip">💡 {item.text.split("💡").pop()?.trim()}</p>}
     </article>
