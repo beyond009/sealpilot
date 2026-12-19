@@ -66,6 +66,13 @@ pub async fn start(dir: &std::path::Path, mock_url: &str) -> Arc<AppState> {
     ] {
         *base = mock_url.to_string();
     }
+    // sealpilot.bench reads public OKX candles through the kernel's egress: send www.okx.com to the mock.
+    let port: u16 = mock_url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse().ok())
+        .expect("the mock's port");
+    crate::plug::tests_net::OKX_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
     crate::plug::ready(&state).await;
     state
 }
@@ -286,7 +293,15 @@ pub async fn end_trial(h: &Harness, id: i64) -> Value {
 
 /// One pass of the random-entry benchmark (candles come from the mock's OKX market).
 pub async fn bench_pass(h: &Harness) {
-    crate::bench::pass(&h.state).await;
+    // sealpilot.bench's "compare now": one pass, as its background job runs it.
+    let (st, v) = call(
+        h,
+        "POST",
+        "/api/p/sealpilot.bench/rpc/pass",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, 200, "bench pass: {v}");
 }
 
 pub async fn bench_rows(h: &Harness) -> Value {

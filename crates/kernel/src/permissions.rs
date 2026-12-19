@@ -37,6 +37,8 @@ pub const UI_SLOTS: &[&str] = &[
     "plugins.detail.section",
     "plugins.detail.badge",
     "alert.action",
+    // The trial page's sections (sealpilot.trial renders it; sealpilot.bench fills it). Added for P4.
+    "trial.section",
 ];
 
 /// How risky a permission is, as shown to the owner at consent time.

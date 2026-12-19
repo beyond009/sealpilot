@@ -14,6 +14,7 @@ import * as ReactDOMClient from "react-dom/client";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as SealpilotUi from "@sealpilot/ui";
 import * as PluginClient from "@sealpilot/plugin-client";
+import * as PluginClientHost from "@sealpilot/plugin-client/host";
 import { EventStream, MockEventSource, PluginHost, PluginHostProvider } from "@sealpilot/plugin-client/host";
 import type { ClientManifest, PluginDefinition } from "@sealpilot/plugin-client";
 import "@sealpilot/ui/ui.css";
@@ -47,6 +48,9 @@ function shareModules() {
     "react-dom/client": ReactDOMClient,
     "@sealpilot/ui": SealpilotUi,
     "@sealpilot/plugin-client": PluginClient,
+    // Official plugins that host a slot on their own page (sealpilot.trial: trial.section) render the page's
+    // <Slot> from here, so it reads the same host.
+    "@sealpilot/plugin-client/host": PluginClientHost,
   };
 }
 

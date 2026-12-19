@@ -4,7 +4,6 @@
 import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
 import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
-import { demoTrial } from "./trial";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 
 const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
@@ -173,8 +172,6 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /push/key":
     case "POST /push":
       throw new Refused(DEMO_NOTE);
-    case "GET /trial":
-      return demoTrial(rules);
     case "PUT /settings/tz":
       return rules;
     case "GET /custom-rules":

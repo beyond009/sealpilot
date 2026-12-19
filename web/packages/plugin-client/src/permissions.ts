@@ -6,7 +6,7 @@ const SLOT_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const EVENT_RE = /^([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)(?:@([1-9][0-9]{0,3}))?$/;
 
 /** Id prefixes reserved for official plugins (RFC 0001 §4). Only these may run in the page. */
-export const OFFICIAL_PREFIXES = ["sealpilot.", "exchange.", "llm.", "notify.", "rules.", "ai.", "journal.", "kernel.", "health.", "mcp."];
+export const OFFICIAL_PREFIXES = ["sealpilot.", "exchange.", "llm.", "notify.", "rules.", "ai.", "journal.", "kernel.", "health.", "mcp.", "sync.", "trial.", "bench."];
 
 export const isValidPluginId = (id: unknown): id is string => typeof id === "string" && id.length <= 64 && PLUGIN_ID_RE.test(id);
 export const isOfficialId = (id: string) => OFFICIAL_PREFIXES.some((p) => id.startsWith(p));

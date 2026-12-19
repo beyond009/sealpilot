@@ -96,9 +96,11 @@ cursors, offsets, `after` ids), so the clients run their real loops.
 
 ## Findings while recording (current behaviour, frozen as is)
 
-- A trade on a coin with no OKX perpetual (Hyperliquid kPEPE) stays "pending" in the benchmark for ever:
+- ~~A trade on a coin with no OKX perpetual (Hyperliquid kPEPE) stays "pending" in the benchmark for ever:
   `bench::one` waits for `ExchangeError::Refused` containing `51001`, but `okx_range` builds its message from
-  OKX's `msg` text, not the code. `trial/after-bench` shows `pending: 1`.
+  OKX's `msg` text, not the code.~~ Fixed in `sealpilot.bench` (it reads OKX's `code`): the trade is stored
+  with no control and the note `no OKX market KPEPE-USDT-SWAP`, and counts under `no_prices`. Re-recorded:
+  `trial/bench-2`, `trial/bench-3`, `trial/after-bench`, `after/trial-ended`.
 - The daily report lists `equity_floor` by its rule id in "Alerts today" (no display name in `report::rule_name`).
 
 ## Gaps

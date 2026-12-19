@@ -219,6 +219,14 @@
     "account": 6,
     "bar_ms": 900000,
     "computed_at": 1773025500000,
+    "control": null,
+    "key": "910000085",
+    "note": "no OKX market KPEPE-USDT-SWAP"
+  },
+  {
+    "account": 6,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
     "control": 0.000806040098069,
     "key": "910000136",
     "note": ""

@@ -25,6 +25,7 @@ pub mod llm_route;
 mod manifest;
 mod notify;
 mod permissions;
+pub mod review;
 pub mod rules;
 mod secret_use;
 mod services;
@@ -55,7 +56,8 @@ pub use journal::{
     NoteRecord, NoteStore, PlanRecord, PlanStore, StopRecord, StopSource,
 };
 pub use kernel::{
-    validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent,
+    system_clock, validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus,
+    TappedEvent,
 };
 pub use legacy::LegacySetting;
 pub use llm::{
@@ -74,6 +76,7 @@ pub use manifest::{
 };
 pub use notify::{Notifier, NotifyReport};
 pub use permissions::{Grants, Permission, Risk, RouteKind, READ_OBJECTS, UI_SLOTS, WRITE_OBJECTS};
+pub use review::{BenchResult, ReportSection, TradeBench};
 pub use rules::{RuleEngine, RuleInfo, RuleSet, RULESET_VERSION};
 pub use secret_use::HeldSecret;
 pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInfo, DEFAULT_NAME};
