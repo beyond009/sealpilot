@@ -706,5 +706,3 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 /* Accounts: card actions a little smaller, so Remove stays on the row. */
 .acct-actions button.secondary, .acct-actions .secondary-like { height: 32px; padding: 0 12px; font-size: 13px; }
 .acct-actions button.link.danger { padding: 4px 6px; font-size: 13px; }
-/* Trial reads like the other log pages. */
-.trial .table-card { overflow-x: auto; }

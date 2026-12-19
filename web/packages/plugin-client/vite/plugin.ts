@@ -27,6 +27,9 @@ export const SHARED_MODULES = [
   "react-dom/client",
   "@sealpilot/ui",
   "@sealpilot/plugin-client",
+  // In-page (official) plugins only: the page's host, for plugins that render a slot themselves. Sandboxed
+  // frames do not provide it, so a sandboxed bundle that imports it fails to load.
+  "@sealpilot/plugin-client/host",
 ] as const;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");

@@ -7,7 +7,6 @@ import { Live } from "./Live";
 import { Accounts, ExLogo } from "./Accounts";
 import { FlagGlyph } from "./RuleFlag";
 import { Trades } from "./Trades";
-import { Trial } from "./Trial";
 import { AiPage } from "./Ai";
 import { allZones, browserZone } from "./format";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
@@ -154,11 +153,18 @@ const pluginPageFromHash = (): { plugin: string; key: string } | null => {
   return h === "p" && plugin && key ? { plugin: decodeURIComponent(plugin), key: decodeURIComponent(key) } : null;
 };
 
+/** Built-in plugins whose nav.page has a fixed place in the sidebar (page id → plugin): shown there, at its old
+ * address, only while the plugin contributes it; not repeated among the plugin pages. */
+const PLACED: Partial<Record<Page, { plugin: string; key: string }>> = {
+  trial: { plugin: "sealpilot.trial", key: "trial" },
+};
+const placed = (c: { pluginId: string; key: string }) => Object.values(PLACED).some((p) => p?.plugin === c.pluginId && p.key === c.key);
+
 /** Sidebar entries for pages that plugins add (slot nav.page). */
 function PluginNav({ current, collapsed, onOpen }: { current: { plugin: string; key: string } | null; collapsed: boolean; onOpen: (plugin: string, key: string) => void }) {
   const t = useT();
   const host = usePluginHost();
-  const pages = useSlotList("nav.page");
+  const pages = useSlotList("nav.page").filter((c) => !placed(c));
   if (pages.length === 0) return null;
   const many = (id: string) => pages.filter((c) => c.pluginId === id).length > 1;
   return (
@@ -182,6 +188,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [page, setPageState] = useState<Page>(pageFromHash);
   const [plugPage, setPlugPage] = useState(pluginPageFromHash);
   const { devMode } = usePlugins();
+  const navPages = useSlotList("nav.page");
+  const hasPlaced = (p: { plugin: string; key: string }) => navPages.some((c) => c.pluginId === p.plugin && c.key === p.key);
   const openPluginPage = (plugin: string, key: string) => {
     const h = `#p/${encodeURIComponent(plugin)}/${encodeURIComponent(key)}`;
     if (window.location.hash !== h) window.history.pushState(null, "", h);
@@ -255,7 +263,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <nav aria-label={t("appName")}>
           {GROUPS.map(([g, title]) => (
             <div className="nav-group" key={g} role="group" aria-label={t(title)}>
-              {PAGES.filter((p) => p.group === g).map(({ id, label, icon: Icon }) => (
+              {PAGES.filter((p) => p.group === g && (!PLACED[p.id] || hasPlaced(PLACED[p.id]!))).map(({ id, label, icon: Icon }) => (
                 <button key={id} className={page === id ? "nav-item active" : "nav-item"} aria-current={page === id ? "page" : undefined} title={collapsed ? t(label) : undefined} onClick={() => setPage(id)}>
                   <Icon />
                   <span>{t(label)}</span>
@@ -305,7 +313,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         ) : page === "trades" ? (
           <Trades accounts={accounts} />
         ) : page === "trial" ? (
-          <Trial accounts={accounts} />
+          <Slot
+            name="nav.page"
+            filter={(c) => c.pluginId === PLACED.trial!.plugin && c.key === PLACED.trial!.key}
+            props={{ accounts }}
+            fallback={<div className="empty">{t("plgNone")}</div>}
+          />
         ) : page === "ai" ? (
           <AiPage />
         ) : page === "accounts" ? (
