@@ -6,6 +6,7 @@ import spec from "../../../docs/custom-rules.md?raw";
 import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
+import { demoFailPrefix, demoSlowMs } from "./knobs";
 
 // The page's language: the switch stores it, so the made-up answers follow it.
 const zh = () => initialLang() === "zh";
@@ -133,7 +134,7 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "POST /logout":
       return {};
     case "GET /accounts":
-      return ACCOUNTS;
+      return ACCOUNTS.map((a) => (a.id === HISTORY_ACCOUNT ? { ...a, history_running: historyRunning() } : a));
     case "GET /dashboard":
       return dashboard(filterTrips(q));
     case "GET /trips":
@@ -231,6 +232,13 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "POST /kernel/llm/models":
       return { models: ["deepseek-chat", "deepseek-reasoner"] };
   }
+  // The Binance account's full-history download, simulated so its progress can be seen.
+  if (key === `POST /accounts/${HISTORY_ACCOUNT}/history-download`) {
+    if (!historyRunning()) historyStart = Date.now();
+    return {};
+  }
+  if (key === `GET /accounts/${HISTORY_ACCOUNT}/history-jobs`) return historyJobs();
+  if (/^POST \/accounts\/\d+\/sync$/.test(key)) return {};
   // Writes on one item: accept the ones that only change this page, refuse the rest politely.
   if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {
     const id = Number(path.split("/")[2]);
@@ -252,6 +260,28 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
   return {};
 }
 
+// ---- the simulated history download: one file every few seconds, back from today, stopping after 5 years ----
+const HISTORY_ACCOUNT = 2;
+const HISTORY_STEP_MS = 3500;
+const HISTORY_YEARS = 5;
+let historyStart: number | null = new URLSearchParams(window.location.search).get("history") === "1" ? Date.now() : null;
+const historyFiles = () => (historyStart === null ? 0 : Math.floor((Date.now() - historyStart) / HISTORY_STEP_MS));
+const historyRunning = () => historyStart !== null && historyFiles() < HISTORY_YEARS * 2;
+function historyJobs() {
+  if (historyStart === null) return [];
+  const n = Math.min(historyFiles(), HISTORY_YEARS * 2);
+  const year = 365 * 86_400_000;
+  const out = [];
+  // Newest first, as the server sends them: the file being prepared, then the finished ones.
+  for (let i = Math.min(n, HISTORY_YEARS * 2 - 1); i >= 0; i--) {
+    const y = Math.floor(i / 2);
+    const end = historyStart - y * year;
+    const done = i < n;
+    out.push({ kind: i % 2 ? "income" : "trade", start_ms: end - year + 1, end_ms: end, status: done ? "done" : "waiting", rows: done ? 120 + y * 7 : null, message: null, requested_at: historyStart + i * HISTORY_STEP_MS });
+  }
+  return out;
+}
+
 /** Answer /api/... requests in the browser. Installed once, before the app starts. */
 export function installDemo() {
   const real = window.fetch.bind(window);
@@ -267,8 +297,13 @@ export function installDemo() {
         body = undefined;
       }
     }
-    // A short delay, so loading states show as they would against a server.
-    await new Promise((r) => setTimeout(r, 120));
+    // A short delay, so loading states show as they would against a server; ?slow=1 adds 800 ms (and
+    // ?slow=<ms> any other amount), to see and screenshot them; ?fail=<path prefix> fails those requests.
+    await new Promise((r) => setTimeout(r, 120 + demoSlowMs()));
+    const fail = demoFailPrefix();
+    if (fail && url.pathname.slice(4).startsWith(fail)) {
+      return new Response(JSON.stringify({ error: "demo: failed on purpose (?fail=)" }), { status: 503, headers: { "content-type": "application/json" } });
+    }
     try {
       const data = await route(method, url.pathname.slice(4), url.searchParams, body);
       if (data instanceof Ndjson) {
