@@ -119,16 +119,14 @@ jobs:
       - name: 8. Hostile-behaviour suite on a test kernel
         env:
           SPX: ${{ steps.repro.outputs.spx }}
-          # Repository variable; leave unset. Only for dry runs before the
-          # wasm-host harness is linked into sp-plugin.
-          ALLOW_MISSING: ${{ vars.SP_ALLOW_MISSING_HARNESS == 'true' && 'yes' || '' }}
-        run: sp-plugin test "$SPX" --suite hostile ${ALLOW_MISSING:+--allow-missing-harness}
+        # Runs the package on the WASM host with production limits; exit 1 on
+        # any finding, 3 if this sp-plugin was built without the harness.
+        run: sp-plugin test "$SPX" --suite hostile
 
       - name: 9. Privacy probe
         env:
           SPX: ${{ steps.repro.outputs.spx }}
-          ALLOW_MISSING: ${{ vars.SP_ALLOW_MISSING_HARNESS == 'true' && 'yes' || '' }}
-        run: sp-plugin test "$SPX" --suite privacy ${ALLOW_MISSING:+--allow-missing-harness}
+        run: sp-plugin test "$SPX" --suite privacy
 
       - name: 10. Permission diff against the last listed version
         env:

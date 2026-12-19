@@ -1,0 +1,14 @@
+id = "acme.pystats"
+name = { zh = "Python 交易统计", en = "Python trade stats" }
+description = { zh = "进程插件示例：用 Python 统计胜率和净盈亏。", en = "Process plugin example: win rate and net PnL in Python." }
+version = "0.1.0"
+api = "1"
+kind = "process"
+default = "off"
+license = "MIT"
+
+[permissions]
+read = ["trades"]
+
+[events]
+listen = ["trade.closed@1"]

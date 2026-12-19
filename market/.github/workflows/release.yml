@@ -123,8 +123,7 @@ jobs:
       - name: Hostile suite and privacy probe
         env:
           SPX: ${{ steps.repro.outputs.spx }}
-          ALLOW_MISSING: ${{ vars.SP_ALLOW_MISSING_HARNESS == 'true' && 'yes' || '' }}
-        run: sp-plugin test "$SPX" --suite all ${ALLOW_MISSING:+--allow-missing-harness}
+        run: sp-plugin test "$SPX" --suite all
 
       - name: Build provenance
         id: attest
