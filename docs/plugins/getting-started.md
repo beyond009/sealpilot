@@ -138,7 +138,7 @@ a `postMessage` bridge, which checks every operation against the manifest: slots
 does).
 
 Slots in v1: `nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `settings.section`,
-`plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+`plugins.detail.section`, `plugins.detail.badge`, `alert.action`, `accounts.exchange`.
 
 ## 6. Permissions
 

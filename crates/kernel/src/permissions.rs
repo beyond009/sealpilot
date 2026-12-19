@@ -37,6 +37,7 @@ pub const UI_SLOTS: &[&str] = &[
     "plugins.detail.section",
     "plugins.detail.badge",
     "alert.action",
+    "accounts.exchange",
 ];
 
 /// How risky a permission is, as shown to the owner at consent time.

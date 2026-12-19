@@ -10,6 +10,11 @@ license = "MIT"
 [permissions]
 net = ["api.bybit.com", "stream.bybit.com"]
 secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
 
 [provides]
 services = ["exchange:bybit"]
+
+[client]
+entry = "client/index.tsx"

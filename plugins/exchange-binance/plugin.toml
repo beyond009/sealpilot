@@ -10,6 +10,11 @@ license = "MIT"
 [permissions]
 net = ["api.binance.com", "papi.binance.com", "fapi.binance.com", "fstream.binance.com", "*.amazonaws.com"]
 secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
 
 [provides]
 services = ["exchange:binance"]
+
+[client]
+entry = "client/index.tsx"

@@ -10,6 +10,11 @@ license = "MIT"
 [permissions]
 net = ["www.okx.com", "ws.okx.com"]
 secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
 
 [provides]
 services = ["exchange:okx"]
+
+[client]
+entry = "client/index.tsx"

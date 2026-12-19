@@ -18,6 +18,7 @@ export const SLOTS_V1 = [
   "plugins.detail.section",
   "plugins.detail.badge",
   "alert.action",
+  "accounts.exchange",
 ] as const;
 export type SlotName = (typeof SLOTS_V1)[number];
 

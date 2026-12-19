@@ -48,6 +48,7 @@ pub const UI_SLOTS: &[&str] = &[
     "plugins.detail.section",
     "plugins.detail.badge",
     "alert.action",
+    "accounts.exchange",
 ];
 
 /// WASM worlds (RFC §10).
