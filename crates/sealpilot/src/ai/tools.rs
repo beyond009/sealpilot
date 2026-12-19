@@ -19,6 +19,15 @@ pub struct Note {
     pub plan: Option<bool>,
     /// The stop price the user planned.
     pub stop: Option<f64>,
+    /// No stop in the note: the first loss-side stop the monitor saw stands in, as on the trades page.
+    pub stop_seen: Option<f64>,
+}
+
+impl Note {
+    /// Whether the user wrote anything (a monitor-seen stop alone does not count).
+    pub fn written(&self) -> bool {
+        !self.text.is_empty() || !self.tags.is_empty() || self.plan.is_some() || self.stop.is_some()
+    }
 }
 
 /// All closed trades with their rule tags and the user's notes, loaded once per question.
@@ -67,7 +76,16 @@ impl Data {
         let mut v = trade_json(*a, t, &self.tags[i], self.tz);
         if let Some(n) = &self.notes[i] {
             note_into(&mut v, n);
-            planned_risk_into(&mut v, t, n.stop);
+            match (n.stop, n.stop_seen) {
+                (Some(_), _) => planned_risk_into(&mut v, t, n.stop),
+                (None, Some(seen)) => {
+                    planned_risk_into(&mut v, t, Some(seen));
+                    if v.get("planned_stop").is_some() {
+                        v["planned_stop_source"] = json!("first stop the monitor saw");
+                    }
+                }
+                _ => {}
+            }
         }
         v
     }
@@ -86,7 +104,7 @@ impl Data {
     }
 
     pub fn noted(&self) -> usize {
-        self.notes.iter().flatten().count()
+        self.notes.iter().flatten().filter(|n| n.written()).count()
     }
 }
 
@@ -147,14 +165,38 @@ async fn load_notes(s: &AppState, trips: &[(i64, Trip)]) -> anyhow::Result<Vec<O
             tags: serde_json::from_str(&tags).unwrap_or_default(),
             plan: plan.map(|p| p != 0),
             stop,
+            stop_seen: None,
         };
-        if !n.text.is_empty() || !n.tags.is_empty() || n.plan.is_some() || n.stop.is_some() {
+        if n.written() {
             m.insert((a, k), n);
         }
     }
+    // Stops the monitor saw, matched to a trade the way the trades page does: same account, asset and
+    // direction, opened within 3 minutes (the closest wins).
+    let seen: Vec<(i64, String, String, i64, f64)> = sqlx::query_as(
+        "SELECT account_id, base, dir, opened_ms, first_stop_px FROM trip_stop_cover WHERE first_stop_px IS NOT NULL",
+    )
+    .fetch_all(&s.db)
+    .await?;
+    const MATCH_MS: i64 = 3 * 60_000;
     Ok(trips
         .iter()
-        .map(|(a, t)| m.remove(&(*a, t.key.clone())))
+        .map(|(a, t)| {
+            let mut n = m.remove(&(*a, t.key.clone()));
+            if n.as_ref().is_none_or(|n| n.stop.is_none()) {
+                let dir = dir_name(t.dir);
+                let best = seen
+                    .iter()
+                    .filter(|o| o.0 == *a && o.1 == t.base && o.2 == dir)
+                    .map(|o| ((o.3 - t.opened_ms).abs(), o.4))
+                    .filter(|(d, _)| *d <= MATCH_MS)
+                    .min_by_key(|(d, _)| *d);
+                if let Some((_, px)) = best {
+                    n.get_or_insert_with(Note::default).stop_seen = Some(px);
+                }
+            }
+            n
+        })
         .collect())
 }
 
@@ -673,6 +715,7 @@ mod tests {
             tags: vec!["Chase".into()],
             plan: Some(false),
             stop: None,
+            stop_seen: None,
         };
         let f = |v: Value| serde_json::from_value::<NoteFilter>(v).unwrap();
         assert!(f(json!({"my_tag": "chase"})).matches(Some(&n)));
