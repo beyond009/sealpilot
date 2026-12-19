@@ -64,6 +64,73 @@ fn kernel_error(e: anyhow::Error) -> ApiError {
     }
 }
 
+/// What the page shows instead of a secret configuration value.
+pub const SECRET_MASK: &str = "••••";
+
+/// Top-level configuration fields that hold secrets: marked `writeOnly` or `format: password` in the schema, or
+/// named like one.
+fn secret_fields(schema: Option<&Value>, config: Option<&Value>) -> Vec<String> {
+    let looks_secret = |k: &str| {
+        let k = k.to_ascii_lowercase();
+        [
+            "secret",
+            "token",
+            "password",
+            "api_key",
+            "apikey",
+            "passphrase",
+            "webhook",
+        ]
+        .iter()
+        .any(|w| k.contains(w))
+    };
+    let mut out = Vec::new();
+    if let Some(props) = schema.and_then(|s| s["properties"].as_object()) {
+        for (k, p) in props {
+            if p["writeOnly"] == json!(true) || p["format"] == json!("password") || looks_secret(k)
+            {
+                out.push(k.clone());
+            }
+        }
+    }
+    if let Some(o) = config.and_then(Value::as_object) {
+        out.extend(o.keys().filter(|k| looks_secret(k)).cloned());
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The configuration as the page sees it: secret fields that are set become [`SECRET_MASK`].
+fn masked_config(schema: Option<&Value>, config: Option<Value>) -> Option<Value> {
+    let mut c = config?;
+    for k in secret_fields(schema, Some(&c)) {
+        if let Some(v) = c.get_mut(&k) {
+            if v.as_str().is_some_and(|s| !s.is_empty()) {
+                *v = json!(SECRET_MASK);
+            }
+        }
+    }
+    Some(c)
+}
+
+/// A submitted configuration: a secret field still showing [`SECRET_MASK`] keeps its stored value.
+fn unmask_config(schema: Option<&Value>, stored: Option<&Value>, mut config: Value) -> Value {
+    for k in secret_fields(schema, Some(&config)) {
+        if config.get(&k).and_then(Value::as_str) == Some(SECRET_MASK) {
+            match stored.and_then(|s| s.get(&k)) {
+                Some(old) => config[&k] = old.clone(),
+                None => {
+                    if let Some(o) = config.as_object_mut() {
+                        o.remove(&k);
+                    }
+                }
+            }
+        }
+    }
+    config
+}
+
 fn trust_name(t: Trust) -> &'static str {
     match t {
         Trust::Official => "official",
@@ -154,7 +221,8 @@ async fn describe(s: &AppState, st: &PluginStatus, owners: &[(String, String)]) 
         },
         "llm": m.llm.use_llm.then(|| json!({"purpose": m.llm.purpose})),
         "inject": {"required": m.inject.required, "optional": m.inject.optional},
-        "config": k.config(&st.id),
+        "config": masked_config(schema.as_ref(), k.config(&st.id)),
+        "secret_fields": secret_fields(schema.as_ref(), k.config(&st.id).as_ref()),
         "config_schema": schema,
         "hook": has_hook.then(|| json!({
             "path": format!("/hook/{}/", st.id),
@@ -238,6 +306,12 @@ async fn configure(
     if s.kernel.manifest(&id).is_none() {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such plugin"));
     }
+    // A secret field still showing the mask keeps its stored value.
+    let config = unmask_config(
+        s.kernel.config_schema(&id).as_ref(),
+        s.kernel.config(&id).as_ref(),
+        config,
+    );
     s.kernel
         .configure(&id, config)
         .await
@@ -551,5 +625,32 @@ pub async fn bundle(
         )
             .into_response(),
         None => not_found(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secrets_are_masked_and_kept() {
+        let schema = json!({"properties": {"url": {"type": "string"}, "key": {"type": "string", "writeOnly": true}}});
+        let stored = json!({"url": "https://x", "key": "s3cret", "bot_token": "t0k"});
+        let shown = masked_config(Some(&schema), Some(stored.clone())).unwrap();
+        assert_eq!(
+            shown,
+            json!({"url": "https://x", "key": SECRET_MASK, "bot_token": SECRET_MASK})
+        );
+        let back = unmask_config(
+            Some(&schema),
+            Some(&stored),
+            json!({"url": "https://y", "key": SECRET_MASK, "bot_token": "new"}),
+        );
+        assert_eq!(
+            back,
+            json!({"url": "https://y", "key": "s3cret", "bot_token": "new"})
+        );
+        let fresh = unmask_config(Some(&schema), None, json!({"key": SECRET_MASK}));
+        assert_eq!(fresh, json!({}));
     }
 }

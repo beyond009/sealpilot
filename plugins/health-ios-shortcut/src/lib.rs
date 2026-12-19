@@ -45,9 +45,18 @@ const DAY_MS: i64 = 86_400_000;
 #[schemars(title = "iPhone Health")]
 pub struct Config {
     /// How many days back a send may date its figures (the `date` field).
-    #[schemars(range(min = 1, max = 366))]
+    #[schemars(range(min = 1, max = 366), title = "Oldest day accepted")]
+    #[schemars(extend("x-i18n" = {
+        "zh": {"title": "最早可接收的天数", "description": "一次发送中的日期（date 字段）最多可以早于今天多少天。"},
+        "en": {"title": "Oldest day accepted", "description": "How many days back a send may date its figures (the date field)."}
+    }))]
     pub max_age_days: u32,
     /// Keep the last send as it arrived, to show on the settings page (never logged).
+    #[schemars(title = "Keep the last send")]
+    #[schemars(extend("x-i18n" = {
+        "zh": {"title": "保留最近一次发送的原文", "description": "在设置页面显示最近一次收到的原始内容（不会写入日志）。"},
+        "en": {"title": "Keep the last send", "description": "Show the last send as it arrived on the settings page (never logged)."}
+    }))]
     pub keep_last_raw: bool,
 }
 
@@ -289,6 +298,7 @@ mod tests {
         let s = HealthPlugin.config_schema().unwrap();
         assert_eq!(s["properties"]["max_age_days"]["maximum"], json!(366));
         assert_eq!(s["properties"]["keep_last_raw"]["type"], json!("boolean"));
+        assert!(s["properties"]["max_age_days"]["x-i18n"]["zh"]["title"].is_string());
         sealpilot_kernel::validate_config(&s, &json!({"max_age_days": 7})).unwrap();
         assert!(sealpilot_kernel::validate_config(&s, &json!({"max_age_days": 0})).is_err());
         assert!(sealpilot_kernel::validate_config(&s, &json!({"nope": 1})).is_err());
