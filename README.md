@@ -2,11 +2,11 @@
 
 # SealPilot
 
-**A self-hosted trading co-pilot.**
+**A self-hosted trading journal and risk monitor for crypto futures traders.**
 Your whole trading history as a dashboard, live alerts when you break your own rules, and a daily report,
 on your own server, with read-only keys that never leave it.
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [Live demo](https://app.sealpilot.org)
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/gHUcG5?utm_medium=integration&utm_source=button&utm_campaign=sealpilot)
 &nbsp;
@@ -20,26 +20,77 @@ English · [简体中文](README.zh-CN.md)
 
 ## Contents
 
-- [What it does](#what-it-does)
-- [Deploy](#deploy): [Railway (one click)](#railway-one-click) · [Docker on your own server](#docker-on-your-own-server)
+- [Why](#why)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Quick start](#quick-start): [Docker](#docker) · [Railway](#railway) · [From source](#from-source)
 - [First steps](#first-steps)
 - [Configuration](#configuration)
-- [Security](#security)
-- [Develop](#develop)
+- [Security model](#security-model)
+- [Plugin architecture](#plugin-architecture)
+- [Writing a plugin](#writing-a-plugin)
+- [Marketplace](#marketplace)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
-## What it does
+## Why
+
+SealPilot is for people who trade perpetual futures on one or more exchanges, set themselves rules (a loss limit, a
+stop on every position, no adding to losers) and want something that notices when they break them, then shows what
+it cost.
+
+It is self-hosted because the inputs are sensitive: API keys and your complete trading record. SealPilot runs as one
+binary with one SQLite file on a server you control. It only ever reads from exchanges, sends nothing anywhere you did
+not configure, and has no telemetry. If you turn on the AI features, the model sees trade data with account labels
+removed and never sees a key.
+
+> **Status: early development.** The features below work; expect rough edges. The code is being re-organised around
+> a plugin kernel ([RFC 0001](docs/rfc/0001-plugins.md)); see the [roadmap](#roadmap).
+
+## Screenshots
+
+The [live demo](https://app.sealpilot.org) runs entirely in your browser on made-up trades.
+
+| | Light | Dark |
+| --- | --- | --- |
+| Live | <img src="docs/images/live-en-light.webp" width="400" alt="Live page, light"> | <img src="docs/images/live-en-dark.webp" width="400" alt="Live page, dark"> |
+| Dashboard | <img src="docs/images/dashboard-en-light.webp" width="400" alt="Dashboard, light"> | <img src="docs/images/dashboard-en-dark.webp" width="400" alt="Dashboard, dark"> |
+| AI | <img src="docs/images/ai-en-light.webp" width="400" alt="AI page, light"> | <img src="docs/images/ai-en-dark.webp" width="400" alt="AI page, dark"> |
+| Plugins | <img src="docs/images/plugins-en-light.webp" width="400" alt="Installed plugins, light"> | <img src="docs/images/plugins-en-dark.webp" width="400" alt="Installed plugins, dark"> |
+| Market (demo index) | <img src="docs/images/market-en-light.webp" width="400" alt="Market tab, light"> | <img src="docs/images/market-en-dark.webp" width="400" alt="Market tab, dark"> |
+
+## Features
+
+SealPilot is a small core plus plugins. Every plugin can be switched on and off at run time without a restart.
+
+### Core
 
 | | |
 | --- | --- |
 | **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Hyperliquid (wallet address only, no key). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
 | **History dashboard** | Closed trades are synced every hour: cumulative and monthly result, largest losses, holding time, long vs short, instruments, costs, and a sortable trade list. Every trade is checked against your rules, so you see what breaking each one cost. |
 | **Rules** | Per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction, pause after a win, required stop, no adding to losers. Each can be switched off. |
-| **Custom rules** | Write your own rules in JavaScript, by hand or with any AI: give it [the specification](docs/custom-rules.md) and describe the rule. Test a rule on your past trades before turning it on. Rules run in a sandbox and can only read and alert. |
+| **Custom rules** | Your own rules in JavaScript, written by hand or with any AI from [the specification](docs/custom-rules.md). Test a rule on past trades before turning it on. Rules run in a sandbox and can only read and alert. |
 | **Live monitor** | Positions, stops and orders are read once a minute, and at once when the exchange's private stream reports an order, a stop change or a liquidation risk. |
-| **Alerts** | Telegram, Discord, email (Resend or any SMTP server), WeChat (WeCom group robot, ServerChan, PushPlus), and Web Push to a browser or phone. |
+| **Journal and trial** | Notes, tags and a plan (with its stop) per trade; trial periods that score a stretch of trading on execution and results before you size up. |
 | **Daily report** | At a time you choose: the day's realized result, closed trades and the rules they broke, positions without a full stop, the day's alerts. |
+| **Kernel** | Identity, sealed secrets, storage, the trade data, events, permissions and an audit log, shared by every plugin. |
 
-> **Status: early development.** Everything above works; expect rough edges. See [DESIGN.md](DESIGN.md).
+Exchanges, rules, journal and trial are still part of the core; they move into plugins next (see [roadmap](#roadmap)).
+
+### Built-in plugins
+
+| group | plugins |
+| --- | --- |
+| **Notifications** | Telegram, Discord, email (SMTP), Resend, WeCom group robot, ServerChan, PushPlus, Web Push to browsers and phones |
+| **Model providers** | OpenAI-compatible (OpenAI, DeepSeek, Qwen, Kimi, GLM, OpenRouter and most gateways), Anthropic, Google Gemini. You bring the key. |
+| **AI features** | Ask your history, trade review, tailor rules, daily report note, weekly review, advice after an alert, "been here before" (similar past trades), state of mind check-in |
+| **MCP** | An MCP server so outside agents can read your trading history, off until you create an access token |
+| **Health** | Sleep, HRV, resting heart rate and steps from an iPhone Shortcut, for the state-of-mind feature |
+
+Each AI feature stays off until you add a model provider and turn it on. Third-party plugins (WASM, sandboxed) can be installed from
+signed packages; see [Writing a plugin](#writing-a-plugin).
 
 <details>
 <summary>How far back the history goes</summary>
@@ -51,11 +102,27 @@ English · [简体中文](README.zh-CN.md)
 
 </details>
 
-## Deploy
+## Quick start
 
 Pick a server in a region your exchanges serve: **Binance answers HTTP 451 to US addresses.**
 
-### Railway (one click)
+### Docker
+
+```bash
+git clone https://github.com/beyond009/sealpilot.git && cd sealpilot
+docker compose up -d --build
+docker compose logs sealpilot | grep "setup token"
+```
+
+Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the admin password.
+
+- The UI listens on `127.0.0.1` only. To reach it from elsewhere, put a reverse proxy with HTTPS in front (Caddy,
+  nginx), or tunnel: `ssh -L 8080:127.0.0.1:8080 your-server`. Set `SEALPILOT_SECURE_COOKIE=true` behind HTTPS.
+- `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
+  **Back up both, separately.**
+- `docker-compose.yml` sets `TZ`; change it to your own time zone.
+
+### Railway
 
 1. Click **Deploy on Railway** above. The template builds the Docker image and sets up:
    - a volume at `/app/data` for the database,
@@ -73,20 +140,17 @@ Railway's outbound address can change between deploys, so an exchange key bound 
 only if your Railway plan gives the service a static outbound IP; otherwise leave the IP list empty (the key stays
 read-only either way).
 
-### Docker on your own server
+### From source
+
+Needs Rust (stable) and Node.js 22 or later.
 
 ```bash
 git clone https://github.com/beyond009/sealpilot.git && cd sealpilot
-docker compose up -d --build
-docker compose logs sealpilot | grep "setup token"
+(cd web && npm ci && npm run build)     # the server embeds web/dist
+cargo run --release -p sealpilot        # listens on 127.0.0.1:8080; prints the setup token
 ```
 
-Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the admin password.
-
-- The UI listens on `127.0.0.1` only. To reach it from elsewhere, put a reverse proxy with HTTPS in front (Caddy,
-  nginx), or tunnel: `ssh -L 8080:127.0.0.1:8080 your-server`. Set `SEALPILOT_SECURE_COOKIE=true` behind HTTPS.
-- `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
-  **Back up both, separately.**
+The database goes to `./data` and the master key to `./secrets/master.key` unless configured otherwise.
 
 ## First steps
 
@@ -95,6 +159,7 @@ Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the 
    - Binance: API Management → Create API → only "Enable Reading" → restrict access to trusted IPs.
 2. **Set your rules**, the time zone of your trading day and the alert language.
 3. **Add an alert channel** and send a test message.
+4. Optionally, **add a model provider** under AI to turn on the AI features.
 
 A key can also be piped in from the server's shell, so it never appears in the command line or history. It runs the
 same read-only check and first sync as the web form; use the same environment as the service:
@@ -110,33 +175,107 @@ Web Push needs the page served over HTTPS (or opened on localhost); on iPhone, a
 | Variable | Default | |
 | --- | --- | --- |
 | `SEALPILOT_BIND` | `127.0.0.1:8080` | Address to listen on (`0.0.0.0:8080` in the Docker image). |
-| `SEALPILOT_DATA_DIR` | `data` | Folder of the SQLite database (`/app/data` in the Docker image). |
+| `SEALPILOT_DATA_DIR` | `data` | Folder of the SQLite database and installed plugins (`/app/data` in the Docker image). |
 | `SEALPILOT_MASTER_KEY` | — | The master key itself: base64 of 32 bytes, or 64 hex digits. Takes precedence over the file. |
 | `SEALPILOT_MASTER_KEY_FILE` | `secrets/master.key` | Used when `SEALPILOT_MASTER_KEY` is unset; created on first start (mode 600). |
 | `SEALPILOT_SECURE_COOKIE` | `false` | Set `true` when served over HTTPS. |
 
-## Security
+Everything else (rules, channels, model providers, plugins, the marketplace index address, trusted signing keys) is
+set in the web UI and stored in the database.
 
-- **Read-only by design**: the exchange clients implement read endpoints only, and keys with trade, transfer or
-  withdrawal permission are refused when added.
-- Stored secrets are sealed with AES-256-GCM, bound to their row.
-- One admin account, argon2 password hash, HttpOnly SameSite=Strict session cookie, failed-login limit,
+## Security model
+
+- **Read-only.** Exchange clients implement read endpoints only. Keys with trade, transfer or withdrawal permission
+  are refused when added. There is no order-placing API in the kernel and no permission that could grant one.
+- **Sealed secrets.** API keys, channel tokens and model keys are sealed with AES-256-GCM under the master key, bound
+  to their row. They are opened only inside the kernel at the moment of use.
+- **Secrets never enter a plugin.** The kernel signs exchange requests and places tokens into outgoing requests
+  itself; it checks the destination after placing the secret and scrubs echoes from responses.
+- **Nothing secret goes to a model.** Every model request passes the kernel's privacy filter, which replaces account
+  labels with neutral names and refuses anything that looks like a stored secret. Plugins cannot bypass it.
+- **Plugin sandbox.** Third-party plugins are WebAssembly components with no WASI, a 2 s deadline and a 64 MiB memory
+  cap per call. Every host call is checked against the permissions in the plugin's manifest, which you approve at
+  install; network access is https to listed hosts only, with private and loopback addresses refused. Their browser
+  parts run in an opaque-origin `<iframe sandbox="allow-scripts">` with no network, behind a permission-checked bridge.
+- **Signed packages.** A plugin package is installed only if its signature verifies against the marketplace key or a
+  key you added yourself; hashes, the manifest and the WASM imports are checked before anything is written.
+- **The app.** One admin account, argon2 password hash, HttpOnly SameSite=Strict session cookie, failed-login limit,
   strict Content-Security-Policy, **no telemetry**.
 
-Report security issues privately through the repository's security advisories.
+Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
-## Develop
+## Plugin architecture
 
-```bash
-cd web && npm ci && npm run build && cd ..   # the server embeds web/dist
-cargo test && cargo run -p sealpilot
-cd web && npm run dev                        # UI with hot reload, proxies /api to :8080
+```mermaid
+flowchart LR
+  subgraph app["sealpilot (one process)"]
+    direction LR
+    kernel["Kernel<br/>identity · vault · storage<br/>trade data · events<br/>permissions · audit · LLM gateway"]
+    builtin["Built-in plugins<br/>(Rust, linked in)<br/>notify.* · llm.* · ai.* · mcp · health"]
+    wasm["WASM host<br/>(wasmtime, no WASI)"]
+    proc["Process bridge<br/>(JSON-RPC, dev mode)"]
+    builtin --> kernel
+    wasm --> kernel
+    proc --> kernel
+  end
+  third["Third-party plugin<br/>.spx: component + manifest<br/>+ browser bundle"] --> wasm
+  ext["Your own program"] --> proc
+  ui["Web UI<br/>slots: in-page for official,<br/>sandboxed iframe for others"] <--> app
+  kernel --> ex["Exchanges (read-only)"]
+  kernel --> net["Allowed hosts only"]
 ```
 
-`scripts/check-leaks.sh` is a pre-commit check against committing secrets. Install it with
-`ln -s ../../scripts/check-leaks.sh .git/hooks/pre-commit`; set `SEALPILOT_DENYLIST` to a file of your own words
-that must never be committed (keep that file outside the repository).
+- **Kernel**: owns identity, secrets, storage, the trade data plane, events, permissions and audit. A plugin gets a
+  `Ctx`; everything it registers (routes, timers, listeners, services, UI slots) is an effect undone when it stops.
+- **Three kinds of plugin, one permission model**: built-in Rust (official, in this repo), WASM components (anyone,
+  sandboxed) and external processes (developer mode only, not sandboxed).
+- **Manifest** (`plugin.toml`): id, version, kind, permissions such as `read:trades`, `net:api.example.com`,
+  `llm:use`, `ui:dashboard.card`, events listened to and emitted, services provided.
+- **Browser part**: `definePlugin({ apply(ctx) { ctx.slots.register(...) } })` with
+  [`@sealpilot/plugin-client`](web/packages/plugin-client/README.md).
+
+The full design is [RFC 0001](docs/rfc/0001-plugins.md).
+
+## Writing a plugin
+
+```bash
+cargo install --path crates/sp-plugin --features wasm
+sp-plugin new acme.heatmap --world analyzer
+cd acme-heatmap && cargo generate-lockfile
+sp-plugin build . && sp-plugin lint .
+sp-plugin pack . -o acme.heatmap-0.1.0.spx && sp-plugin test acme.heatmap-0.1.0.spx
+```
+
+Step by step, with the WASM guest SDK, the iframe UI, permissions and installing with your own signing key:
+[docs/plugins/getting-started.md](docs/plugins/getting-started.md). Examples are in
+[plugins-examples/](plugins-examples/). For a quick prototype in any language, see the
+[process plugin protocol](docs/plugins/process-protocol.md).
+
+## Marketplace
+
+**Coming soon.** The pipeline is built: a public marketplace repository where a plugin is listed by a pull request
+pinned to a commit, rebuilt reproducibly by CI, checked (WASM imports, `cargo-deny`, a hostile-behaviour suite, a
+privacy probe, a permission diff), reviewed by people and signed. SealPilot fetches the index only when you open the
+Market tab. The repository and signing key are not live yet, so the Market tab is empty in a real install; the
+screenshot above uses the demo's sample index. The template and the review rules are in [market/](market/README.md).
+
+## Roadmap
+
+Following the phases in [RFC 0001](docs/rfc/0001-plugins.md#13-phases-and-acceptance):
+
+- [x] Kernel, effects, services, events, storage namespaces, audit
+- [x] Notifications, model providers, AI features, MCP and health as built-in plugins
+- [x] WASM host, guest SDK, `sp-plugin`, signed `.spx` packages, process plugins, browser sandbox
+- [ ] Exchanges, rules, journal, trial and history sync as plugins
+- [ ] Public marketplace repository, signing key and index
+- [ ] More exchanges and more AI tools as WASM plugins
+
+## Contributing
+
+Issues and pull requests are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Plugins go to the marketplace
+repository, not here. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Third-party components keep their own licences.

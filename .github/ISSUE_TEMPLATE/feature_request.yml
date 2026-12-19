@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a change to SealPilot itself (the core or a built-in plugin).
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SealPilot only reads from exchanges; requests to place, change or cancel orders will be closed.
+        If the idea can be a third-party plugin, consider the "Plugin idea" template instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
