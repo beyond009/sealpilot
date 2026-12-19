@@ -1,0 +1,271 @@
+//! Events v1 (RFC §6) as plain serde types. Payloads are self-contained: no other workspace crate is needed to
+//! read them. Accounts are the app's numeric account ids; prices and sizes are `f64` as elsewhere in SealPilot.
+
+use serde::{Deserialize, Serialize};
+
+use crate::bus::{Event, Query, Waterfall};
+
+/// Buy or sell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Buy,
+    Sell,
+}
+
+/// Long or short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dir {
+    Long,
+    Short,
+}
+
+/// `fill@1` (durable): one execution.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fill {
+    pub account: i64,
+    pub inst: String,
+    pub side: Side,
+    pub px: f64,
+    /// Base-asset quantity.
+    pub qty: f64,
+    /// Signed fee in USD (a cost is negative).
+    pub fee: f64,
+    /// Exchange time, ms.
+    pub ts: i64,
+    pub trade_id: String,
+}
+impl Event for Fill {
+    const NAME: &'static str = "fill";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `trade.opened@1` (durable).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TradeOpened {
+    pub account: i64,
+    /// Stable trip key inside the account.
+    pub key: String,
+    pub base: String,
+    pub dir: Dir,
+    pub opened_ms: i64,
+    pub entry_px: f64,
+    pub qty: f64,
+    pub notional: f64,
+    pub leverage: Option<f64>,
+}
+impl Event for TradeOpened {
+    const NAME: &'static str = "trade.opened";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `trade.updated@1`: a live position changed size or mark.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TradeUpdated {
+    pub account: i64,
+    pub key: String,
+    pub qty: f64,
+    pub avg_px: f64,
+    /// Unrealized PnL, USD.
+    pub upl: f64,
+}
+impl Event for TradeUpdated {
+    const NAME: &'static str = "trade.updated";
+    const VERSION: u32 = 1;
+}
+
+/// A closed round trip (open → flat), as carried by `trade.closed@1`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trip {
+    pub key: String,
+    pub inst: String,
+    pub base: String,
+    pub dir: Dir,
+    pub opened_ms: i64,
+    pub closed_ms: i64,
+    pub entry_px: f64,
+    pub exit_px: f64,
+    /// Largest size held, base asset.
+    pub max_qty: f64,
+    /// `max_qty × entry_px`.
+    pub notional: f64,
+    pub gross: f64,
+    /// Fees, negative = cost.
+    pub fee: f64,
+    pub funding: f64,
+    pub net: f64,
+    pub liquidated: bool,
+    /// Opened before the data starts: open time and entry are estimates.
+    pub carried: bool,
+    pub leverage: Option<f64>,
+}
+
+/// `trade.closed@1` (durable).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TradeClosed {
+    pub account: i64,
+    pub key: String,
+    pub trip: Trip,
+}
+impl Event for TradeClosed {
+    const NAME: &'static str = "trade.closed";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Info,
+    Warn,
+    Breach,
+}
+
+/// `rule.broken@1` (durable).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleBroken {
+    pub account: i64,
+    /// The trip, when the rule is about one trade.
+    pub key: Option<String>,
+    pub rule_id: String,
+    pub severity: Severity,
+    pub message: String,
+}
+impl Event for RuleBroken {
+    const NAME: &'static str = "rule.broken";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `day.closed@1` (durable): the owner's local day ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DayClosed {
+    /// `YYYY-MM-DD` in `tz`.
+    pub day: String,
+    /// IANA zone name.
+    pub tz: String,
+}
+impl Event for DayClosed {
+    const NAME: &'static str = "day.closed";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `checkin.saved@1` (durable).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckinSaved {
+    pub day: String,
+}
+impl Event for CheckinSaved {
+    const NAME: &'static str = "checkin.saved";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `health.day@1` (durable).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthDay {
+    pub day: String,
+}
+impl Event for HealthDay {
+    const NAME: &'static str = "health.day";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `settings.changed@1`: a plugin's configuration changed. The kernel emits it after `configure`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsChanged {
+    pub plugin: String,
+}
+impl Event for SettingsChanged {
+    const NAME: &'static str = "settings.changed";
+    const VERSION: u32 = 1;
+}
+
+/// `alert.render@1` (waterfall): plugins may reword or annotate an alert before it is shown or sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlertRender {
+    pub text: String,
+    pub lang: String,
+    #[serde(default)]
+    pub context: serde_json::Value,
+}
+impl Event for AlertRender {
+    const NAME: &'static str = "alert.render";
+    const VERSION: u32 = 1;
+}
+impl Waterfall for AlertRender {}
+
+/// One chat message for a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlmMessage {
+    /// `system`, `user` or `assistant`.
+    pub role: String,
+    pub content: String,
+}
+
+impl LlmMessage {
+    pub fn system(c: impl Into<String>) -> Self {
+        LlmMessage {
+            role: "system".into(),
+            content: c.into(),
+        }
+    }
+    pub fn user(c: impl Into<String>) -> Self {
+        LlmMessage {
+            role: "user".into(),
+            content: c.into(),
+        }
+    }
+    pub fn assistant(c: impl Into<String>) -> Self {
+        LlmMessage {
+            role: "assistant".into(),
+            content: c.into(),
+        }
+    }
+}
+
+/// `llm.request@1` (waterfall): every model request passes it; the kernel's privacy filter runs after it, last.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LlmRequest {
+    pub messages: Vec<LlmMessage>,
+    /// Tool definitions, in the provider-neutral JSON shape `{name, description, parameters}`.
+    #[serde(default)]
+    pub tools: Vec<serde_json::Value>,
+    /// Why the request is made, as declared in the manifest.
+    pub purpose: String,
+    /// The plugin making the request. Set by the kernel; waterfall changes to it are discarded.
+    pub plugin: String,
+}
+impl Event for LlmRequest {
+    const NAME: &'static str = "llm.request";
+    const VERSION: u32 = 1;
+}
+impl Waterfall for LlmRequest {}
+
+/// `trade.stop_price@1` (ask): who knows this trade's stop? Journal answers at 10, plans at 20, the monitor's
+/// cover at 30; the first answer wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeStopPrice {
+    pub account: i64,
+    pub key: String,
+    pub opened_ms: i64,
+}
+impl Event for TradeStopPrice {
+    const NAME: &'static str = "trade.stop_price";
+    const VERSION: u32 = 1;
+}
+impl Query for TradeStopPrice {
+    type Answer = f64;
+}
+
+/// Prios the RFC assigns to `trade.stop_price@1` answerers.
+pub mod stop_price_prio {
+    pub const JOURNAL: i32 = 10;
+    pub const PLANS: i32 = 20;
+    pub const MONITOR_COVER: i32 = 30;
+}
