@@ -6,6 +6,8 @@ import { api, ApiError, errorText } from "./api";
 import { dateTime } from "./format";
 import { useLang, useT } from "./i18n";
 import { permText } from "./Plugins";
+import { BusyLabel, ErrorState, ProgressBar, Skeleton, useStaggerOnce, useToast } from "@sealpilot/ui";
+import { MarketSkeleton } from "./loading";
 import {
   confirmBody,
   consentKey,
@@ -41,6 +43,36 @@ function refusalText(e: unknown, t: T): string {
 export function TierChip({ tier }: { tier: Trust }) {
   const t = useT();
   return <span className={`chip plg-trust plg-trust-${tier}`}>{t(`plgTrust_${tier}`)}</span>;
+}
+
+/** Where an install is: 1 download and verify, 2 review permissions, 3 install. */
+function InstallSteps({ at }: { at: 1 | 2 | 3 }) {
+  const t = useT();
+  const steps = ["instStepFetch", "instStepReview", "instStepInstall"] as const;
+  return (
+    <ol className="inst-steps">
+      {steps.map((k, i) => {
+        const n = i + 1;
+        return (
+          <li key={k} className={n < at ? "done" : n === at ? "on" : undefined} aria-current={n === at ? "step" : undefined}>
+            <span className="n">{n < at ? "✓" : n}</span>
+            {t(k)}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Step 1 running: the package is being downloaded and its signature checked on the server. */
+function StagingProgress() {
+  const t = useT();
+  return (
+    <div className="inst-progress" role="status">
+      <InstallSteps at={1} />
+      <ProgressBar value={null} label={t("instFetching")} />
+    </div>
+  );
 }
 
 // ---- consent dialog -------------------------------------------------------------------------------------------
@@ -122,6 +154,7 @@ export function ConsentDialog({ staged, onDone, onCancel }: { staged: Staged; on
             </>
           )}
         </dl>
+        <InstallSteps at={busy ? 3 : 2} />
         {staged.trust === "developer" && <p className="small plg-note-danger">{t("plgConsentDeveloper")}</p>}
         <h3>{staged.upgrade ? t("plgConsentChanges") : t("plgConsentPerms")}</h3>
         {staged.upgrade && <p className="small muted">{staged.consent_required.length ? t("plgConsentUpgradeWidened") : t("plgConsentUpgradeSame")}</p>}
@@ -175,8 +208,10 @@ export function ConsentDialog({ staged, onDone, onCancel }: { staged: Staged; on
           <button type="button" className="secondary" onClick={onCancel}>
             {t("cancel")}
           </button>
-          <button type="button" onClick={install} disabled={!st.canInstall || busy}>
-            {busy ? t("plgInstalling") : staged.upgrade ? t("plgUpdateTo", { v: staged.version }) : t("plgInstall")}
+          <button type="button" onClick={install} disabled={!st.canInstall || busy} aria-busy={busy}>
+            <BusyLabel state={busy ? "busy" : "idle"} busyText={t("instInstalling")}>
+              {staged.upgrade ? t("plgUpdateTo", { v: staged.version }) : t("plgInstall")}
+            </BusyLabel>
           </button>
         </footer>
       </div>
@@ -187,6 +222,7 @@ export function ConsentDialog({ staged, onDone, onCancel }: { staged: Staged; on
 /** Runs a staging request and shows the consent dialog for its answer. */
 function useInstaller(onInstalled: (id: string) => void) {
   const t = useT();
+  const toast = useToast();
   const [staged, setStaged] = useState<Staged | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -211,11 +247,13 @@ function useInstaller(onInstalled: (id: string) => void) {
       onCancel={cancel}
       onDone={(id) => {
         setStaged(null);
+        toast.ok(t("plgInstalledOk", { id }));
         onInstalled(id);
       }}
     />
   );
-  return { stage, busy, err, setErr, dialog };
+  const progress = busy !== null && !staged ? <StagingProgress /> : null;
+  return { stage, busy, err, setErr, dialog, progress };
 }
 
 // ---- market tab -----------------------------------------------------------------------------------------------
@@ -233,17 +271,21 @@ export function MarketTab({ onInstalled }: { onInstalled: () => void }) {
   // `t` changes identity on every render; read it through a ref so the index is fetched once per open/click.
   const tRef = useRef(t);
   tRef.current = t;
+  const toast = useToast();
   const check = useCallback(async () => {
     setLoading(true);
     setErr("");
     try {
       setMarket(await api<Market>("GET", "/kernel/market"));
+      return true;
     } catch (e) {
       setErr(refusalText(e, tRef.current));
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
+  const stagger = useStaggerOnce(!!market?.configured);
   useEffect(() => {
     void check();
   }, [check]);
@@ -267,8 +309,16 @@ export function MarketTab({ onInstalled }: { onInstalled: () => void }) {
         <>
           <div className="plg-market-bar">
             <input type="search" className="plg-search" placeholder={t("plgSearch")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("plgSearch")} />
-            <button type="button" className="secondary" onClick={() => void check()} disabled={loading}>
-              {loading ? t("plgChecking") : t("plgCheckUpdates")}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => void check().then((ok) => ok && toast.ok(t("tstMarketChecked")))}
+              disabled={loading}
+              aria-busy={loading}
+            >
+              <BusyLabel state={loading ? "busy" : "idle"} busyText={t("plgChecking")}>
+                {t("plgCheckUpdates")}
+              </BusyLabel>
             </button>
           </div>
           {market?.configured && market.categories.length > 0 && (
@@ -300,19 +350,21 @@ export function MarketTab({ onInstalled }: { onInstalled: () => void }) {
           </ul>
         </div>
       )}
-      {err && <p className="error">{err}</p>}
+      {err && market && <p className="error">{err}</p>}
+      {err && !market && <ErrorState title={t("ldErrMarket")} detail={err} onRetry={check} retryLabel={t("ldRetry")} />}
       {inst.err && <p className="error">{inst.err}</p>}
+      {inst.progress}
       {done && (
         <p className="ok small" role="status">
           {done}
         </p>
       )}
-      {loading && !market && <p className="muted">{t("plgChecking")}</p>}
+      {loading && !market && <MarketSkeleton />}
       {market?.configured &&
         (items.length === 0 ? (
           <div className="empty">{q || cat ? t("plgNoMatch") : t("plgMarketNone")}</div>
         ) : (
-          <ul className="plg-grid">
+          <ul className={`plg-grid ${stagger}`}>
             {items.map((m) => (
               <MarketCard key={m.entry.id} m={m} active={open === m.entry.id} onOpen={() => setOpen(open === m.entry.id ? null : m.entry.id)} busy={inst.busy === m.entry.id} onInstall={() => inst.stage(m.entry.id, () => api<Staged>("POST", "/kernel/install/market", { id: m.entry.id }))} />
             ))}
@@ -335,8 +387,10 @@ function ActionButton({ m, busy, onInstall }: { m: MarketItem; busy: boolean; on
   if (a === "revoked") return <span className="chip plg-state-failed">{t("plgRevoked")}</span>;
   if (a === "installed") return <span className="chip plg-state-active">{t("plgInstalledChip")}</span>;
   return (
-    <button type="button" className={a === "update" ? "" : "secondary"} disabled={busy} onClick={onInstall}>
-      {busy ? t("plgVerifying") : a === "update" ? t("plgUpdateTo", { v: m.entry.version }) : t("plgInstall")}
+    <button type="button" className={a === "update" ? "" : "secondary"} disabled={busy} aria-busy={busy} onClick={onInstall}>
+      <BusyLabel state={busy ? "busy" : "idle"} busyText={t("plgVerifying")}>
+        {a === "update" ? t("plgUpdateTo", { v: m.entry.version }) : t("plgInstall")}
+      </BusyLabel>
     </button>
   );
 }
@@ -513,11 +567,14 @@ function InstallFromFile({ onInstalled }: { onInstalled: () => void }) {
         </label>
       </div>
       <div className="inline">
-        <button type="button" disabled={!pkg || !sig || inst.busy !== null} onClick={upload}>
-          {inst.busy ? t("plgVerifying") : t("plgVerifyInstall")}
+        <button type="button" disabled={!pkg || !sig || inst.busy !== null} aria-busy={inst.busy !== null} onClick={upload}>
+          <BusyLabel state={inst.busy ? "busy" : "idle"} busyText={t("plgVerifying")}>
+            {t("plgVerifyInstall")}
+          </BusyLabel>
         </button>
         {done && <span className="ok small">{done}</span>}
       </div>
+      {inst.progress}
       {inst.err && <p className="error small">{inst.err}</p>}
       {inst.dialog}
     </details>
@@ -536,15 +593,21 @@ function IndexUrlForm({ initial = "", onSaved }: { initial?: string; onSaved: ()
   const t = useT();
   const [url, setUrl] = useState(initial);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
   useEffect(() => setUrl(initial), [initial]);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
+    setBusy(true);
     try {
       await api("PUT", "/kernel/install/index-url", { url });
+      toast.ok(t("tstIndexSaved"));
       onSaved();
     } catch (x) {
       setErr(errorText(x));
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -554,7 +617,9 @@ function IndexUrlForm({ initial = "", onSaved }: { initial?: string; onSaved: ()
         <input type="url" inputMode="url" placeholder="https://…/" value={url} onChange={(e) => setUrl(e.target.value)} />
         <small className="muted">{t("plgIndexUrlHelp")}</small>
       </label>
-      <button>{t("save")}</button>
+      <button disabled={busy} aria-busy={busy}>
+        <BusyLabel state={busy ? "busy" : "idle"}>{t("save")}</BusyLabel>
+      </button>
       {err && <p className="error small">{err}</p>}
     </form>
   );
@@ -566,6 +631,8 @@ function SourcesCard({ onChanged }: { onChanged: () => void }) {
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [err, setErr] = useState("");
+  const [adding, setAdding] = useState(false);
+  const toast = useToast();
   const load = useCallback(() => api<InstallSettings>("GET", "/kernel/install/settings").then(setS, (e) => setErr(errorText(e))), []);
   useEffect(() => {
     void load();
@@ -573,25 +640,37 @@ function SourcesCard({ onChanged }: { onChanged: () => void }) {
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
+    setAdding(true);
     try {
       await api("POST", "/kernel/install/keys", { name, key });
       setName("");
       setKey("");
+      toast.ok(t("tstKeyAdded"));
       await load();
     } catch (x) {
       setErr(errorText(x));
+    } finally {
+      setAdding(false);
     }
   };
   const remove = async (id: string, n: string) => {
     if (!window.confirm(t("plgKeyRemoveConfirm", { name: n }))) return;
     try {
       await api("DELETE", `/kernel/install/keys/${encodeURIComponent(id)}`);
+      toast.ok(t("tstKeyRemoved"));
       await load();
     } catch (x) {
       setErr(errorText(x));
     }
   };
-  if (!s) return err ? <p className="error small">{err}</p> : null;
+  if (!s)
+    return err ? (
+      <p className="error small">{err}</p>
+    ) : (
+      <div className="card plg-sources" aria-busy="true">
+        <Skeleton width={150} />
+      </div>
+    );
   return (
     <details className="card plg-sources">
       <summary>
@@ -644,7 +723,9 @@ function SourcesCard({ onChanged }: { onChanged: () => void }) {
           <textarea rows={2} value={key} onChange={(e) => setKey(e.target.value)} placeholder="RWQ…" spellCheck={false} />
         </label>
         <p className="small warn">{t("plgKeyWarn")}</p>
-        <button disabled={!name.trim() || !key.trim()}>{t("plgKeyAdd")}</button>
+        <button disabled={!name.trim() || !key.trim() || adding} aria-busy={adding}>
+          <BusyLabel state={adding ? "busy" : "idle"}>{t("plgKeyAdd")}</BusyLabel>
+        </button>
       </form>
       {err && <p className="error small">{err}</p>}
     </details>
@@ -673,6 +754,7 @@ interface RollbackPlan {
 
 export function PackageCard({ id, info, onChanged }: { id: string; info: PackageInfo; onChanged: () => void }) {
   const t = useT();
+  const toast = useToast();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const rollback = async () => {
@@ -692,6 +774,7 @@ export function PackageCard({ id, info, onChanged }: { id: string; info: Package
           : t("plgRollbackConfirm", v);
       if (!window.confirm(text)) return;
       await api("POST", url, { keep_newer_tables: plan.irreversible.length > 0 });
+      toast.ok(t("tstRolledBack", { v: plan.to }));
       onChanged();
     } catch (e) {
       setErr(refusalText(e, t));
@@ -725,8 +808,8 @@ export function PackageCard({ id, info, onChanged }: { id: string; info: Package
       </dl>
       {info.previous && (
         <div className="inline">
-          <button type="button" className="secondary" disabled={busy} onClick={rollback}>
-            {t("plgRollbackTo", { v: info.previous })}
+          <button type="button" className="secondary" disabled={busy} aria-busy={busy} onClick={rollback}>
+            <BusyLabel state={busy ? "busy" : "idle"}>{t("plgRollbackTo", { v: info.previous })}</BusyLabel>
           </button>
         </div>
       )}
@@ -750,6 +833,7 @@ export function ProcessPlugins({ onChanged }: { onChanged: () => void }) {
   const [webhook, setWebhook] = useState("");
   const [shown, setShown] = useState<{ id: string; token: string; rpc_url?: string } | null>(null);
   const [err, setErr] = useState("");
+  const [registering, setRegistering] = useState(false);
   const load = useCallback(() => api<ProcessList>("GET", "/kernel/process").then(setList, (e) => setErr(errorText(e))), []);
   useEffect(() => {
     void load();
@@ -757,6 +841,7 @@ export function ProcessPlugins({ onChanged }: { onChanged: () => void }) {
   const register = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
+    setRegistering(true);
     try {
       const r = await api<{ id: string; token: string; rpc_url: string }>("POST", "/kernel/process", { manifest, webhook: webhook || null });
       setShown(r);
@@ -766,6 +851,8 @@ export function ProcessPlugins({ onChanged }: { onChanged: () => void }) {
       onChanged();
     } catch (x) {
       setErr(errorText(x));
+    } finally {
+      setRegistering(false);
     }
   };
   const rotate = async (id: string) => {
@@ -839,7 +926,9 @@ export function ProcessPlugins({ onChanged }: { onChanged: () => void }) {
           <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="http://127.0.0.1:8765/" />
           <small className="muted">{t("plgProcWebhookHelp")}</small>
         </label>
-        <button disabled={!manifest.trim()}>{t("plgProcRegister")}</button>
+        <button disabled={!manifest.trim() || registering} aria-busy={registering}>
+          <BusyLabel state={registering ? "busy" : "idle"}>{t("plgProcRegister")}</BusyLabel>
+        </button>
       </form>
       {err && <p className="error small">{err}</p>}
     </div>

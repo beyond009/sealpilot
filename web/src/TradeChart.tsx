@@ -1,5 +1,6 @@
 // Candles around one closed trade, drawn with the bathy-chart WebGL engine: entry and exit arrows,
 // dashed entry and exit prices across the holding time, and optional extra fills.
+import { SkeletonBlock } from "@sealpilot/ui";
 import { useEffect, useRef, useState } from "react";
 import { Chart, DARK_THEME, LIGHT_THEME, type Marker, type Theme } from "bathy-chart";
 import { api, errorText, type TripRow } from "./api";
@@ -101,7 +102,9 @@ export function TradeChart({ trip, marks }: { trip: TripRow; marks?: Mark[] }) {
       ) : data && data.rows.length === 0 ? (
         <p className="muted small">{t("chartEmpty")}</p>
       ) : (
-        <div ref={box} className="trade-chart-canvas" />
+        <div ref={box} className="trade-chart-canvas" aria-busy={!data}>
+          {!data && <SkeletonBlock height="100%" />}
+        </div>
       )}
     </div>
   );

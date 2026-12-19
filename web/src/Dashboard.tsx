@@ -6,10 +6,12 @@ import { holdText, money, num, pct, shortDate, tone, tzOffset } from "./format";
 import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
+import { Refreshing, useStaggerOnce } from "@sealpilot/ui";
+import { DashboardSkeleton, LoadError } from "./loading";
 
 export type View = { account: number | null; days: number | null };
 
-export function ViewFilters({ view, setView, accounts }: { view: View; setView: (v: View) => void; accounts: Account[] }) {
+export function ViewFilters({ view, setView, accounts, busy = false }: { view: View; setView: (v: View) => void; accounts: Account[]; busy?: boolean }) {
   const t = useT();
   return (
     <div className="filters">
@@ -28,6 +30,7 @@ export function ViewFilters({ view, setView, accounts }: { view: View; setView: 
           </button>
         ))}
       </div>
+      <Refreshing active={busy} label={t("ldRefreshing")} />
     </div>
   );
 }
@@ -113,18 +116,37 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
   const [d, setD] = useState<Dash | null>(null);
   const [err, setErr] = useState("");
   const [table, setTable] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    api<Dash>("GET", `/dashboard?${viewQuery(view)}`).then(setD, (e) => setErr(errorText(e)));
-  }, [view]);
+    let live = true;
+    setLoading(true);
+    setErr("");
+    api<Dash>("GET", `/dashboard?${viewQuery(view)}`)
+      .then((x) => live && setD(x), (e) => live && setErr(errorText(e)))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [view, round]);
+  const stagger = useStaggerOnce(!!d);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
-  if (err) return <p className="error">{err}</p>;
-  if (!d) return null;
+  // First load: the filters for real (they never move), the rest as a skeleton, or the error with a retry.
+  // Changing a filter keeps the old numbers on screen, marked as updating, until the new ones arrive.
+  if (!d)
+    return (
+      <section className="log">
+        <ViewFilters view={view} setView={setView} accounts={accounts} />
+        {err ? <LoadError error={err} onRetry={() => setRound((n) => n + 1)} /> : <DashboardSkeleton />}
+      </section>
+    );
   const s = d.summary;
   const ruleMax = Math.max(1, ...d.rules.map((r) => Math.abs(r.net)), Math.abs(d.clean.net), Math.abs(d.broken.net));
   const top = d.top_losses.length > 0 && d.top_loss_share > 0;
   return (
-    <section className="log">
-      <ViewFilters view={view} setView={setView} accounts={accounts} />
+    <section className={loading ? "log is-refreshing" : "log"}>
+      <ViewFilters view={view} setView={setView} accounts={accounts} busy={loading} />
+      {err && <p className="error small">{err}</p>}
       {s.n === 0 ? (
         <div className="empty">{t("noTrades")}</div>
       ) : (
@@ -146,7 +168,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
               </p>
             ) : null}
           </header>
-          <dl className="facts">
+          <dl className={`facts ${stagger}`}>
             <Fact label={t("kWin")} value={pct(s.win_rate)} />
             <Fact label={t("kAvg")} value={`${money(s.avg_win)} / ${money(s.avg_loss)}`} />
             <Fact label={t("kPf")} value={num(s.profit_factor)} cls={s.profit_factor !== null && s.profit_factor < 1 ? "neg" : ""} />

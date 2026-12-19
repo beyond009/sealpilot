@@ -7,13 +7,15 @@ import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
 import { alertText } from "./alertText";
+import { Flash, Refreshing, useStaggerOnce } from "@sealpilot/ui";
+import { ChartSkeleton, LiveSkeleton, LoadError } from "./loading";
 import { matchOpen, planWritten, useJournal } from "./journal";
 
 // The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
 const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
 function TripChart({ trip }: { trip: TripRow }) {
   return (
-    <Suspense fallback={<p className="muted small">…</p>}>
+    <Suspense fallback={<ChartSkeleton />}>
       <TradeChart trip={trip} />
     </Suspense>
   );
@@ -30,7 +32,10 @@ const REFRESH_MS = 10_000;
 export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetupAlerts: () => void }) {
   const t = useT();
   const lang = useLang();
-  const [v, setV] = useState<LiveView | null>(null);
+  // undefined: the first answer has not come; null: the monitor has nothing yet.
+  const [v, setV] = useState<LiveView | null | undefined>(undefined);
+  const [refreshing, setRefreshing] = useState(false);
+  const [round, setRound] = useState(0);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
@@ -56,13 +61,23 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   }, []);
   useEffect(() => {
     const load = () => {
-      api<LiveView | null>("GET", "/live").then(setV, (e) => setErr(errorText(e)));
-      api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {});
+      setRefreshing(true);
+      Promise.all([
+        api<LiveView | null>("GET", "/live").then(
+          (x) => {
+            setV(x);
+            setErr("");
+          },
+          (e) => setErr(errorText(e)),
+        ),
+        api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {}),
+      ]).finally(() => setRefreshing(false));
     };
     load();
     const id = setInterval(load, REFRESH_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [round]);
+  const stagger = useStaggerOnce(!!v);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
   const posId = (p: { account: number; key: string; opened_ms: number }) => `${p.account}|${p.key}|${p.opened_ms}`;
   // Coming from an "opened" message: open that position's plan once it is on the page.
@@ -75,9 +90,10 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
       setTimeout(() => document.getElementById(`plan-${posId(hit.p)}`)?.scrollIntoView({ block: "center" }), 50);
     }
     window.history.replaceState(null, "", "#live");
-  }, [wanted, v === null]);
+  }, [wanted, !v]);
 
-  if (err) return <p className="error">{err}</p>;
+  // A failed first load blanks nothing: it says so, with a retry. A failed refresh keeps the last view.
+  if (v === undefined) return err ? <LoadError error={err} onRetry={() => setRound((n) => n + 1)} /> : <LiveSkeleton />;
   if (!v) return <div className="empty">{t("liveWaiting")}</div>;
   const now = Date.now();
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
@@ -106,7 +122,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
       <Slot name="live.banner" className="plugin-banners" />
       <header className="finding">
         <h1>
-          {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}>{money(total)}</b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
+          {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}><Flash value={total}>{money(total)}</Flash></b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
           {v.trips.length > 0 ? rich(t("find_live_pos"), { n: <b className="fig">{String(v.trips.length)}</b> }) : t("find_live_flat")}
         </h1>
         {v.daily_limit > 0 && (
@@ -117,16 +133,18 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         <p className="finding-sub updated">
           <span className="pulse" aria-hidden="true" />
           {t("liveUpdated", { t: dateTime(v.ts) })}
+          <Refreshing active={refreshing} label={t("ldRefreshing")} />
+          {err && <span className="error small">{err}</span>}
         </p>
         <Slot name="live.action" className="plugin-actions" />
       </header>
-      <dl className="facts">
+      <dl className={`facts ${stagger}`}>
         {accounts
           .filter((a) => a.id in v.streams)
           .map((a) => (
             <div className="fact" key={a.id}>
               <dt>{a.label}</dt>
-              <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : money(v.day_pnl[a.id] ?? 0)}</dd>
+              <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : <Flash value={v.day_pnl[a.id] ?? 0}>{money(v.day_pnl[a.id] ?? 0)}</Flash>}</dd>
               <dd className={`fact-sub ${v.failed[a.id] ? "error" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
                 {v.failed[a.id] ? `${t("readFailed")}: ${v.failed[a.id]}` : v.streams[a.id] ? t("streamOn") : t("streamOff")}
               </dd>
@@ -169,8 +187,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     <td className="reflow-head"><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
                     <td className="r" data-label={t("size")}>{money(p.notional).replace("+", "")}</td>
                     <td className="r" data-label={t("entry")}>{price(p.entry)}</td>
-                    <td className="r" data-label={t("mark")}>{price(p.mark)}</td>
-                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}>{money(p.upl)}</td>
+                    <td className="r" data-label={t("mark")}><Flash value={p.mark} className="flash-quiet">{price(p.mark)}</Flash></td>
+                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}><Flash value={p.upl}>{money(p.upl)}</Flash></td>
                     <td className="r" data-label={t("stopCover")}>{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
                     <td className="r" data-label={t("lossAtStop")}>{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
                     <td className="r nowrap" data-label={t("hold")}>{holdText(now - p.opened_ms, lang)}</td>

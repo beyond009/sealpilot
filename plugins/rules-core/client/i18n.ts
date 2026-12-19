@@ -3,6 +3,9 @@ import type { I18nBundles } from "@sealpilot/plugin-client";
 
 export const strings: I18nBundles = {
   "en": {
+    "loading": "Loading rules…",
+    "loadFailed": "The rules didn't load",
+    "retry": "Try again",
     "noEngineRules": "The rules page comes from the rules engine. Turn one on to edit your rules.",
     "f_daily_report": "Send a daily report at",
     "previewReport": "Preview today's report",
@@ -46,6 +49,9 @@ export const strings: I18nBundles = {
     "slot.nav.page.rules": "Rules"
   },
   "zh": {
+    "loading": "正在加载规则…",
+    "loadFailed": "规则没有加载出来",
+    "retry": "重试",
     "noEngineRules": "规则页面由规则引擎提供。启用一个规则引擎后即可编辑规则。",
     "f_daily_report": "每天发送日报的时间",
     "previewReport": "预览今天的日报",

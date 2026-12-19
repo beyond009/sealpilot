@@ -1,5 +1,8 @@
 // Exchange accounts: the list with sync controls, and the form that adds a read-only key.
 import { useCallback, useEffect, useState } from "react";
+import { BusyLabel, useToast } from "@sealpilot/ui";
+import { AccountsSkeleton } from "./loading";
+import { HistoryProgress } from "./HistoryProgress";
 import { api, errorText, type Account } from "./api";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
@@ -39,7 +42,9 @@ export function Accounts() {
   const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))), []);
+  const [loaded, setLoaded] = useState(false);
+  const toast = useToast();
+  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))).finally(() => setLoaded(true)), []);
   useEffect(() => void load(), [load]);
   // Poll while a sync or history download runs.
   const busyAny = list.some((a) => a.syncing || a.history_running);
@@ -61,6 +66,7 @@ export function Accounts() {
         passphrase: form.exchange === "okx" ? form.passphrase : undefined,
       });
       setForm({ exchange: form.exchange, label: "", key: "", secret: "", passphrase: "" });
+      toast.ok(t("tstAccountAdded"));
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -77,7 +83,9 @@ export function Accounts() {
     <section>
       <h2>{t("accountsTitle")}</h2>
       <p className="muted">{t("accountsIntro")}</p>
-      {list.length === 0 ? (
+      {!loaded ? (
+        <AccountsSkeleton />
+      ) : list.length === 0 ? (
         <div className="empty">{t("noAccounts")}</div>
       ) : (
         <ul className="acct-grid">
@@ -128,7 +136,9 @@ export function Accounts() {
         </div>
         <p className="muted small">{t(`keyHow_${form.exchange}`)}</p>
         {error && <p className="error">{error}</p>}
-        <button disabled={busy}>{busy ? t("checking") : t("add")}</button>
+        <button disabled={busy} aria-busy={busy}>
+          <BusyLabel state={busy ? "busy" : "idle"} busyText={t("checking")}>{t("add")}</BusyLabel>
+        </button>
       </form>
     </section>
   );
@@ -139,6 +149,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const binance = a.account_kind === "binance_pm" || a.account_kind === "binance_um";
+  const toast = useToast();
   const run = async (f: () => Promise<unknown>) => {
     setErr("");
     setMsg("");
@@ -149,9 +160,9 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
     }
     reload();
   };
-  const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`));
+  const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`).then(() => toast.info(t("tstSyncStarted", { label: a.label }))));
   const history = () => {
-    if (confirm(t("fullHistoryConfirm"))) run(() => api("POST", `/accounts/${a.id}/history-download`));
+    if (confirm(t("fullHistoryConfirm"))) run(() => api("POST", `/accounts/${a.id}/history-download`).then(() => toast.info(t("tstHistoryStarted", { label: a.label }))));
   };
   const upload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -191,10 +202,11 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
       {a.sync_error && <p className="error small">{a.sync_error}</p>}
       {err && <p className="error small">{err}</p>}
       {msg && <p className="ok small">{msg}</p>}
+      {a.history_running && <HistoryProgress account={a.id} />}
       <div className="acct-actions">
         {syncable && (
-          <button className="secondary" onClick={sync} disabled={a.syncing}>
-            {a.syncing ? t("syncing") : t("syncNow")}
+          <button className="secondary" onClick={sync} disabled={a.syncing} aria-busy={a.syncing}>
+            <BusyLabel state={a.syncing ? "busy" : "idle"} busyText={t("syncing")}>{t("syncNow")}</BusyLabel>
           </button>
         )}
         {binance && (

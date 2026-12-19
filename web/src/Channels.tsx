@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BusyLabel } from "@sealpilot/ui";
+import { ChannelsSkeleton } from "./loading";
 import { api, errorText, type AlertRow, type Channel, type ChannelKind } from "./api";
 import "./channels.css";
 import { dateTime } from "./format";
@@ -115,6 +117,8 @@ export function Channels() {
         </>
       )}
 
+      {channels === null && <ChannelsSkeleton />}
+
       {channels !== null && total === 0 && !choice && (
         <div className="ch-empty">
           <Icon kind="device" size={22} />
@@ -213,13 +217,16 @@ function Row(p: {
             <button
               className="ch-btn"
               disabled={testing || p.off}
+              aria-busy={testing}
               onClick={async () => {
                 setTesting(true);
                 await p.onTest();
                 setTesting(false);
               }}
             >
-              {testing ? t("chTestingShort") : t("chSendTest")}
+              <BusyLabel state={testing ? "busy" : "idle"} busyText={t("chTestingShort")}>
+                {t("chSendTest")}
+              </BusyLabel>
             </button>
             <button className="ch-btn ghost danger" onClick={() => setConfirming(true)}>
               {t("remove")}
@@ -352,7 +359,7 @@ function Footer({ busy, disabled, note, label }: { busy: boolean; disabled?: boo
   return (
     <div className="ch-foot">
       <span className="muted small">{note ?? t("chTestFirst")}</span>
-      <button className="ch-primary" disabled={busy || disabled}>
+      <button className="ch-primary" disabled={busy || disabled} aria-busy={busy}>
         {busy && <span className="ch-spin" aria-hidden />}
         {busy ? t("chTesting") : (label ?? t("chSaveAndTest"))}
       </button>

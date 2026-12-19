@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../../web/src/api";
 import { dateTime } from "../../../web/src/format";
 import { useHostEnv } from "@sealpilot/plugin-client";
+import { SkeletonText } from "@sealpilot/ui";
 
 type Rule = {
   id: number;
@@ -164,7 +165,8 @@ export function CustomRules() {
   const [copied, setCopied] = useState(false);
   const editor = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(() => api<Rule[]>("GET", "/custom-rules").then(setRules, (e) => setErr(errorText(e))), []);
+  const [loaded, setLoaded] = useState(false);
+  const load = useCallback(() => api<Rule[]>("GET", "/custom-rules").then(setRules, (e) => setErr(errorText(e))).finally(() => setLoaded(true)), []);
   useEffect(() => void load(), [load]);
 
   const spec = async () => {
@@ -294,7 +296,9 @@ export function CustomRules() {
       </div>
 
       <div className="card cr-list">
-        {rules.length === 0 ? (
+        {!loaded ? (
+          <SkeletonText lines={3} widths={["58%", "84%", "40%"]} />
+        ) : rules.length === 0 ? (
           <p className="muted">{T.none}</p>
         ) : (
           rules.map((r) => (

@@ -8,6 +8,8 @@ import { useLang, useT } from "./i18n";
 import { usePlugins } from "./plugins/host";
 import { MarketTab, PackageCard, ProcessPlugins, type PackageInfo } from "./PluginMarket";
 import "./plugins.css";
+import { BusyLabel, Skeleton, Spinner, useAction, useStaggerOnce, useToast } from "@sealpilot/ui";
+import { LoadError, PluginsSkeleton } from "./loading";
 
 type Risk = "low" | "medium" | "high";
 type Localized = Record<string, string>;
@@ -130,19 +132,36 @@ export function Plugins() {
   const [tab, setTab] = useState<"installed" | "market">("installed");
   const [open, setOpen] = useState<string | null>(null);
 
-  const load = useCallback(() => api<PluginList>("GET", "/kernel/plugins").then(setList, (e) => setErr(errorText(e))), []);
+  const lang = useLang();
+  const toast = useToast();
+  const load = useCallback(() => api<PluginList>("GET", "/kernel/plugins").then((l) => {
+    setList(l);
+    setErr("");
+  }, (e) => setErr(errorText(e))), []);
   useEffect(() => {
     void load();
   }, [load]);
+  const stagger = useStaggerOnce(list !== null);
 
   const replace = (p: KPlugin) => setList((l) => (l ? { ...l, plugins: l.plugins.map((x) => (x.id === p.id ? p : x)) } : l));
+  // Plugins being turned on or off right now: their switch waits, with a ring beside it.
+  const [switching, setSwitching] = useState<ReadonlySet<string>>(new Set());
   const toggle = async (p: KPlugin, on: boolean) => {
     setErr("");
+    setSwitching((s) => new Set(s).add(p.id));
     try {
       replace(await api<KPlugin>("POST", `/kernel/plugins/${encodeURIComponent(p.id)}/${on ? "enable" : "disable"}`));
       await reloadHost();
+      toast.ok(t(on ? "tstPluginOn" : "tstPluginOff", { name: pick(p.name, lang) }));
     } catch (e) {
       setErr(errorText(e));
+      toast.error(errorText(e));
+    } finally {
+      setSwitching((s) => {
+        const n = new Set(s);
+        n.delete(p.id);
+        return n;
+      });
     }
   };
   const setDev = async (on: boolean) => {
@@ -151,8 +170,10 @@ export function Plugins() {
       await api("PUT", "/kernel/dev-mode", { on });
       await load();
       await reloadHost();
+      toast.ok(t(on ? "tstDevOn" : "tstDevOff"));
     } catch (e) {
       setErr(errorText(e));
+      toast.error(errorText(e));
     }
   };
 
@@ -170,7 +191,7 @@ export function Plugins() {
           {t("plgTabMarket")}
         </button>
       </div>
-      {err && <p className="error">{err}</p>}
+      {err && list && <p className="error">{err}</p>}
       {tab === "market" ? (
         <MarketTab
           onInstalled={() => {
@@ -178,12 +199,14 @@ export function Plugins() {
             void reloadHost();
           }}
         />
-      ) : !list ? null : list.plugins.length === 0 ? (
+      ) : !list ? (
+        err ? <LoadError error={err} onRetry={load} /> : <PluginsSkeleton />
+      ) : list.plugins.length === 0 ? (
         <div className="empty">{t("plgNone")}</div>
       ) : (
-        <ul className="plg-list">
+        <ul className={`plg-list ${stagger}`}>
           {list.plugins.map((p) => (
-            <PluginRow key={p.id} p={p} open={open === p.id} onOpen={() => setOpen(open === p.id ? null : p.id)} onToggle={(on) => toggle(p, on)} onChanged={replace} onRemoved={load} />
+            <PluginRow key={p.id} p={p} open={open === p.id} switching={switching.has(p.id)} onOpen={() => setOpen(open === p.id ? null : p.id)} onToggle={(on) => toggle(p, on)} onChanged={replace} onRemoved={load} />
           ))}
         </ul>
       )}
@@ -207,6 +230,7 @@ function StateChip({ p }: { p: KPlugin }) {
 function PluginRow({
   p,
   open,
+  switching,
   onOpen,
   onToggle,
   onChanged,
@@ -214,6 +238,7 @@ function PluginRow({
 }: {
   p: KPlugin;
   open: boolean;
+  switching: boolean;
   onOpen: () => void;
   onToggle: (on: boolean) => void;
   onChanged: (p: KPlugin) => void;
@@ -238,7 +263,10 @@ function PluginRow({
           {p.package?.revoked ? <span className="chip plg-state-failed">{t("plgRevoked")}</span> : <StateChip p={p} />}
           {top && <span className={`plg-risk-dot plg-risk-${top}`} title={t(`plgRisk_${top}`)} />}
         </span>
-        <input type="checkbox" className="switch" aria-label={t("plgToggle", { name })} checked={p.enabled} onChange={(e) => onToggle(e.target.checked)} />
+        <span className="switch-wrap">
+          {switching && <Spinner size={13} />}
+          <input type="checkbox" className="switch" aria-label={t("plgToggle", { name })} aria-busy={switching} disabled={switching} checked={p.enabled} onChange={(e) => onToggle(e.target.checked)} />
+        </span>
       </div>
       <p className="muted plg-desc">{pick(p.description, lang)}</p>
       {p.status.state === "waiting" && p.status.missing && <p className="small warn">{t("plgWaitingFor", { list: p.status.missing.join(", ") })}</p>}
@@ -352,6 +380,13 @@ export function ConfigForm({ p, onSaved }: { p: KPlugin; onSaved: (p: KPlugin) =
   const [errors, setErrors] = useState<string[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<"ok" | "error" | null>(null);
+  const toast = useToast();
+  useEffect(() => {
+    if (!done) return;
+    const id = setTimeout(() => setDone(null), 1600);
+    return () => clearTimeout(id);
+  }, [done]);
   if (!schema || Object.keys(props).length === 0)
     return (
       <div className="plg-block">
@@ -369,9 +404,12 @@ export function ConfigForm({ p, onSaved }: { p: KPlugin; onSaved: (p: KPlugin) =
       for (const [k, v] of Object.entries(value)) if (v !== undefined && v !== "") body[k] = v;
       onSaved(await api<KPlugin>("PUT", `/kernel/plugins/${encodeURIComponent(p.id)}/config`, body));
       setMsg(t("saved"));
+      setDone("ok");
+      toast.ok(t("tstSaved"));
     } catch (err) {
       if (err instanceof ApiError && Array.isArray(err.details)) setErrors(err.details as string[]);
       setMsg(errorText(err));
+      setDone("error");
     } finally {
       setBusy(false);
     }
@@ -443,7 +481,9 @@ export function ConfigForm({ p, onSaved }: { p: KPlugin; onSaved: (p: KPlugin) =
         </ul>
       )}
       <div className="inline">
-        <button disabled={busy}>{t("plgSaveSettings")}</button>
+        <button disabled={busy} aria-busy={busy}>
+          <BusyLabel state={busy ? "busy" : (done ?? "idle")}>{t("plgSaveSettings")}</BusyLabel>
+        </button>
         {msg && <span className={errors.length || msg !== t("saved") ? "error small" : "ok small"}>{msg}</span>}
       </div>
     </form>
@@ -457,27 +497,26 @@ function HookCard({ p, onChanged }: { p: KPlugin; onChanged: (p: KPlugin) => voi
   const [err, setErr] = useState("");
   const hook = p.hook!;
   const url = `${window.location.origin}${hook.path}`;
-  const rotate = async () => {
-    setErr("");
-    try {
+  const toast = useToast();
+  const rotate = useAction(
+    async () => {
+      setErr("");
       const r = await api<{ token: string }>("POST", `/kernel/plugins/${encodeURIComponent(p.id)}/hook-token`);
       setToken(r.token);
       setCopied(false);
       onChanged({ ...p, hook: { ...hook, token_set: true } });
-    } catch (e) {
-      setErr(errorText(e));
-    }
-  };
-  const clear = async () => {
-    setErr("");
-    try {
+    },
+    { onOk: () => toast.ok(t("tstTokenNew")), onError: (e) => setErr(errorText(e)) },
+  );
+  const clear = useAction(
+    async () => {
+      setErr("");
       await api("DELETE", `/kernel/plugins/${encodeURIComponent(p.id)}/hook-token`);
       setToken(null);
       onChanged({ ...p, hook: { ...hook, token_set: false } });
-    } catch (e) {
-      setErr(errorText(e));
-    }
-  };
+    },
+    { onOk: () => toast.ok(t("tstTokenCleared")), onError: (e) => setErr(errorText(e)) },
+  );
   return (
     <div className="plg-block">
       <h3>{t("plgHook")}</h3>
@@ -500,12 +539,12 @@ function HookCard({ p, onChanged }: { p: KPlugin; onChanged: (p: KPlugin) => voi
         </div>
       )}
       <div className="inline">
-        <button type="button" className="secondary" onClick={rotate}>
-          {t("plgHookRotate")}
+        <button type="button" className="secondary" onClick={() => void rotate.run()} disabled={rotate.busy} aria-busy={rotate.busy}>
+          <BusyLabel state={rotate.state}>{t("plgHookRotate")}</BusyLabel>
         </button>
         {hook.token_set && (
-          <button type="button" className="link danger" onClick={clear}>
-            {t("plgHookClear")}
+          <button type="button" className="link danger" onClick={() => void clear.run()} disabled={clear.busy} aria-busy={clear.busy}>
+            <BusyLabel state={clear.state}>{t("plgHookClear")}</BusyLabel>
           </button>
         )}
       </div>
@@ -520,7 +559,14 @@ function Audit({ id }: { id: string }) {
   useEffect(() => {
     api<{ entries: AuditEntry[] }>("GET", `/kernel/audit?plugin=${encodeURIComponent(id)}&days=7`).then((r) => setRows(r.entries), () => setRows([]));
   }, [id]);
-  if (!rows) return null;
+  if (!rows)
+    return (
+      <div className="plg-block" aria-busy="true">
+        <h3>{t("plgAudit")}</h3>
+        <Skeleton width="80%" />
+        <Skeleton width="55%" />
+      </div>
+    );
   const by = new Map<string, { ok: number; denied: number; last: number }>();
   for (const r of rows) {
     const x = by.get(r.permission) ?? { ok: 0, denied: 0, last: 0 };
@@ -569,13 +615,19 @@ function Uninstall({ p, onRemoved }: { p: KPlugin; onRemoved: () => void }) {
   const lang = useLang();
   const [purge, setPurge] = useState(false);
   const [err, setErr] = useState("");
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   const go = async () => {
     if (!window.confirm(t("plgUninstallConfirm", { name: pick(p.name, lang) }))) return;
+    setBusy(true);
     try {
       await api("POST", `/kernel/plugins/${encodeURIComponent(p.id)}/uninstall`, { purge_data: purge });
+      toast.ok(t("tstUninstalled", { name: pick(p.name, lang) }));
       onRemoved();
     } catch (e) {
       setErr(errorText(e));
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -584,17 +636,18 @@ function Uninstall({ p, onRemoved }: { p: KPlugin; onRemoved: () => void }) {
         <input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />
         {t("plgUninstallData")}
       </label>
-      <button type="button" className="link danger" onClick={go}>
-        {t("plgUninstall")}
+      <button type="button" className="link danger" onClick={go} disabled={busy} aria-busy={busy}>
+        <BusyLabel state={busy ? "busy" : "idle"}>{t("plgUninstall")}</BusyLabel>
       </button>
       {err && <p className="error small">{err}</p>}
     </div>
   );
 }
 
-function DevMode({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+function DevMode({ on, onChange }: { on: boolean; onChange: (on: boolean) => Promise<void> }) {
   const t = useT();
   const [dir, setDir] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     api<{ dir: string }>("GET", "/kernel/dev-mode").then((r) => setDir(r.dir), () => {});
   }, [on]);
@@ -606,7 +659,21 @@ function DevMode({ on, onChange }: { on: boolean; onChange: (on: boolean) => voi
           <small className="muted block">{t("plgDevIntro")}</small>
           {dir && <small className="muted block">{t("plgDevDir", { dir })}</small>}
         </span>
-        <input type="checkbox" className="switch" aria-label={t("plgDevToggle")} checked={on} onChange={(e) => onChange(e.target.checked)} />
+        <span className="switch-wrap">
+          {busy && <Spinner size={13} />}
+          <input
+            type="checkbox"
+            className="switch"
+            aria-label={t("plgDevToggle")}
+            aria-busy={busy}
+            disabled={busy}
+            checked={on}
+            onChange={(e) => {
+              setBusy(true);
+              void onChange(e.target.checked).finally(() => setBusy(false));
+            }}
+          />
+        </span>
       </label>
     </div>
   );

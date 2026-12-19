@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
+import { loadingEn, loadingZh } from "./i18n-loading";
 
 const en = {
+  ...loadingEn,
   walletAddress: "Wallet address",
   kind_bybit: "Bybit unified account",
   kind_gate: "Gate USDT futures",
@@ -679,6 +681,7 @@ const en = {
 type Dict = typeof en;
 
 const zh: Dict = {
+  ...loadingZh,
   walletAddress: "钱包地址",
   kind_bybit: "Bybit 统一账户",
   kind_gate: "Gate U 本位合约",
