@@ -1,5 +1,6 @@
 //! SealPilot server: API + embedded web UI + (later) the live monitor, one SQLite file.
 
+mod alert_sink;
 mod api;
 mod auth;
 mod bench;

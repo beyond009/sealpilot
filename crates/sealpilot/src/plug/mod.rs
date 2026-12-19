@@ -191,7 +191,7 @@ pub const APP_CHANNEL: &str = "app";
 
 /// The app's notification channels (the `channels` table and browser push) as the kernel's `notify` service,
 /// so plugins' `ctx.notify()` reaches the owner. It sends only while it is the only `notify` provider: once
-/// `notify.*` plugins provide channels, they deliver and this one stands aside (and `monitor::deliver` may then
+/// `notify.*` plugins provide channels, they deliver and this one stands aside (and `alert_sink::deliver` may then
 /// go through the kernel without a loop).
 pub struct AppChannel {
     pub cell: StateCell,
@@ -214,7 +214,7 @@ impl NotifyChannel for AppChannel {
         } else {
             n.title.as_str()
         };
-        if crate::monitor::deliver(&s, title, &n.body).await == 0 {
+        if crate::alert_sink::deliver(&s, title, &n.body).await == 0 {
             return Err(sealpilot_kernel::KernelError::Unavailable(
                 "no channel accepted the message".into(),
             )

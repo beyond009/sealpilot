@@ -18,7 +18,7 @@ use sealpilot_exchange::{
     PASSPHRASE,
 };
 use sealpilot_kernel::exchange::{
-    AccountView, AdapterError, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
+    AccountView, AdapterError, Candles, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
     ExchangeAdapter, HistFill, HistIncome, HistoryBatch, HistoryCursor, KeyCheck, OrderUpdate,
     StreamEvent,
 };
@@ -508,6 +508,37 @@ impl ExchangeAdapter for Adapter {
         };
         let bytes = self.client.download(&url).await.map_err(adapter_err)?;
         self.parse_history_file("download.zip", &bytes).map(Some)
+    }
+
+    async fn candles(
+        &self,
+        venue: &str,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles> {
+        let c = match self.exchange {
+            Exchange::Binance => {
+                self.client
+                    .binance_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                    .await
+            }
+            Exchange::Okx => {
+                self.client
+                    .okx_trade_candles(venue, inst, base, from_ms, to_ms, now_ms)
+                    .await
+            }
+            _ => return Err(AdapterError::Unsupported("candles".into()).into()),
+        }
+        .map_err(adapter_err)?;
+        Ok(Candles {
+            source: c.source,
+            inst: c.inst,
+            bar_ms: c.bar_ms,
+            rows: c.rows,
+        })
     }
 
     fn parse_history_file(&self, name: &str, bytes: &[u8]) -> Result<HistoryBatch> {

@@ -253,7 +253,7 @@ pub async fn report_send(
             ApiError::internal()
         })?;
     let text = crate::monitor::with_ai_note(&s, &rules, crate::now_ms(), text).await;
-    let n = crate::monitor::deliver(&s, "SealPilot", &text).await;
+    let n = crate::alert_sink::deliver(&s, "SealPilot", &text).await;
     Ok(Json(json!({"delivered": n, "text": text})))
 }
 
@@ -271,17 +271,46 @@ pub async fn candles(
     _: Authed,
     State(s): State<Arc<AppState>>,
     Query(q): Query<CandleQuery>,
-) -> Result<Json<sealpilot_exchange::candles::Candles>, ApiError> {
+) -> Result<Json<sealpilot_kernel::exchange::Candles>, ApiError> {
     let venue: Option<String> = sqlx::query_scalar("SELECT exchange FROM accounts WHERE id = ?")
         .bind(q.account)
         .fetch_optional(&s.db)
         .await?;
     let venue = venue.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such account"))?;
-    s.exchange
-        .trade_candles(&venue, &q.inst, &q.base, q.from, q.to, crate::now_ms())
+    // Binance's own candles first for Binance trades, then the coin's OKX perpetual (as before the plugins).
+    let now = crate::now_ms();
+    let mut first_err = None;
+    if venue == "binance" {
+        if let Some(a) = crate::api::adapter(&s, "binance") {
+            match a.candles(&venue, &q.inst, &q.base, q.from, q.to, now).await {
+                Ok(c) if !c.rows.is_empty() => return Ok(Json(c)),
+                Ok(_) => {}
+                Err(e) => first_err = Some(e),
+            }
+        }
+    }
+    let okx = crate::api::adapter(&s, "okx").ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "candles come from the exchange.okx plugin, which is off",
+        )
+    })?;
+    match okx
+        .candles(&venue, &q.inst, &q.base, q.from, q.to, now)
         .await
-        .map(Json)
-        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))
+    {
+        Ok(c) => Ok(Json(c)),
+        Err(e) => {
+            let e = first_err.unwrap_or(e);
+            Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                match e.downcast_ref::<sealpilot_kernel::exchange::AdapterError>() {
+                    Some(a) => a.to_string(),
+                    None => format!("{e:#}"),
+                },
+            ))
+        }
+    }
 }
 
 #[derive(Deserialize)]

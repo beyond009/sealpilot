@@ -115,3 +115,62 @@ async fn sync_routes_go_through_the_plugin() {
     .await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+/// A closed position's `trade.closed` carries the synced trip (fee and funding split) and its history key, and
+/// `account.event` carries what the stream said.
+#[tokio::test]
+async fn trade_closed_carries_the_synced_trip() {
+    let (_app, state, _dir) = app().await;
+    sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'Main', 'okx', '', 0)")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let synced = json!({
+        "key": "T-9", "inst": "ETH-USDT-SWAP", "base": "ETH", "dir": "long", "opened_ms": 1_000_000,
+        "closed_ms": 2_000_000, "entry_px": 2000.0, "exit_px": 2100.0, "max_qty": 1.0, "notional": 2000.0,
+        "gross": 100.0, "fee": -2.5, "funding": -0.5, "net": 97.0, "liquidated": false, "carried": false,
+        "leverage": null, "facts": null
+    });
+    sqlx::query("INSERT INTO trips (account_id, key, source, opened_ms, closed_ms, net, data) VALUES (1, 'T-9', 'fills', 1000000, 2000000, 97.0, ?)")
+        .bind(synced.to_string())
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let live: sealpilot_core::live::LiveTrip = serde_json::from_value(json!({
+        "key": "1|ETH-USDT-SWAP|long", "account": 1, "inst": "ETH-USDT-SWAP", "base": "ETH", "dir": "long",
+        "first_seen": 1_000_500, "opened_ms": 1_000_400, "entry": 2000.0, "mark": 2101.0, "qty": 0.0, "upl": 0.0,
+        "notional": 0.0, "last_qty": 1.0, "last_upl": 99.0, "max_qty": 1.0, "max_notional": 2000.0,
+        "stop_frac": 0.0, "stop_loss": 0.0, "closed_ms": 2_000_100
+    }))
+    .unwrap();
+    let mut tap = state.kernel.subscribe();
+    let r = sealpilot_kernel::exchange::CloseResult {
+        pnl: 97.2,
+        liquidated: false,
+    };
+    crate::plug::emit::closed(&state, &live, Some(&r));
+    crate::plug::emit::account_event(&state, 1, &sealpilot_exchange::stream::Event::AlgoChanged)
+        .await;
+    let mut closed = None;
+    let mut account = None;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    while closed.is_none() || account.is_none() {
+        let e = tokio::time::timeout_at(deadline, tap.recv())
+            .await
+            .expect("events in time")
+            .unwrap();
+        match e.event.as_str() {
+            "trade.closed" => closed = Some(e.payload),
+            "account.event" => account = Some(e.payload),
+            _ => {}
+        }
+    }
+    let c = closed.unwrap();
+    assert_eq!(c["history_key"], "T-9", "{c}");
+    assert_eq!(c["trip"]["fee"], -2.5);
+    assert_eq!(c["trip"]["funding"], -0.5);
+    assert_eq!(c["trip"]["net"], 97.0);
+    assert_eq!(c["reported"]["pnl"], 97.2);
+    assert_eq!(c["key"], "1|ETH-USDT-SWAP|long|1000400");
+    assert_eq!(account.unwrap()["event"]["type"], "algo_changed");
+}

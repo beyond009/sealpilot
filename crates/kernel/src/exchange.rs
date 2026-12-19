@@ -226,6 +226,18 @@ pub struct HistoryBatch {
     pub income_cursor: Option<i64>,
 }
 
+/// Public candles around a trade (market data, no keys), for the trade chart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candles {
+    /// The source exchange (`binance`, `okx`).
+    pub source: String,
+    /// The instrument as the source names it.
+    pub inst: String,
+    pub bar_ms: i64,
+    /// `[open time ms, open, high, low, close, volume]`, oldest first.
+    pub rows: Vec<[f64; 6]>,
+}
+
 /// Why an adapter call failed. Carried inside `anyhow::Error`; find it with `downcast_ref`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AdapterError {
@@ -312,6 +324,21 @@ pub trait ExchangeAdapter: Send + Sync + 'static {
     ) -> Result<Option<HistoryBatch>> {
         let _ = (a, kind, download_id);
         unsupported("history files")
+    }
+
+    /// Public candles of `inst` (`base` coin) around `from_ms..to_ms`, for a trade on `venue`. Binance answers
+    /// for its own instruments; OKX answers for any venue from its perpetuals (the trade chart falls back to it).
+    async fn candles(
+        &self,
+        venue: &str,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles> {
+        let _ = (venue, inst, base, from_ms, to_ms, now_ms);
+        unsupported("candles")
     }
 
     /// Reads a history file the owner exported from the exchange's website.
