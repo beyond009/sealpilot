@@ -236,6 +236,10 @@ impl Mounts {
         Ok(())
     }
 
+    pub(crate) fn has_token(&self, plugin: &str) -> bool {
+        read(&self.tokens).contains_key(plugin)
+    }
+
     pub(crate) fn forget_token(&self, plugin: &str) {
         write(&self.tokens).remove(plugin);
     }
@@ -347,20 +351,40 @@ fn presented_token(parts: &axum::http::request::Parts) -> Option<String> {
 }
 
 async fn dispatch_hook(kernel: Weak<Kernel>, req: Request) -> Response {
+    let (parts, body) = req.into_parts();
+    let Some((id, uri)) = split(&parts.uri) else {
+        return status(StatusCode::NOT_FOUND, "no plugin");
+    };
+    hook_inner(kernel, id, uri, Request::from_parts(parts, body), true).await
+}
+
+/// [`Kernel::call_hook`]: the app already authenticated the caller.
+pub(crate) async fn call_hook(kernel: Weak<Kernel>, id: &str, req: Request) -> Response {
+    let uri = req.uri().clone();
+    hook_inner(kernel, id.to_string(), uri, req, false).await
+}
+
+async fn hook_inner(
+    kernel: Weak<Kernel>,
+    id: String,
+    uri: Uri,
+    req: Request,
+    check_token: bool,
+) -> Response {
     let Some(k) = kernel.upgrade() else {
         return status(StatusCode::SERVICE_UNAVAILABLE, "kernel stopped");
     };
     let (mut parts, body) = req.into_parts();
-    let Some((id, uri)) = split(&parts.uri) else {
-        return status(StatusCode::NOT_FOUND, "no plugin");
-    };
     let Some((router, limits)) = read(&k.mounts.hooks)
         .get(&id)
         .map(|m| (m.merged.clone(), m.limits))
     else {
         return status(StatusCode::NOT_FOUND, "no such hook");
     };
-    if limits.require_token && !k.mounts.token_ok(&id, presented_token(&parts).as_deref()) {
+    if check_token
+        && limits.require_token
+        && !k.mounts.token_ok(&id, presented_token(&parts).as_deref())
+    {
         return status(StatusCode::UNAUTHORIZED, "bad or missing hook token");
     }
     if !k.mounts.take_rate(&id, limits.per_hour) {

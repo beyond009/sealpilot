@@ -10,7 +10,8 @@ use sealpilot_kernel::testing::{eventually, manifest_toml, test_kernel, FnPlugin
 use sealpilot_kernel::{Ctx, Plugin};
 
 fn listener(id: &str, hits: Arc<AtomicU64>) -> Box<dyn Plugin> {
-    let m = manifest_toml(id, "[events]\nlisten = [\"day.closed@1\", \"trade.updated@1\"]\nwaterfall = [\"alert.render@1\"]");
+    // Trade events need `read:trades`.
+    let m = manifest_toml(id, "[permissions]\nread = [\"trades\"]\n[events]\nlisten = [\"day.closed@1\", \"trade.updated@1\"]\nwaterfall = [\"alert.render@1\"]");
     FnPlugin::new(&m, move |ctx, _| {
         let hits = hits.clone();
         Box::pin(async move {

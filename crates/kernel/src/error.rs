@@ -35,6 +35,9 @@ pub enum KernelError {
     Unavailable(String),
     #[error("conflict: {0}")]
     Conflict(String),
+    /// A configuration does not match the plugin's JSON Schema; one message per problem.
+    #[error("invalid configuration: {}", .0.join("; "))]
+    InvalidConfig(Vec<String>),
 }
 
 impl KernelError {

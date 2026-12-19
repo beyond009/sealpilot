@@ -15,7 +15,7 @@ use sqlx::sqlite::{SqliteArguments, SqlitePoolOptions, SqliteRow};
 use sqlx::Sqlite;
 use sqlx::{Column, Row, SqlitePool, TypeInfo, ValueRef};
 
-pub use guard::{check_sql, SqlMode};
+pub use guard::{check_sql, check_sql_in, Namespace, SqlMode};
 
 use crate::ctx::Ctx;
 use crate::error::{KernelError, Result};
@@ -23,11 +23,18 @@ use authorizer::{Policy, PolicyGuard};
 
 /// The kernel's own migrations, tracked in `kernel_schema_migrations` so they never meet the app's
 /// `_sqlx_migrations`.
-const KERNEL_MIGRATIONS: &[(i64, &str, &str)] = &[(
-    1,
-    "kernel_init",
-    include_str!("../../migrations/0001_kernel_init.sql"),
-)];
+const KERNEL_MIGRATIONS: &[(i64, &str, &str)] = &[
+    (
+        1,
+        "kernel_init",
+        include_str!("../../migrations/0001_kernel_init.sql"),
+    ),
+    (
+        2,
+        "table_owner",
+        include_str!("../../migrations/0002_table_owner.sql"),
+    ),
+];
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -127,6 +134,50 @@ pub(crate) async fn save_plugin_state(
     Ok(())
 }
 
+/// Records `plugin` as the owner of `tables` in the ownership map. Fails if another plugin owns one of them.
+pub(crate) async fn claim_tables(pool: &SqlitePool, plugin: &str, tables: &[String]) -> Result<()> {
+    if tables.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    for t in tables {
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT plugin FROM kernel_table_owner WHERE name = ?")
+                .bind(t)
+                .fetch_optional(&mut *tx)
+                .await?;
+        match owner {
+            Some(o) if o != plugin => {
+                return Err(
+                    KernelError::Conflict(format!("table {t} is already owned by {o}")).into(),
+                )
+            }
+            Some(_) => {}
+            None => {
+                sqlx::query(
+                    "INSERT INTO kernel_table_owner (name, plugin, adopted_at) VALUES (?, ?, ?)",
+                )
+                .bind(t)
+                .bind(plugin)
+                .bind(now_ms())
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The ownership map: adopted table → plugin.
+pub(crate) async fn table_owners(pool: &SqlitePool) -> Result<Vec<(String, String)>> {
+    Ok(
+        sqlx::query_as("SELECT name, plugin FROM kernel_table_owner ORDER BY name")
+            .fetch_all(pool)
+            .await?,
+    )
+}
+
 pub(crate) async fn append_event(
     pool: &SqlitePool,
     name: &str,
@@ -214,7 +265,11 @@ pub(crate) async fn purge(
     .fetch_all(main)
     .await?;
     let mut conn = plugin_pool.acquire().await?;
-    let guard = PolicyGuard::new(&mut conn, Policy::Plugin(prefix.into())).await?;
+    let guard = PolicyGuard::new(
+        &mut conn,
+        Policy::Plugin(std::sync::Arc::new(Namespace::new(prefix, &[]))),
+    )
+    .await?;
     let mut dropped = Vec::new();
     // Views first ("view" sorts after "table", hence DESC), then tables; indexes go with their tables.
     for (name, kind) in objects {
@@ -237,6 +292,7 @@ pub(crate) async fn purge(
         "kernel_event_cursor",
         "kernel_plugin_state",
         "kernel_hook_token",
+        "kernel_table_owner",
     ] {
         sqlx::query(&format!("DELETE FROM {table} WHERE plugin = ?"))
             .bind(id)
@@ -306,12 +362,21 @@ impl PluginDb {
         &self.ctx.shared.prefix
     }
 
+    /// App tables this plugin adopted (`[storage] adopt`): readable and writable, never altered or dropped.
+    pub fn adopted(&self) -> &[String] {
+        &self.ctx.shared.manifest.adopt
+    }
+
+    fn namespace(&self) -> std::sync::Arc<Namespace> {
+        self.ctx.shared.namespace.clone()
+    }
+
     fn pool(&self) -> Result<SqlitePool> {
         Ok(self.ctx.kernel()?.plugin_pool.clone())
     }
 
     fn check(&self, sql: &str, mode: SqlMode) -> Result<()> {
-        if let Err(e) = check_sql(sql, self.prefix(), mode) {
+        if let Err(e) = check_sql_in(sql, &self.namespace(), mode) {
             let _ = self.ctx.deny(format!("sql:{}", self.prefix()));
             return Err(e.into());
         }
@@ -343,7 +408,7 @@ impl PluginDb {
         .into_iter()
         .collect();
         let pool = self.pool()?;
-        let prefix: std::sync::Arc<str> = self.prefix().into();
+        let ns = self.namespace();
         let mut count = 0;
         for m in migrations {
             let sum = checksum(&m.sql);
@@ -359,7 +424,7 @@ impl PluginDb {
                 continue;
             }
             let mut conn = pool.acquire().await?;
-            let guard = PolicyGuard::new(&mut conn, Policy::Plugin(prefix.clone())).await?;
+            let guard = PolicyGuard::new(&mut conn, Policy::Plugin(ns.clone())).await?;
             sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
             let applied = async {
                 sqlx::Executor::execute(&mut *conn, sqlx::raw_sql(&m.sql)).await.map_err(map_sql_err)?;
@@ -398,7 +463,7 @@ impl PluginDb {
         self.check(sql, SqlMode::Single)?;
         let pool = self.pool()?;
         let mut conn = pool.acquire().await?;
-        let guard = PolicyGuard::new(&mut conn, Policy::Plugin(self.prefix().into())).await?;
+        let guard = PolicyGuard::new(&mut conn, Policy::Plugin(self.namespace())).await?;
         Ok((conn, guard))
     }
 
@@ -641,7 +706,8 @@ mod tests {
             exec(&mut conn, "CREATE TABLE p_a_b__t (id INTEGER)").await
         ));
 
-        let guard = PolicyGuard::new(&mut conn, Policy::Plugin("p_a_b__".into()))
+        let ns = || std::sync::Arc::new(Namespace::new("p_a_b__", &[]));
+        let guard = PolicyGuard::new(&mut conn, Policy::Plugin(ns()))
             .await
             .unwrap();
         exec(
@@ -701,7 +767,7 @@ mod tests {
         )
         .await
         .unwrap();
-        guard.switch(Policy::Plugin("p_a_b__".into()));
+        guard.switch(Policy::Plugin(ns()));
         assert!(denied(exec(&mut conn, "SELECT * FROM p_a_b__leak").await));
         drop(guard);
         assert!(

@@ -121,6 +121,32 @@ pub(crate) async fn query(
         .collect())
 }
 
+pub(crate) async fn query_since(
+    pool: &SqlitePool,
+    plugin: Option<&str>,
+    since: i64,
+    limit: i64,
+) -> Result<Vec<AuditEntry>> {
+    let rows: Vec<(i64, String, String, bool)> = sqlx::query_as(
+        "SELECT ts, plugin, permission, ok FROM kernel_audit WHERE (?1 IS NULL OR plugin = ?1) AND ts >= ?2 \
+         ORDER BY rowid DESC LIMIT ?3",
+    )
+    .bind(plugin)
+    .bind(since)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(ts, plugin, permission, ok)| AuditEntry {
+            ts,
+            plugin,
+            permission,
+            ok,
+        })
+        .collect())
+}
+
 /// A plugin's view of the audit trail.
 #[derive(Clone)]
 pub struct Audit {

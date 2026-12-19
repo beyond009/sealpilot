@@ -13,12 +13,14 @@ use std::sync::{Arc, LazyLock, RwLock};
 use libsqlite3_sys as ffi;
 use sqlx::SqliteConnection;
 
+use super::guard::Namespace;
+
 #[derive(Clone, Debug)]
 pub(crate) enum Policy {
     /// Kernel bookkeeping: everything allowed.
     Kernel,
-    /// Only tables, views and indexes starting with this prefix.
-    Plugin(Arc<str>),
+    /// Only tables, views and indexes in this namespace (rows only for adopted tables).
+    Plugin(Arc<Namespace>),
 }
 
 static POLICIES: LazyLock<RwLock<HashMap<usize, Policy>>> = LazyLock::new(Default::default);
@@ -122,7 +124,7 @@ fn decide(key: usize, action: c_int, a1: Option<&str>, a2: Option<&str>, a3: Opt
     match policy {
         None => false,
         Some(Policy::Kernel) => true,
-        Some(Policy::Plugin(prefix)) => plugin_allows(&prefix, action, a1, a2, a3),
+        Some(Policy::Plugin(ns)) => plugin_allows(&ns, action, a1, a2, a3),
     }
 }
 
@@ -131,13 +133,14 @@ fn lower(s: Option<&str>) -> Option<String> {
 }
 
 pub(crate) fn plugin_allows(
-    prefix: &str,
+    ns: &Namespace,
     action: c_int,
     a1: Option<&str>,
     a2: Option<&str>,
     a3: Option<&str>,
 ) -> bool {
-    let own = |n: Option<&str>| lower(n).is_some_and(|n| n.starts_with(prefix));
+    let own = |n: Option<&str>| n.is_some_and(|n| ns.owns(n));
+    let adopted = |n: Option<&str>| n.is_some_and(|n| ns.adopts(n));
     // SQLite touches its own schema tables while running DDL and AUTOINCREMENT; the static check keeps plugins
     // from naming them directly.
     let internal = |n: Option<&str>| {
@@ -150,7 +153,7 @@ pub(crate) fn plugin_allows(
     match action {
         ffi::SQLITE_SELECT | ffi::SQLITE_RECURSIVE => true,
         ffi::SQLITE_READ | ffi::SQLITE_INSERT | ffi::SQLITE_UPDATE | ffi::SQLITE_DELETE => {
-            main_db(a3) && (own(a1) || internal(a1))
+            main_db(a3) && (own(a1) || adopted(a1) || internal(a1))
         }
         ffi::SQLITE_CREATE_TABLE
         | ffi::SQLITE_DROP_TABLE
@@ -175,6 +178,63 @@ mod tests {
     use super::*;
 
     const P: &str = "p_a_b__";
+
+    fn plugin_allows(
+        prefix: &str,
+        action: c_int,
+        a1: Option<&str>,
+        a2: Option<&str>,
+        a3: Option<&str>,
+    ) -> bool {
+        super::plugin_allows(&Namespace::new(prefix, &[]), action, a1, a2, a3)
+    }
+
+    #[test]
+    fn adopted_rows_only() {
+        let ns = Namespace::new(P, &["health_days".to_string()]);
+        for a in [
+            ffi::SQLITE_READ,
+            ffi::SQLITE_INSERT,
+            ffi::SQLITE_UPDATE,
+            ffi::SQLITE_DELETE,
+        ] {
+            assert!(super::plugin_allows(
+                &ns,
+                a,
+                Some("health_days"),
+                None,
+                Some("main")
+            ));
+            assert!(!super::plugin_allows(
+                &ns,
+                a,
+                Some("accounts"),
+                None,
+                Some("main")
+            ));
+        }
+        assert!(!super::plugin_allows(
+            &ns,
+            ffi::SQLITE_DROP_TABLE,
+            Some("health_days"),
+            None,
+            Some("main")
+        ));
+        assert!(!super::plugin_allows(
+            &ns,
+            ffi::SQLITE_ALTER_TABLE,
+            Some("main"),
+            Some("health_days"),
+            None
+        ));
+        assert!(!super::plugin_allows(
+            &ns,
+            ffi::SQLITE_CREATE_INDEX,
+            Some("p_a_b__i"),
+            Some("health_days"),
+            Some("main")
+        ));
+    }
 
     #[test]
     fn decisions() {
