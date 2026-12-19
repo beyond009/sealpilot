@@ -58,7 +58,23 @@ let ai: AiView = {
 class Refused extends Error {}
 /** A response sent as newline-delimited JSON (the AI chat's lookups, then its answer). */
 class Ndjson {
-  constructor(public lines: unknown[]) {}
+  constructor(
+    public lines: unknown[],
+    public gaps?: number[],
+  ) {}
+}
+
+/** The lines as a stream, each after its gap (ms), as a model's answer arrives. */
+function pacedBody(lines: unknown[], gaps: number[]): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  let i = 0;
+  return new ReadableStream({
+    async pull(c) {
+      if (i >= lines.length) return c.close();
+      await new Promise((r) => setTimeout(r, gaps[i] ?? 0));
+      c.enqueue(enc.encode(JSON.stringify(lines[i++]) + "\n"));
+    },
+  });
 }
 
 /** What the plugins' demo.ts files may use of this page's made-up state. */
@@ -72,7 +88,7 @@ const env: DemoEnv = {
   setRules: (r) => {
     rules = r;
   },
-  ndjson: (lines) => new Ndjson(lines),
+  ndjson: (lines, gaps) => new Ndjson(lines, gaps),
   refuse: (msg) => {
     throw new Refused(msg ?? demoNote());
   },
@@ -213,6 +229,7 @@ export function installDemo() {
     try {
       const data = await route(method, url.pathname.slice(4), url.searchParams, body);
       if (data instanceof Ndjson) {
+        if (data.gaps) return new Response(pacedBody(data.lines, data.gaps), { status: 200, headers: { "content-type": "application/x-ndjson" } });
         return new Response(data.lines.map((l) => JSON.stringify(l)).join("\n") + "\n", { status: 200, headers: { "content-type": "application/x-ndjson" } });
       }
       const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
