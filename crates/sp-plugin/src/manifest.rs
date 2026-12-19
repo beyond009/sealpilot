@@ -238,6 +238,10 @@ pub struct Manifest {
     pub version: String,
     pub api: String,
     pub kind: Kind,
+    /// WASM world (`analyzer`, `channel`, …). Not in RFC §4; added by the WASM
+    /// host so the installer knows the world before inspecting the component.
+    #[serde(default)]
+    pub world: Option<String>,
     #[serde(default)]
     pub default: DefaultState,
     #[serde(default)]
@@ -598,9 +602,13 @@ pub fn find_line(text: &str, needle: &str) -> Option<usize> {
     text.find(needle).map(|o| line_of_offset(text, o))
 }
 
-/// Table prefix owned by a plugin: `p_<id>_` with `.` and `-` mapped to `_`.
+/// Table prefix owned by a plugin: `p_<id>__` with `.` and `-` mapped to `_`.
+///
+/// The RFC text says `p_<id>_`; the kernel (`sealpilot_kernel::table_prefix`)
+/// uses a double underscore, and so does this tool. With a single underscore
+/// `acme.x` (`p_acme_x_`) would own every table of `acme.x-y` (`p_acme_x_y_`).
 pub fn table_prefix(id: &str) -> String {
-    format!("p_{}_", id.replace(['.', '-'], "_"))
+    format!("p_{}__", id.replace(['.', '-'], "_"))
 }
 
 pub fn is_reserved(id: &str) -> bool {
@@ -622,11 +630,11 @@ pub fn check_id(id: &str, profile: Profile) -> Vec<Diagnostic> {
         ));
     } else if id
         .split('.')
-        .any(|l| l.starts_with('-') || l.ends_with('-'))
+        .any(|l| l.starts_with('-') || l.ends_with('-') || l.contains("--"))
     {
         d.push(Diagnostic::error(
             "manifest/id-grammar",
-            format!("id `{id}`: a label may not start or end with `-`"),
+            format!("id `{id}`: a label may not start or end with `-` or contain `--`"),
         ));
     }
     if !profile.official && is_reserved(id) {
@@ -775,6 +783,30 @@ impl Manifest {
                 ),
                 "api",
             ));
+        }
+
+        // world
+        match (&self.world, self.kind) {
+            (Some(w), Kind::Wasm) if !WORLDS.contains(&w.as_str()) => d.push(at(
+                Diagnostic::error(
+                    "manifest/world",
+                    format!("world `{w}` is not one of {}", WORLDS.join(", ")),
+                ),
+                "world",
+            )),
+            (Some(_), Kind::Wasm) => {}
+            (Some(_), _) => d.push(at(
+                Diagnostic::error("manifest/world", "world is only for kind = \"wasm\""),
+                "world",
+            )),
+            (None, Kind::Wasm) => d.push(Diagnostic::warning(
+                "manifest/world",
+                format!(
+                    "set world = one of {}; CI checks it against the component",
+                    WORLDS.join(", ")
+                ),
+            )),
+            (None, _) => {}
         }
 
         // kind / default / license / repository
@@ -1169,6 +1201,6 @@ mod tests {
 
     #[test]
     fn prefix() {
-        assert_eq!(table_prefix("acme.heat-map"), "p_acme_heat_map_");
+        assert_eq!(table_prefix("acme.heat-map"), "p_acme_heat_map__");
     }
 }

@@ -1,9 +1,8 @@
 //! `sp-plugin new`: scaffold a WASM plugin project.
 //!
-//! The Rust stub is written against the `sealpilot-plugin` guest SDK as RFC §10
-//! describes it (exports `init`, `on-event`, `handle` plus the world's own
-//! functions; host imports under `sealpilot_plugin::host`). The SDK is built in
-//! another branch; when its final names differ, only the templates here change.
+//! The Rust stub uses the `sealpilot-plugin` guest SDK (crates/plugin-guest):
+//! a `Plugin` impl plus the world's trait, exported with `export_<world>!`, as
+//! in plugins-examples/.
 
 use crate::manifest::{self, Profile, WORLDS};
 use anyhow::{bail, ensure, Context, Result};
@@ -29,8 +28,9 @@ struct WorldTemplate {
     permissions: &'static str,
     provides: &'static str,
     events: &'static str,
-    imports: &'static str,
+    /// `impl <Trait> for Plugin { … }` against the guest SDK.
     body: &'static str,
+    export: &'static str,
 }
 
 fn world_template(world: &str) -> WorldTemplate {
@@ -39,78 +39,121 @@ fn world_template(world: &str) -> WorldTemplate {
             permissions: "read = [\"trades\"]\n",
             provides: "",
             events: "listen = [\"trade.closed@1\"]\n",
-            imports: "use sealpilot_plugin::analyzer::{self, Input, Report};",
-            body: r#"impl analyzer::Guest for Plugin {
-    /// Called by the host with the trades this plugin may read.
-    fn analyze(input: Input) -> Result<Report, Error> {
-        let n = input.trips.len();
-        Ok(Report::text(format!("{n} closed trips")))
+            body: r##"impl Analyzer for {{type}} {
+    /// Runs an analysis on a JSON input; returns JSON.
+    fn analyze(&mut self, input: &str) -> Result<String> {
+        let _ = input;
+        let trades = trades::query(&TradeFilter::all())?;
+        json::to_string(&trades.len())
     }
-}"#,
+
+    /// Requests to /api/p/{{id}}/… (needs routes = ["api"]). 404 by default.
+    fn handle(&mut self, route: RouteKind, request: Request) -> Result<Response> {
+        let _ = (route, request);
+        Ok(Response::not_found())
+    }
+}"##,
+            export: "export_analyzer",
         },
         "channel" => WorldTemplate {
             permissions: "# net = [\"api.your-service.com\"]   # every host you call, https only\n",
             provides: "services = [\"notify:{{short}}\"]\n",
             events: "",
-            imports: "use sealpilot_plugin::channel::{self, Message};",
-            body: r#"impl channel::Guest for Plugin {
-    /// Deliver one notification. Use host::http::fetch to reach your service.
-    fn send(message: Message) -> Result<(), Error> {
-        host::log::info(&format!("would send: {}", message.title));
+            body: r##"impl Channel for {{type}} {
+    /// Delivers one notification; reach your service with `http`.
+    fn deliver(&mut self, notification: Notification) -> Result<()> {
+        log::info(&notification.title);
         Ok(())
     }
-}"#,
+}"##,
+            export: "export_channel",
         },
         "exchange-adapter" => WorldTemplate {
             permissions: "secrets = [\"sign:exchange\"]\n# net = [\"api.your-exchange.com\"]\n",
             provides: "services = [\"exchange:{{short}}\"]\n",
             events: "",
-            imports: "use sealpilot_plugin::exchange_adapter::{self, Fill, HistoryRequest};",
-            body: r#"impl exchange_adapter::Guest for Plugin {
-    /// Fetch fills. Requests are signed by the kernel (host::vault::sign);
-    /// the plugin never sees the key.
-    fn history(req: HistoryRequest) -> Result<Vec<Fill>, Error> {
-        let _ = req;
+            body: r##"// Requests are signed by the kernel (`vault`); the plugin never sees the key.
+// There is no order API.
+impl ExchangeAdapter for {{type}} {
+    fn fetch_fills(&mut self, account: &str, since_ms: i64, limit: u32) -> Result<Vec<Fill>> {
+        let _ = (account, since_ms, limit);
         Ok(Vec::new())
     }
-}"#,
+
+    fn fetch_positions(&mut self, account: &str) -> Result<Vec<Position>> {
+        let _ = account;
+        Ok(Vec::new())
+    }
+
+    fn fetch_balances(&mut self, account: &str) -> Result<Vec<Balance>> {
+        let _ = account;
+        Ok(Vec::new())
+    }
+}"##,
+            export: "export_exchange_adapter",
         },
         "rule-engine" => WorldTemplate {
             permissions: "read = [\"trades\", \"rules\"]\n",
             provides: "services = [\"rules:{{short}}\"]\n",
             events: "listen = [\"trade.opened@1\", \"trade.closed@1\"]\n",
-            imports: "use sealpilot_plugin::rule_engine::{self, Evaluation, Verdict};",
-            body: r#"impl rule_engine::Guest for Plugin {
-    /// Evaluate the rule set against one trade; return broken rules.
-    fn evaluate(input: Evaluation) -> Result<Vec<Verdict>, Error> {
+            body: r##"impl RuleEngine for {{type}} {
+    /// JSON Schema of accepted rule sets.
+    fn schema(&self) -> String {
+        String::from(r#"{"type":"object"}"#)
+    }
+
+    /// Returns the broken rules.
+    fn evaluate(&mut self, input: Evaluation) -> Result<Vec<Violation>> {
         let _ = input;
         Ok(Vec::new())
     }
-}"#,
+}"##,
+            export: "export_rule_engine",
         },
         "ai-tool" => WorldTemplate {
             permissions: "read = [\"trades\"]\nllm = { use = true, purpose = { zh = \"总结近期交易\", en = \"Summarise recent trades\" } }\n",
             provides: "",
             events: "",
-            imports: "use sealpilot_plugin::ai_tool::{self, ToolSpec};",
-            body: r#"impl ai_tool::Guest for Plugin {
-    fn describe() -> ToolSpec {
-        ToolSpec::new("{{short}}", "Describe what this tool does")
+            body: r##"impl AiTool for {{type}} {
+    fn describe(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: String::from("{{snake}}"),
+            description: String::from("Describe what this tool does, for the model."),
+            input_schema: String::from(r#"{"type":"object","properties":{}}"#),
+        }]
     }
 
-    /// Requests go through the kernel's gateway; the privacy filter is always on.
-    fn call(args: String) -> Result<String, Error> {
-        let _ = args;
+    /// Model requests go through the kernel's gateway; the privacy filter is always on.
+    fn invoke(&mut self, name: &str, arguments: &str) -> Result<String> {
+        let _ = (name, arguments);
         Ok(String::from("{}"))
     }
-}"#,
+}"##,
+            export: "export_ai_tool",
         },
         _ => unreachable!(),
     }
 }
 
+fn type_name(short: &str) -> String {
+    let mut out = String::new();
+    for part in short.split('-') {
+        let mut c = part.chars();
+        if let Some(f) = c.next() {
+            out.extend(f.to_uppercase());
+            out.push_str(c.as_str());
+        }
+    }
+    if out.is_empty() || out.starts_with(|c: char| c.is_ascii_digit()) {
+        out.insert(0, 'P');
+    }
+    out
+}
+
 fn render(t: &str, id: &str, short: &str, crate_name: &str) -> String {
     t.replace("{{id}}", id)
+        .replace("{{type}}", &type_name(short))
+        .replace("{{snake}}", &short.replace('-', "_"))
         .replace("{{short}}", short)
         .replace("{{crate}}", crate_name)
         .replace("{{prefix}}", &manifest::table_prefix(id))
@@ -172,6 +215,7 @@ description = {{ zh = "一句话说明这个插件做什么。", en = "One sente
 version = "0.1.0"
 api = "1"
 kind = "wasm"
+world = "{world}"
 default = "off"
 license = "{license}"
 repository = "{repository}"
@@ -192,6 +236,7 @@ optional = []
         perms = r(w.permissions),
         provides = r(w.provides),
         events = w.events,
+        world = opts.world,
     );
 
     let cargo_toml = r(r#"[package]
@@ -201,17 +246,20 @@ edition = "2021"
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-sealpilot-plugin = "{{sdk}}"
+# The guest SDK. Cargo.lock pins the exact commit; CI builds with --locked.
+sealpilot-plugin = { git = "https://github.com/beyond009/sealpilot" }
+serde = { version = "1", features = ["derive"] }
 
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
-strip = "debuginfo"
+strip = true
+debug = false
 "#);
 
     let toolchain = r(r#"[toolchain]
@@ -224,42 +272,45 @@ profile = "minimal"
     let lib_rs = format!(
         r#"//! {id}: a SealPilot WASM plugin (world `{world}`).
 //!
-//! The host calls the exports below; everything the plugin can do goes through
-//! `sealpilot_plugin::host`, and each call is checked against plugin.toml.
+//! The host builds the plugin for each call (`Plugin::new` with the parsed
+//! configuration), then calls one export. Nothing survives a call; keep state
+//! in `kv`. Every host call is checked against plugin.toml.
 
-use sealpilot_plugin::{{export, host, Config, Error, Event, Request, Response}};
-{imports}
+use sealpilot_plugin::prelude::*;
+use serde::Deserialize;
 
-struct Plugin;
+/// Settings, parsed from the plugin's JSON configuration.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {{}}
 
-impl sealpilot_plugin::Guest for Plugin {{
-    /// Called when the plugin is enabled or its settings change.
-    fn init(config: Config) -> Result<(), Error> {{
-        let _ = config;
-        host::log::info("{id} ready");
-        Ok(())
+pub struct {ty} {{
+    #[allow(dead_code)]
+    config: Config,
+}}
+
+impl Plugin for {ty} {{
+    type Config = Config;
+
+    fn new(config: Config) -> Result<Self> {{
+        Ok({ty} {{ config }})
     }}
 
-    /// Called for every event listed under [events].listen.
-    fn on_event(event: Event) -> Result<(), Error> {{
-        host::log::debug(&format!("event {{}}", event.name));
+    /// Events listed under [events].listen.
+    fn on_event(&mut self, event: Event) -> Result<()> {{
+        log::debug(&event.name);
         Ok(())
-    }}
-
-    /// Called for requests to /api/p/{id}/… (needs routes = ["api"]).
-    fn handle(route: String, request: Request) -> Result<Response, Error> {{
-        let _ = (route, request);
-        Ok(Response::not_found())
     }}
 }}
 
 {body}
 
-export!(Plugin);
+sealpilot_plugin::{export}!({ty});
 "#,
         world = opts.world,
-        imports = w.imports,
+        ty = type_name(&short),
         body = r(w.body),
+        export = w.export,
     );
 
     let readme = format!(
@@ -277,7 +328,7 @@ sp-plugin inspect target/sp-plugin/plugin.wasm --manifest plugin.toml
 sp-plugin pack . -o {id}-0.1.0.spx
 ```
 
-`sp-plugin build` needs `rustup` and `wasm-tools`{client_note}.
+`sp-plugin build` needs `rustup`{client_note}; without the `wasm` feature it also needs `wasm-tools`.
 
 ## Publish
 

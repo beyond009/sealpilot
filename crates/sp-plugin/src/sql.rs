@@ -3,7 +3,11 @@
 //!
 //! The SQL is parsed with the SQLite dialect. The check is an allowlist: a
 //! statement kind that is not explicitly understood here is refused, so a parser
-//! upgrade that adds new statement kinds cannot open a hole.
+//! upgrade that adds new statement kinds cannot open a hole. The allowlist is
+//! the kernel's (`sealpilot_kernel::check_sql`): no triggers, no virtual
+//! tables. Lint is stricter in places (foreign keys, LIKE/CLONE, SQLite
+//! file functions); `tests/kernel_conformance.rs` keeps "lint passes ⇒ the
+//! kernel accepts" true.
 
 use crate::diag::Diagnostic;
 use regex::Regex;
@@ -149,9 +153,6 @@ fn check_statement(s: &Statement, prefix: &str, d: &mut Vec<Diagnostic>) {
                 check_name(n, prefix, "inherits", d);
             }
         }
-        Statement::CreateVirtualTable { name, .. } => {
-            check_name(name, prefix, "creates virtual table", d)
-        }
         Statement::CreateIndex(ci) => {
             match &ci.name {
                 Some(n) => check_name(n, prefix, "creates index", d),
@@ -170,25 +171,6 @@ fn check_statement(s: &Statement, prefix: &str, d: &mut Vec<Diagnostic>) {
                 ));
             }
             check_name(&cv.name, prefix, "creates view", d);
-        }
-        Statement::CreateTrigger(ct) => {
-            if ct.temporary {
-                d.push(Diagnostic::error(
-                    "migrations/temporary",
-                    "temporary triggers are not allowed in migrations",
-                ));
-            }
-            check_name(&ct.name, prefix, "creates trigger", d);
-            check_name(&ct.table_name, prefix, "attaches a trigger to", d);
-            if let Some(n) = &ct.referenced_table_name {
-                check_name(n, prefix, "references", d);
-            }
-            if ct.exec_body.is_some() {
-                d.push(Diagnostic::error(
-                    "migrations/statement",
-                    "triggers may not EXECUTE functions",
-                ));
-            }
         }
         Statement::AlterTable(at) => {
             check_name(&at.name, prefix, "alters table", d);
@@ -228,12 +210,6 @@ fn check_statement(s: &Statement, prefix: &str, d: &mut Vec<Diagnostic>) {
                 check_name(t, prefix, "drops from", d);
             }
         }
-        Statement::DropTrigger(dt) => {
-            check_name(&dt.trigger_name, prefix, "drops trigger", d);
-            if let Some(t) = &dt.table_name {
-                check_name(t, prefix, "drops trigger on", d);
-            }
-        }
         // Targets of these are relations and are checked by `visit_relations`.
         Statement::Insert(_)
         | Statement::Update(_)
@@ -249,7 +225,7 @@ fn check_statement(s: &Statement, prefix: &str, d: &mut Vec<Diagnostic>) {
             d.push(Diagnostic::error(
                 "migrations/statement",
                 format!(
-                    "`{head} …` is not allowed in migrations (allowed: CREATE/ALTER/DROP TABLE, INDEX, VIEW, TRIGGER; INSERT, UPDATE, DELETE, SELECT)"
+                    "`{head} …` is not allowed in migrations (allowed, as in the kernel: CREATE/ALTER/DROP TABLE, CREATE/DROP INDEX and VIEW; INSERT, UPDATE, DELETE, SELECT)"
                 ),
             ));
         }
@@ -288,7 +264,7 @@ fn check_name(name: &ObjectName, prefix: &str, what: &str, d: &mut Vec<Diagnosti
 mod tests {
     use super::*;
 
-    const P: &str = "p_acme_x_";
+    const P: &str = "p_acme_x__";
 
     fn errs(sql: &str) -> Vec<String> {
         check_sql(sql, P)
@@ -301,15 +277,16 @@ mod tests {
     #[test]
     fn own_namespace_is_fine() {
         let sql = "
-            CREATE TABLE p_acme_x_items (id INTEGER PRIMARY KEY, parent INTEGER REFERENCES p_acme_x_items(id));
-            CREATE INDEX p_acme_x_items_parent ON p_acme_x_items(parent);
-            INSERT INTO p_acme_x_items (id) VALUES (1);
-            UPDATE p_acme_x_items SET parent = 1 WHERE id IN (SELECT id FROM p_acme_x_items);
-            ALTER TABLE p_acme_x_items ADD COLUMN note TEXT;
-            ALTER TABLE p_acme_x_items RENAME TO p_acme_x_things;
-            CREATE VIEW p_acme_x_v AS SELECT id FROM p_acme_x_things;
-            DROP INDEX p_acme_x_items_parent;
-            DROP TABLE IF EXISTS p_acme_x_old;
+            CREATE TABLE p_acme_x__items (id INTEGER PRIMARY KEY, parent INTEGER REFERENCES p_acme_x__items(id));
+            CREATE INDEX p_acme_x__items_parent ON p_acme_x__items(parent);
+            INSERT INTO p_acme_x__items (id) VALUES (1);
+            UPDATE p_acme_x__items SET parent = 1 WHERE id IN (SELECT id FROM p_acme_x__items);
+            ALTER TABLE p_acme_x__items ADD COLUMN note TEXT;
+            ALTER TABLE p_acme_x__items RENAME TO p_acme_x__things;
+            CREATE VIEW p_acme_x__v AS SELECT id FROM p_acme_x__things;
+            DROP VIEW p_acme_x__v;
+            DROP INDEX p_acme_x__items_parent;
+            DROP TABLE IF EXISTS p_acme_x__old;
         ";
         assert_eq!(errs(sql), Vec::<String>::new());
     }
@@ -319,21 +296,21 @@ mod tests {
         for sql in [
             "CREATE TABLE trades (x INTEGER);",
             "DROP TABLE trips;",
-            "INSERT INTO p_acme_x_a SELECT * FROM fills;",
+            "INSERT INTO p_acme_x__a SELECT * FROM fills;",
             "DELETE FROM accounts;",
             "UPDATE settings SET v = 1;",
-            "CREATE INDEX p_acme_x_i ON trades(x);",
-            "CREATE INDEX idx ON p_acme_x_a(x);",
-            "CREATE TABLE p_acme_x_a (id INTEGER REFERENCES accounts(id));",
-            "CREATE TABLE p_acme_x_a (id INTEGER, FOREIGN KEY (id) REFERENCES accounts(id));",
-            "CREATE VIEW p_acme_x_v AS SELECT * FROM kernel_event_log;",
-            "CREATE TABLE main.p_acme_x_a (x INTEGER);",
-            "ALTER TABLE p_acme_x_a RENAME TO trades;",
-            "CREATE TABLE p_acme_x_ AS SELECT 1;",
+            "CREATE INDEX p_acme_x__i ON trades(x);",
+            "CREATE INDEX idx ON p_acme_x__a(x);",
+            "CREATE TABLE p_acme_x__a (id INTEGER REFERENCES accounts(id));",
+            "CREATE TABLE p_acme_x__a (id INTEGER, FOREIGN KEY (id) REFERENCES accounts(id));",
+            "CREATE VIEW p_acme_x__v AS SELECT * FROM kernel_event_log;",
+            "CREATE TABLE main.p_acme_x__a (x INTEGER);",
+            "ALTER TABLE p_acme_x__a RENAME TO trades;",
+            "CREATE TABLE p_acme_x__ AS SELECT 1;",
             "CREATE TABLE P_ACME_Y_a (x INTEGER);",
-            "CREATE TEMP TABLE p_acme_x_t (x INTEGER);",
-            "CREATE TRIGGER p_acme_x_t AFTER INSERT ON trades BEGIN DELETE FROM p_acme_x_a; END;",
-            "CREATE TRIGGER p_acme_x_t AFTER INSERT ON p_acme_x_a BEGIN DELETE FROM trades; END;",
+            "CREATE TEMP TABLE p_acme_x__t (x INTEGER);",
+            "CREATE TRIGGER p_acme_x__t AFTER INSERT ON trades BEGIN DELETE FROM p_acme_x__a; END;",
+            "CREATE TRIGGER p_acme_x__t AFTER INSERT ON p_acme_x__a BEGIN DELETE FROM trades; END;",
         ] {
             assert!(!errs(sql).is_empty(), "accepted: {sql}");
         }
@@ -346,7 +323,7 @@ mod tests {
             "ATTACH DATABASE '/etc/passwd' AS x;",
             "VACUUM;",
             "SELECT load_extension('evil');",
-            "INSERT INTO p_acme_x_a VALUES (load_extension('x'));",
+            "INSERT INTO p_acme_x__a VALUES (load_extension('x'));",
             "BEGIN; COMMIT;",
             "not sql at all",
         ] {
@@ -357,7 +334,7 @@ mod tests {
     #[test]
     fn upper_case_own_prefix_is_fine() {
         assert_eq!(
-            errs("CREATE TABLE P_ACME_X_A (x INTEGER);"),
+            errs("CREATE TABLE P_ACME_X__A (x INTEGER);"),
             Vec::<String>::new()
         );
     }
@@ -367,11 +344,11 @@ mod tests {
         let files = vec![
             (
                 "0001_init.sql".to_string(),
-                "CREATE TABLE p_acme_x_a (x INTEGER);".to_string(),
+                "CREATE TABLE p_acme_x__a (x INTEGER);".to_string(),
             ),
             (
                 "0003_more.sql".to_string(),
-                "CREATE TABLE p_acme_x_b (x INTEGER);".to_string(),
+                "CREATE TABLE p_acme_x__b (x INTEGER);".to_string(),
             ),
             ("4_bad.sql".to_string(), String::new()),
         ];

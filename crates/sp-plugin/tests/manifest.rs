@@ -359,3 +359,20 @@ fn scaffold_lints_clean_for_every_world() {
     ]);
     assert_eq!(common::code(&o), 1);
 }
+
+#[test]
+fn toolchain_path_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = common::plugin_dir(tmp.path(), common::MANIFEST);
+    common::write(
+        &dir,
+        "rust-toolchain.toml",
+        "[toolchain]\nchannel = \"1.100.1\"\npath = \"./evil\"\n",
+    );
+    let d = sp_plugin::lint::lint_path(&dir, Profile::default()).unwrap();
+    assert!(
+        d.iter()
+            .any(|x| x.is_error() && x.code == "build/toolchain" && x.message.contains("path")),
+        "{d:?}"
+    );
+}
