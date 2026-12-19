@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::ctx::Ctx;
 use crate::error::{KernelError, Result};
@@ -189,6 +190,36 @@ impl Service for dyn HealthStore {
     const NAME: &'static str = "health";
 }
 
+/// Whether a health provider's connection (for `health.ios-shortcut`, the Shortcut's token) is set up.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HealthLinkState {
+    pub token_set: bool,
+    /// When the current token was made, ms.
+    pub created_at: Option<i64>,
+}
+
+/// The owner's connection to a health provider (kind `health.link`): set it up, check a sender's token, cut it
+/// off. Consumers need `write:health` as well as `read:health` (see [`WRITE_SERVICES`]): a token admits data,
+/// and disconnecting may delete it.
+#[async_trait]
+pub trait HealthLink: Send + Sync + 'static {
+    async fn state(&self) -> Result<HealthLinkState>;
+    /// A new token, replacing any old one. Only its hash is kept; the token is returned once.
+    async fn new_token(&self) -> Result<String>;
+    /// Is `token` the current one? Compared in constant time.
+    async fn check_token(&self, token: &str) -> Result<bool>;
+    /// Stop accepting sends and forget the last send; `wipe` also deletes the stored days.
+    async fn disconnect(&self, wipe: bool) -> Result<()>;
+}
+
+impl Service for dyn HealthLink {
+    const NAME: &'static str = "health.link";
+}
+
+/// Service kinds whose consumers need a `write:` grant on top of `[inject]` (and `read:` where the object is
+/// readable): `(service kind, write object)`.
+pub const WRITE_SERVICES: &[(&str, &str)] = &[("health.link", "health")];
+
 /// One daily state check-in.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CheckinRecord {
@@ -235,6 +266,10 @@ pub trait Locale: Send + Sync + 'static {
     async fn tz_offset_min(&self) -> i32;
     /// IANA zone name, or a `UTC±hh:mm` label when only an offset is set.
     async fn tz_name(&self) -> String;
+    /// The address the owner reaches the app at (Settings), for links shown to them; `None` when unset.
+    async fn app_url(&self) -> Option<String> {
+        None
+    }
 }
 
 impl Service for dyn Locale {
@@ -269,6 +304,32 @@ pub fn trade_scope(grants: &crate::Grants) -> Option<Option<Vec<String>>> {
         Some(None)
     } else {
         grants.trade_accounts().map(|a| Some(a.to_vec()))
+    }
+}
+
+/// The account an event payload is about, as the grant filter spells it (`"3"`), if it names one.
+fn event_account(payload: &Value) -> Option<String> {
+    payload.get("account").map(|a| match a {
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        _ => String::new(),
+    })
+}
+
+/// May a plugin with these grants receive this event? Events that carry trade data need `read:trades`, and a
+/// filtered `read:trades{accounts=[..]}` grant receives only payloads whose `account` it covers (a trade
+/// event without an account is withheld). Other events are not account-scoped. The same rule serves kernel
+/// listeners ([`Ctx::on`](crate::Ctx::on)) and the browser event stream ([`Kernel::may_receive`](crate::Kernel::may_receive)).
+pub fn may_hear(grants: &crate::Grants, name: &str, payload: Option<&Value>) -> bool {
+    if !TRADE_EVENTS.contains(&name) {
+        return true;
+    }
+    match trade_scope(grants) {
+        None => false,
+        Some(None) => true,
+        Some(Some(allowed)) => payload
+            .and_then(event_account)
+            .is_some_and(|a| allowed.contains(&a)),
     }
 }
 

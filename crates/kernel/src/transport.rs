@@ -14,6 +14,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use reqwest::header::HeaderMap;
 use reqwest::{Method, Url};
+use zeroize::Zeroizing;
 
 use crate::egress::EgressResponse;
 use crate::error::{KernelError, Result};
@@ -29,7 +30,8 @@ pub struct WireRequest {
     /// The checked public addresses of `host`; the only ones a transport may connect to.
     pub addrs: Vec<SocketAddr>,
     pub headers: HeaderMap,
-    pub body: Option<Vec<u8>>,
+    /// Wiped when the last copy is dropped: it may hold a secret placed in a JSON field.
+    pub body: Option<Zeroizing<Vec<u8>>>,
     pub timeout: Duration,
     /// Largest response body, bytes.
     pub max_response: usize,
@@ -72,7 +74,8 @@ impl EgressTransport for ReqwestTransport {
             .map_err(net_err)?;
         let mut rb = client.request(req.method, req.url).headers(req.headers);
         if let Some(b) = req.body {
-            rb = rb.body(b);
+            // Shared without a copy; the buffer is wiped when reqwest drops the last reference.
+            rb = rb.body(Bytes::from_owner(b));
         }
         let mut resp = rb.send().await.map_err(net_err)?;
         let status = resp.status().as_u16();

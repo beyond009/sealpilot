@@ -29,8 +29,10 @@ pub const PLUGIN_WASM: &str = "plugin.wasm";
 /// The packed browser bundle's entry point.
 pub const CLIENT_ENTRY: &str = "client/index.js";
 
-/// Hard cap on an `.spx` (and on any single entry).
-pub const MAX_SPX_BYTES: usize = 32 * 1024 * 1024;
+/// Hard cap on an `.spx` (and on any single entry): 16 MiB, the same cap the marketplace CI applies
+/// (`MAX_SPX_BYTES` in `market/.github/tools.env`), so the app accepts exactly what the market can publish.
+/// The packages are stored, not compressed, so this also bounds what is unpacked.
+pub const MAX_SPX_BYTES: usize = 16 * 1024 * 1024;
 /// Marketplace cap on `plugin.wasm` (RFC §12 "size cap").
 pub const MAX_WASM_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
@@ -492,6 +494,24 @@ pub fn pack(dir: &Path, opts: &PackOptions) -> Result<(Manifest, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The app and the marketplace CI share one cap; a drift either way would let one accept what the other
+    /// refuses.
+    #[test]
+    fn caps_match_the_marketplace_ci() {
+        let env = include_str!("../../../market/.github/tools.env");
+        let cap = |k: &str| -> usize {
+            env.lines()
+                .find_map(|l| l.strip_prefix(&format!("{k}=")))
+                .unwrap_or_else(|| panic!("{k} not in tools.env"))
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        assert_eq!(cap("MAX_SPX_BYTES"), MAX_SPX_BYTES);
+        assert_eq!(cap("MAX_WASM_BYTES"), MAX_WASM_BYTES);
+    }
+
     use super::*;
 
     #[test]

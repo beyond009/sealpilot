@@ -935,6 +935,22 @@ impl Kernel {
         self.tap.subscribe()
     }
 
+    /// May plugin `id` receive this tapped event, for its browser part? Only while the plugin is enabled, only
+    /// events its manifest listens to, and with the same grant rule as kernel listeners: trade events need
+    /// `read:trades`, and a filtered grant receives only its accounts' events ([`crate::stores::may_hear`]).
+    /// The app's event stream tags each event with the plugins that may receive it, and the browser host hands
+    /// it to those plugins only.
+    pub fn may_receive(&self, id: &str, ev: &TappedEvent) -> bool {
+        let slots = self.slots();
+        let Some(slot) = slots.get(id) else {
+            return false;
+        };
+        let m = slot.shared.manifest;
+        slot.enabled
+            && m.listens(&ev.event, ev.version)
+            && crate::stores::may_hear(&m.grants, &ev.event, Some(&ev.payload))
+    }
+
     pub async fn run_waterfall<E: Waterfall>(&self, v: E) -> Result<E> {
         Ok(self.waterfall_inner(v).await)
     }
@@ -1169,6 +1185,36 @@ impl Kernel {
 
     /// Drops the plugin's tables and deletes its KV, migrations, cursors, settings and hook token. The plugin
     /// must not be running. Returns the dropped tables and views. Audit entries and the event log stay.
+    /// The plugin's applied migrations, oldest first, and whether each can be undone.
+    pub async fn applied_migrations(&self, id: &str) -> Result<Vec<storage::AppliedMigration>> {
+        storage::applied_migrations(&self.pool, id).await
+    }
+
+    /// Undoes the plugin's migrations above `keep_through` with their down scripts (for a rollback to an older
+    /// version), newest first, in one transaction, under the plugin's table namespace. The plugin must be
+    /// stopped. If any of them is irreversible nothing changes and a `Conflict` names them.
+    pub async fn revert_migrations(&self, id: &str, keep_through: i64) -> Result<Vec<i64>> {
+        let _g = self.ops.lock().await;
+        let ns = {
+            let slots = self.slots();
+            let slot = slots
+                .get(id)
+                .ok_or_else(|| KernelError::UnknownPlugin(id.into()))?;
+            if slot.scope.is_some() {
+                return Err(
+                    KernelError::Conflict(format!("{id} is running; disable it first")).into(),
+                );
+            }
+            slot.shared.namespace.clone()
+        };
+        let done =
+            storage::revert_migrations(&self.pool, &self.plugin_pool, id, ns, keep_through).await?;
+        if !done.is_empty() {
+            tracing::warn!(plugin = %id, versions = ?done, "plugin migrations undone");
+        }
+        Ok(done)
+    }
+
     pub async fn purge_data(&self, id: &str) -> Result<Vec<String>> {
         let _g = self.ops.lock().await;
         let prefix = {

@@ -10,6 +10,10 @@ use crate::permissions::{Grants, Permission, RouteKind};
 /// The kernel API major this kernel implements.
 pub const KERNEL_API_MAJOR: u32 = 1;
 
+/// Service kinds whose bare `[provides]` entry covers only names in the provider's own namespace
+/// (`<plugin id>:<rest>`): many plugins provide them side by side, and the kernel fans out to all of them.
+pub const NAMESPACED_KINDS: &[&str] = &["notify"];
+
 /// Id prefixes only official plugins may use.
 pub const RESERVED_PREFIXES: &[&str] = &[
     "sealpilot.",
@@ -134,11 +138,48 @@ pub struct EventDecls {
     pub answer: Vec<EventRef>,
 }
 
-/// One `[provides] services` entry: `kind:name`, or `kind` for any name.
+/// One `[provides] services` entry: `kind:name`, or `kind` for any name (for [`NAMESPACED_KINDS`], any name in
+/// the plugin's own namespace: `<plugin id>:<anything>`, e.g. `notify.telegram:3` for `notify.telegram`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ServiceDecl {
     pub kind: String,
     pub name: Option<String>,
+}
+
+/// `[secrets]`: the fields of the sealed JSON in this plugin's adopted rows (a `notify.<kind>` plugin's
+/// `channels` rows). `fields` are secret: the plugin only ever gets a `SecretRef` and the kernel attaches the
+/// value. `public` the plugin may read in plain text (owner-typed data such as a chat id). Any other field is
+/// refused. The kernel validates the names, keeps the two lists apart, and refuses a public field whose name
+/// looks like a credential.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SecretFields {
+    pub fields: Vec<String>,
+    pub public: Vec<String>,
+}
+
+/// Name parts a public field may not have: they say the value is a credential.
+const SECRET_WORDS: &[&str] = &[
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "key",
+    "webhook",
+    "url",
+    "auth",
+    "cookie",
+    "session",
+    "credential",
+    "private",
+];
+
+fn valid_field_name(f: &str) -> bool {
+    let b = f.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && b[0].is_ascii_lowercase()
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
 /// LLM use as declared, with the purpose shown at consent.
@@ -169,6 +210,8 @@ pub struct Manifest {
     /// Existing app tables this plugin takes over in place (`[storage] adopt`). Official plugins only; the
     /// kernel records the claim in its ownership map and lets the plugin's SQL read and write them (no DDL).
     pub adopt: Vec<String>,
+    /// `[secrets]`: which fields of the plugin's adopted rows are secret and which are public.
+    pub secret_fields: Option<SecretFields>,
     /// The WIT world of a WASM plugin (`world = "analyzer"`).
     pub world: Option<String>,
     pub client_entry: Option<String>,
@@ -202,8 +245,17 @@ struct RawManifest {
     #[serde(default)]
     provides: RawProvides,
     storage: Option<RawStorage>,
+    secrets: Option<RawSecrets>,
     client: Option<RawClient>,
     world: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSecrets {
+    fields: Vec<String>,
+    #[serde(default)]
+    public: Vec<String>,
 }
 
 fn default_kind() -> PluginKind {
@@ -514,6 +566,56 @@ impl Manifest {
                 }
             }
         }
+        let by_kind = raw
+            .storage
+            .as_ref()
+            .is_some_and(|st| st.adopt.iter().any(|t| crate::adopt::by_kind(t)));
+        let secret_fields =
+            match raw.secrets {
+                None if by_kind => return Err(KernelError::InvalidManifest(
+                    "storage.adopt: rows adopted field by field need [secrets] fields (and public)"
+                        .into(),
+                )),
+                None => None,
+                Some(_) if !by_kind => {
+                    return Err(KernelError::InvalidManifest(
+                        "[secrets] is for plugins that adopt rows field by field (channels)".into(),
+                    ))
+                }
+                Some(s) => {
+                    if s.fields.is_empty() {
+                        return Err(KernelError::InvalidManifest(
+                            "secrets.fields: name at least one secret field".into(),
+                        ));
+                    }
+                    let mut seen = std::collections::BTreeSet::new();
+                    for f in s.fields.iter().chain(&s.public) {
+                        if !valid_field_name(f) {
+                            return Err(KernelError::InvalidManifest(format!(
+                                "secrets: bad field name `{f}`"
+                            )));
+                        }
+                        if !seen.insert(f.as_str()) {
+                            return Err(KernelError::InvalidManifest(format!(
+                                "secrets: `{f}` is listed twice"
+                            )));
+                        }
+                    }
+                    if let Some(f) = s
+                        .public
+                        .iter()
+                        .find(|f| SECRET_WORDS.iter().any(|w| f.split('_').any(|p| p == *w)))
+                    {
+                        return Err(KernelError::InvalidManifest(format!(
+                        "secrets.public: `{f}` looks like a credential; list it in secrets.fields"
+                    )));
+                    }
+                    Some(SecretFields {
+                        fields: s.fields,
+                        public: s.public,
+                    })
+                }
+            };
         if let Some(w) = &raw.world {
             if raw.kind != PluginKind::Wasm {
                 return Err(KernelError::InvalidManifest(
@@ -566,6 +668,7 @@ impl Manifest {
             provides,
             migrations,
             adopt,
+            secret_fields,
             world: raw.world,
             client_entry,
             client_remote,
@@ -624,11 +727,23 @@ impl Manifest {
         self.events.answer.iter().any(|e| e.matches(name, version))
     }
 
-    /// May the plugin provide service `kind` under `name`?
+    /// May the plugin provide service `kind` under `name`? An entry with a name allows that name only. A bare
+    /// `kind` allows any name, except for the kinds in [`NAMESPACED_KINDS`]: there it allows only names in the
+    /// plugin's own namespace, `<id>:<rest>` with a non-empty rest. So `services = ["notify"]` on
+    /// `notify.telegram` covers `notify.telegram:<row>` and never another channel's name, the app's own `app`
+    /// channel, or the default provider.
     pub fn may_provide(&self, kind: &str, name: &str) -> bool {
-        self.provides
-            .iter()
-            .any(|d| d.kind == kind && d.name.as_deref().is_none_or(|n| n == name))
+        self.provides.iter().any(|d| {
+            d.kind == kind
+                && match d.name.as_deref() {
+                    Some(n) => n == name,
+                    None if NAMESPACED_KINDS.contains(&kind) => name
+                        .strip_prefix(self.id.as_str())
+                        .and_then(|r| r.strip_prefix(':'))
+                        .is_some_and(|r| !r.is_empty()),
+                    None => true,
+                }
+        })
     }
 
     pub fn may_route(&self, kind: RouteKind) -> bool {
@@ -745,6 +860,26 @@ entry = "client/index.tsx"
         assert!(m.emits("checkin.saved", 1));
         assert!(m.may_provide("notify", "telegram"));
         assert!(!m.may_provide("notify", "email"));
+        // A bare kind covers the plugin's own namespace only.
+        let t = Manifest::parse(&with(
+            "notify.telegram",
+            "[provides]\nservices = [\"notify\"]",
+        ))
+        .unwrap();
+        assert!(t.may_provide("notify", "notify.telegram:3"));
+        assert!(t.may_provide("notify", "notify.telegram:a:b"));
+        for bad in [
+            "notify.telegram",
+            "notify.telegram:",
+            "notify.email:3",
+            "notify.telegramx:3",
+            "app",
+            "default",
+            "telegram",
+        ] {
+            assert!(!t.may_provide("notify", bad), "{bad}");
+        }
+        assert!(!t.may_provide("llm", "notify.telegram:3"));
         assert!(m.inject.allows("health"));
         assert_eq!(m.table_prefix(), "p_ai_mind__");
         assert_eq!(m.migrations.as_deref(), Some("migrations"));
@@ -799,6 +934,47 @@ entry = "client/index.tsx"
         }
         let m = Manifest::parse(&with("acme.x", "")).unwrap();
         m.check_trust(Trust::Developer).unwrap();
+    }
+
+    #[test]
+    fn secret_fields_come_from_the_manifest() {
+        let ch = |id: &str, extra: &str| {
+            Manifest::parse(&with(
+                id,
+                &format!("[storage]\nadopt = [\"channels\"]\n{extra}"),
+            ))
+        };
+        let m = ch(
+            "notify.ntfy",
+            "[secrets]\nfields = [\"access_token\"]\npublic = [\"topic\", \"server_host\"]",
+        )
+        .unwrap();
+        let s = m.secret_fields.unwrap();
+        assert_eq!(s.fields, ["access_token"]);
+        assert_eq!(s.public, ["topic", "server_host"]);
+        // A field-by-field adoption must say which fields are secret.
+        assert!(ch("notify.ntfy", "").is_err());
+        assert!(ch("notify.ntfy", "[secrets]\nfields = []").is_err());
+        // Bad names, duplicates, a field in both lists, credential-looking public fields.
+        for bad in [
+            "fields = [\"Token\"]",
+            "fields = [\"a.b\"]",
+            "fields = [\"t\", \"t\"]",
+            "fields = [\"t\"]\npublic = [\"t\"]",
+            "fields = [\"t\"]\npublic = [\"bot_token\"]",
+            "fields = [\"t\"]\npublic = [\"webhook_url\"]",
+            "fields = [\"t\"]\npublic = [\"api_key\"]",
+            "fields = [\"t\"]\nother = [\"x\"]",
+        ] {
+            assert!(
+                ch("notify.ntfy", &format!("[secrets]\n{bad}")).is_err(),
+                "{bad}"
+            );
+        }
+        // Only for row-by-kind adoptions, and only by notify.<kind>.
+        assert!(Manifest::parse(&with("notify.x", "[secrets]\nfields = [\"t\"]")).is_err());
+        assert!(ch("acme.x", "[secrets]\nfields = [\"t\"]").is_err());
+        assert!(ch("notify.a.b", "[secrets]\nfields = [\"t\"]").is_err());
     }
 
     #[test]

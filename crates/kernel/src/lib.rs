@@ -72,11 +72,14 @@ pub use permissions::{Grants, Permission, Risk, RouteKind, READ_OBJECTS, UI_SLOT
 pub use secret_use::HeldSecret;
 pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInfo, DEFAULT_NAME};
 pub use smtp::{SmtpClient, SmtpRequest, Sourced};
-pub use storage::{check_sql, check_sql_in, Kv, Migration, Namespace, PluginDb, SqlMode};
+pub use storage::{
+    check_sql, check_sql_in, AppliedMigration, Kv, Migration, Namespace, PluginDb, SqlMode,
+};
 pub use stores::{
-    trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore, DailyNote,
-    FillQuery, FillRecord, HealthDayRecord, HealthSend, HealthStore, LivePosition, Locale,
-    TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS, TRADE_EVENTS,
+    may_hear, trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore,
+    DailyNote, FillQuery, FillRecord, HealthDayRecord, HealthLink, HealthLinkState, HealthSend,
+    HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS,
+    TRADE_EVENTS, WRITE_SERVICES,
 };
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
