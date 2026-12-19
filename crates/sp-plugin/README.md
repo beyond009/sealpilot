@@ -1,0 +1,18 @@
+# sp-plugin
+
+Command-line tool for SealPilot plugin authors and the marketplace CI.
+
+| Command | What it does |
+|---|---|
+| `sp-plugin new <id> [--client]` | Scaffold a WASM plugin (optionally with a sandboxed UI) |
+| `sp-plugin build` | Build the component (and the UI bundle) reproducibly |
+| `sp-plugin lint` | Validate `plugin.toml` with the same rules the kernel uses |
+| `sp-plugin inspect <file.wasm>` | List the component's imports and check them against the allowlist |
+| `sp-plugin test <file.wasm>` | Run the hostile-plugin suite and the privacy probe |
+| `sp-plugin pack` | Make a canonical `.spx` package with `MANIFEST.sha256` |
+| `sp-plugin keygen` / `sign` / `verify` | minisign-compatible ed25519 keys and signatures |
+| `sp-plugin diff-perms <old> <new>` | Show what a new version asks for beyond the old one |
+| `sp-plugin index` / `revoke` | Build the marketplace `index.json` / `revoked.json` |
+
+See `sp-plugin --help`, [docs/plugins/getting-started.md](../../docs/plugins/getting-started.md) and the plugin RFC
+[docs/rfc/0001-plugins.md](../../docs/rfc/0001-plugins.md).
