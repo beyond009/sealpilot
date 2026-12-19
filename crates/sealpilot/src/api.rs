@@ -121,9 +121,20 @@ pub async fn store_account(
             "key and secret are required",
         ));
     }
+    if ex == Exchange::Okx && creds.passphrase.as_deref().unwrap_or("").is_empty() {
+        return Err(ApiError::with_details(
+            StatusCode::BAD_REQUEST,
+            "only read-only keys are accepted",
+            json!(["OKX keys need the passphrase"]),
+        ));
+    }
+    let keys = sealpilot_exchange::LocalKeys {
+        account: 0,
+        creds: creds.clone(),
+    };
     let check = s
         .exchange
-        .check_key(ex, &creds)
+        .check_key(ex, &keys)
         .await
         .map_err(exchange_error)?;
     if !check.read_only {

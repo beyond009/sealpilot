@@ -3,8 +3,7 @@
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{Client, ExchangeError, KeyCheck};
-use futures_util::{SinkExt, StreamExt};
+use crate::{Client, ExchangeError, HttpRequest, KeyCheck, WsFrame};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
 use sealpilot_core::{Dir, Fill, Income, IncomeKind, PosSide, Side};
@@ -12,7 +11,6 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Message as Ws;
 
 pub const HL_WS: &str = "wss://api.hyperliquid.xyz/ws";
 /// `userFillsByTime` answers at most this many fills per call.
@@ -99,21 +97,18 @@ pub fn hl_income(funding: &[Value], fills: &[Value]) -> Vec<(Income, String)> {
 impl Client {
     async fn hl_info(&self, body: Value) -> Result<Value, ExchangeError> {
         let r = self
-            .http
-            .post(format!("{}/info", self.hyperliquid_base))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        let status = r.status();
-        if status.as_u16() == 451 {
+            .transport
+            .send(
+                HttpRequest::new("POST", format!("{}/info", self.hyperliquid_base)).json(&body),
+                None,
+            )
+            .await?;
+        let status = r.status;
+        if status == 451 {
             return Err(ExchangeError::Restricted);
         }
-        let t = r
-            .text()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        if !status.is_success() {
+        let t = r.text();
+        if !r.is_success() {
             return Err(ExchangeError::Refused(format!(
                 "Hyperliquid HTTP {status}: {}",
                 t.chars().take(200).collect::<String>()
@@ -503,35 +498,29 @@ pub fn hl_events(m: &Value) -> Vec<Event> {
 }
 
 /// One Hyperliquid connection for an address. Returns when it drops.
-pub async fn hl_stream(url: &str, user: &str, tx: &mpsc::Sender<Event>) -> Result<(), StreamError> {
-    let ws_err = |e: tokio_tungstenite::tungstenite::Error| StreamError::Connect(e.to_string());
-    let (mut ws, _) = timeout(
-        Duration::from_secs(15),
-        tokio_tungstenite::connect_async(url),
-    )
-    .await
-    .map_err(|e| StreamError::Connect(e.to_string()))?
-    .map_err(ws_err)?;
+pub async fn hl_stream(
+    client: &Client,
+    url: &str,
+    user: &str,
+    tx: &mpsc::Sender<Event>,
+) -> Result<(), StreamError> {
+    let mut ws = timeout(Duration::from_secs(15), client.transport.ws(url))
+        .await
+        .map_err(|e| StreamError::Connect(e.to_string()))??;
     for sub in [
         json!({"type": "orderUpdates", "user": user}),
         json!({"type": "userEvents", "user": user}),
     ] {
-        ws.send(Ws::text(
-            json!({"method": "subscribe", "subscription": sub}).to_string(),
-        ))
-        .await
-        .map_err(ws_err)?;
+        ws.send(json!({"method": "subscribe", "subscription": sub}).to_string())
+            .await?;
     }
     loop {
-        match timeout(Duration::from_secs(30), ws.next()).await {
+        match timeout(Duration::from_secs(30), ws.recv()).await {
             // Hyperliquid drops connections that stay quiet for a minute.
-            Err(_) => ws
-                .send(Ws::text(r#"{"method":"ping"}"#))
-                .await
-                .map_err(ws_err)?,
+            Err(_) => ws.send(r#"{"method":"ping"}"#.into()).await?,
             Ok(None) => return Ok(()),
-            Ok(Some(m)) => match m.map_err(ws_err)? {
-                Ws::Text(t) => {
+            Ok(Some(m)) => match m? {
+                WsFrame::Text(t) => {
                     let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else {
                         continue;
                     };
@@ -545,8 +534,8 @@ pub async fn hl_stream(url: &str, user: &str, tx: &mpsc::Sender<Event>) -> Resul
                         tx.send(e).await.map_err(|_| StreamError::Closed)?;
                     }
                 }
-                Ws::Ping(p) => ws.send(Ws::Pong(p)).await.map_err(ws_err)?,
-                Ws::Close(_) => return Ok(()),
+                WsFrame::Ping(p) => ws.pong(p).await?,
+                WsFrame::Close => return Ok(()),
                 _ => {}
             },
         }

@@ -3,8 +3,7 @@
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{encode_query, Client, Credentials, ExchangeError, KeyCheck};
-use futures_util::{SinkExt, StreamExt};
+use crate::{encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
 use hmac::{Hmac, Mac};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
@@ -15,7 +14,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Message as Ws;
 
 pub const GATE_WS: &str = "wss://fx-ws.gateio.ws/v4/ws/usdt";
 const PREFIX: &str = "/api/v4";
@@ -306,39 +304,35 @@ pub fn gate_close_of(rows: &[Value], dir: Dir, since_ms: i64) -> Option<CloseRes
 impl Client {
     pub async fn gate_get(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         path: &str,
         q: &[(&str, String)],
     ) -> Result<Value, ExchangeError> {
         let qs = encode_query(q);
         let ts = chrono::Utc::now().timestamp().to_string();
-        let sign = gate_sign(&c.secret, &gate_payload("GET", path, &qs, &ts));
+        let sign = hex::encode(
+            c.hmac_sha512(gate_payload("GET", path, &qs, &ts).as_bytes())
+                .await?,
+        );
         let url = if qs.is_empty() {
             format!("{}{PREFIX}{path}", self.gate_base)
         } else {
             format!("{}{PREFIX}{path}?{qs}", self.gate_base)
         };
-        let r = self
-            .http
-            .get(url)
-            .header("KEY", &c.key)
+        let req = HttpRequest::get(url)
+            .header("KEY", c.key())
             .header("Timestamp", ts)
             .header("SIGN", sign)
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        let status = r.status();
-        if status.as_u16() == 451 {
+            .header("Accept", "application/json");
+        let r = self.transport.send(req, Some(c)).await?;
+        let status = r.status;
+        if status == 451 {
             return Err(ExchangeError::Restricted);
         }
-        let t = r
-            .text()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
+        let t = r.text();
         let v: Value = serde_json::from_str(&t)
             .map_err(|_| ExchangeError::Refused(format!("Gate HTTP {status}")))?;
-        if !status.is_success() {
+        if !(200..300).contains(&status) {
             return Err(ExchangeError::Refused(format!(
                 "Gate {} {}",
                 text(&v, "label"),
@@ -351,7 +345,7 @@ impl Client {
     /// Every page of an offset-paged list.
     async fn gate_all(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         path: &str,
         q: &[(&str, String)],
         limit: usize,
@@ -387,15 +381,14 @@ impl Client {
             }
         }
         let r = self
-            .http
-            .get(format!("{}{PREFIX}/futures/usdt/contracts", self.gate_base))
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        let v: Value = r
-            .json()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
+            .transport
+            .send(
+                HttpRequest::get(format!("{}{PREFIX}/futures/usdt/contracts", self.gate_base)),
+                None,
+            )
+            .await?;
+        let v: Value =
+            serde_json::from_slice(&r.body).map_err(|e| ExchangeError::Network(e.to_string()))?;
         let m: Multipliers = v
             .as_array()
             .map(|a| {
@@ -411,9 +404,9 @@ impl Client {
         Ok(m)
     }
 
-    pub async fn gate_check(&self, c: &Credentials) -> Result<KeyCheck, ExchangeError> {
+    pub async fn gate_check(&self, c: &dyn Keys) -> Result<KeyCheck, ExchangeError> {
         match self.gate_get(c, "/account/main_keys", &[]).await {
-            Ok(keys) => Ok(gate_key_check(&keys, &c.key)),
+            Ok(keys) => Ok(gate_key_check(&keys, c.key())),
             // FORBIDDEN means the key works but may not read its own details; anything else (bad key, IP) is passed on.
             Err(ExchangeError::Refused(m)) if m.contains("FORBIDDEN") && !m.contains("IP_FORBIDDEN") => Ok(KeyCheck {
                 read_only: false,
@@ -428,7 +421,7 @@ impl Client {
     /// Closed positions between two times (ms), oldest pages first.
     pub async fn gate_position_closes(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<Value>, ExchangeError> {
@@ -443,7 +436,7 @@ impl Client {
     /// Fills between two times (ms), in 30-day windows.
     pub async fn gate_fills(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<Value>, ExchangeError> {
@@ -466,7 +459,7 @@ impl Client {
 
     pub async fn gate_view(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
         let m = self.gate_multipliers().await?;
@@ -508,7 +501,7 @@ impl Client {
     /// Trade results, fees and funding since `start_ms`, from the futures account book.
     pub async fn gate_realized_since(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         start_ms: i64,
     ) -> Result<f64, ExchangeError> {
         let rows = self
@@ -534,7 +527,7 @@ impl Client {
 
     pub async fn gate_close_result(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         contract: &str,
         dir: Dir,
         opened_ms: i64,
@@ -620,7 +613,7 @@ pub fn gate_events(m: &Value, mults: &Multipliers) -> Vec<Event> {
 }
 
 impl Client {
-    async fn gate_user_id(&self, c: &Credentials) -> Result<String, ExchangeError> {
+    async fn gate_user_id(&self, c: &dyn Keys) -> Result<String, ExchangeError> {
         let d = self.gate_get(c, "/account/detail", &[]).await?;
         let id = text(&d, "user_id");
         if id.is_empty() {
@@ -634,36 +627,34 @@ impl Client {
 pub async fn gate_stream(
     client: &Client,
     url: &str,
-    c: &Credentials,
+    c: &dyn Keys,
     tx: &mpsc::Sender<Event>,
 ) -> Result<(), StreamError> {
     let uid = client.gate_user_id(c).await?;
     let mults = client.gate_multipliers().await?;
-    let ws_err = |e: tokio_tungstenite::tungstenite::Error| StreamError::Connect(e.to_string());
-    let (mut ws, _) = timeout(
-        Duration::from_secs(15),
-        tokio_tungstenite::connect_async(url),
-    )
-    .await
-    .map_err(|e| StreamError::Connect(e.to_string()))?
-    .map_err(ws_err)?;
+    let mut ws = timeout(Duration::from_secs(15), client.transport.ws(url))
+        .await
+        .map_err(|e| StreamError::Connect(e.to_string()))??;
     for ch in ["futures.orders", "futures.autoorders", "futures.positions"] {
         let t = chrono::Utc::now().timestamp();
-        let sign = gate_sign(&c.secret, &format!("channel={ch}&event=subscribe&time={t}"));
+        let sign = hex::encode(
+            c.hmac_sha512(format!("channel={ch}&event=subscribe&time={t}").as_bytes())
+                .await?,
+        );
         let frame = json!({"time": t, "channel": ch, "event": "subscribe", "payload": [uid, "!all"],
-            "auth": {"method": "api_key", "KEY": c.key, "SIGN": sign}});
-        ws.send(Ws::text(frame.to_string())).await.map_err(ws_err)?;
+            "auth": {"method": "api_key", "KEY": c.key(), "SIGN": sign}});
+        ws.send(frame.to_string()).await?;
     }
     loop {
-        match timeout(Duration::from_secs(20), ws.next()).await {
+        match timeout(Duration::from_secs(20), ws.recv()).await {
             Err(_) => {
                 let ping =
                     json!({"time": chrono::Utc::now().timestamp(), "channel": "futures.ping"});
-                ws.send(Ws::text(ping.to_string())).await.map_err(ws_err)?
+                ws.send(ping.to_string()).await?
             }
             Ok(None) => return Ok(()),
-            Ok(Some(m)) => match m.map_err(ws_err)? {
-                Ws::Text(t) => {
+            Ok(Some(m)) => match m? {
+                WsFrame::Text(t) => {
                     let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else {
                         continue;
                     };
@@ -678,8 +669,8 @@ pub async fn gate_stream(
                         tx.send(e).await.map_err(|_| StreamError::Closed)?;
                     }
                 }
-                Ws::Ping(p) => ws.send(Ws::Pong(p)).await.map_err(ws_err)?,
-                Ws::Close(_) => return Ok(()),
+                WsFrame::Ping(p) => ws.pong(p).await?,
+                WsFrame::Close => return Ok(()),
                 _ => {}
             },
         }

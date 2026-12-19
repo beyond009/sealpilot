@@ -2,9 +2,8 @@
 
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
-use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{encode_query, Client, Credentials, ExchangeError, KeyCheck};
-use futures_util::{SinkExt, StreamExt};
+use crate::stream::{frame_text, Event, OrderEvent, StreamError};
+use crate::{encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
 use hmac::{Hmac, Mac};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
@@ -15,7 +14,6 @@ use std::collections::HashSet;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Message as Ws;
 
 pub const BYBIT_PRIVATE: &str = "wss://stream.bybit.com/v5/private";
 const WEEK: i64 = 7 * 86_400_000;
@@ -273,35 +271,31 @@ pub fn bybit_close_of(rows: &[Value], since_ms: i64) -> Option<CloseResult> {
 impl Client {
     pub async fn bybit_get(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         path: &str,
         q: &[(&str, String)],
     ) -> Result<Value, ExchangeError> {
         let qs = encode_query(q);
         let ts = chrono::Utc::now().timestamp_millis().to_string();
-        let sign = bybit_sign(&c.secret, &format!("{ts}{}{RECV_WINDOW}{qs}", c.key));
+        let sign = hex::encode(
+            c.hmac_sha256(format!("{ts}{}{RECV_WINDOW}{qs}", c.key()).as_bytes())
+                .await?,
+        );
         let url = if qs.is_empty() {
             format!("{}{path}", self.bybit_base)
         } else {
             format!("{}{path}?{qs}", self.bybit_base)
         };
-        let r = self
-            .http
-            .get(url)
-            .header("X-BAPI-API-KEY", &c.key)
+        let req = HttpRequest::get(url)
+            .header("X-BAPI-API-KEY", c.key())
             .header("X-BAPI-TIMESTAMP", ts)
             .header("X-BAPI-SIGN", sign)
-            .header("X-BAPI-RECV-WINDOW", RECV_WINDOW)
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        let status = r.status();
-        let t = r
-            .text()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
+            .header("X-BAPI-RECV-WINDOW", RECV_WINDOW);
+        let r = self.transport.send(req, Some(c)).await?;
+        let status = r.status;
+        let t = r.text();
         // Bybit answers 403 from the US and mainland China (CloudFront "block access from your country").
-        if status.as_u16() == 451 || (status.as_u16() == 403 && t.contains("country")) {
+        if status == 451 || (status == 403 && t.contains("country")) {
             return Err(ExchangeError::Restricted);
         }
         let v: Value = serde_json::from_str(&t)
@@ -319,7 +313,7 @@ impl Client {
     /// Every page of a cursor-paged list.
     async fn bybit_all(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         path: &str,
         q: &[(&str, String)],
         max_pages: usize,
@@ -343,7 +337,7 @@ impl Client {
         Ok(out)
     }
 
-    pub async fn bybit_check(&self, c: &Credentials) -> Result<KeyCheck, ExchangeError> {
+    pub async fn bybit_check(&self, c: &dyn Keys) -> Result<KeyCheck, ExchangeError> {
         let r = self.bybit_get(c, "/v5/user/query-api", &[]).await?;
         Ok(bybit_key_check(&r))
     }
@@ -351,7 +345,7 @@ impl Client {
     /// Transaction-log rows and the ids of maker and liquidation executions, in 7-day windows.
     pub async fn bybit_history(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         start_ms: i64,
         end_ms: i64,
     ) -> Result<(Vec<Value>, HashSet<String>, HashSet<String>), ExchangeError> {
@@ -393,7 +387,7 @@ impl Client {
 
     pub async fn bybit_view(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
         let mut raw = Vec::new();
@@ -432,7 +426,7 @@ impl Client {
     /// Trade results, fees and funding since `start_ms` (`change` = cash flow + funding − fee).
     pub async fn bybit_realized_since(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         start_ms: i64,
         now_ms: i64,
     ) -> Result<f64, ExchangeError> {
@@ -461,7 +455,7 @@ impl Client {
 
     pub async fn bybit_close_result(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         symbol: &str,
         opened_ms: i64,
         now_ms: i64,
@@ -539,35 +533,30 @@ pub fn bybit_events(m: &Value) -> Vec<Event> {
 
 /// One Bybit private connection. Returns when it drops.
 pub async fn bybit_stream(
+    client: &Client,
     url: &str,
-    c: &Credentials,
+    c: &dyn Keys,
     tx: &mpsc::Sender<Event>,
 ) -> Result<(), StreamError> {
-    let ws_err = |e: tokio_tungstenite::tungstenite::Error| StreamError::Connect(e.to_string());
-    let (mut ws, _) = timeout(
-        Duration::from_secs(15),
-        tokio_tungstenite::connect_async(url),
-    )
-    .await
-    .map_err(|e| StreamError::Connect(e.to_string()))?
-    .map_err(ws_err)?;
+    let mut ws = timeout(Duration::from_secs(15), client.transport.ws(url))
+        .await
+        .map_err(|e| StreamError::Connect(e.to_string()))??;
     let expires = chrono::Utc::now().timestamp_millis() + 10_000;
-    let sig = bybit_sign(&c.secret, &format!("GET/realtime{expires}"));
-    ws.send(Ws::text(
-        json!({"op": "auth", "args": [c.key, expires, sig]}).to_string(),
-    ))
-    .await
-    .map_err(ws_err)?;
+    let sig = hex::encode(
+        c.hmac_sha256(format!("GET/realtime{expires}").as_bytes())
+            .await?,
+    );
+    ws.send(json!({"op": "auth", "args": [c.key(), expires, sig]}).to_string())
+        .await?;
     let mut authed = false;
     for _ in 0..5 {
-        let Some(m) = timeout(Duration::from_secs(15), ws.next())
+        let Some(m) = timeout(Duration::from_secs(15), ws.recv())
             .await
             .map_err(|e| StreamError::Connect(e.to_string()))?
         else {
             break;
         };
-        let Ok(v) = serde_json::from_str::<Value>(m.map_err(ws_err)?.to_text().unwrap_or(""))
-        else {
+        let Ok(v) = serde_json::from_str::<Value>(&frame_text(m?)) else {
             continue;
         };
         if text(&v, "op") == "auth" {
@@ -584,20 +573,14 @@ pub async fn bybit_stream(
     if !authed {
         return Err(StreamError::Refused("Bybit login: no reply".into()));
     }
-    ws.send(Ws::text(
-        json!({"op": "subscribe", "args": ["order", "position", "execution"]}).to_string(),
-    ))
-    .await
-    .map_err(ws_err)?;
+    ws.send(json!({"op": "subscribe", "args": ["order", "position", "execution"]}).to_string())
+        .await?;
     loop {
-        match timeout(Duration::from_secs(20), ws.next()).await {
-            Err(_) => ws
-                .send(Ws::text(r#"{"op":"ping"}"#))
-                .await
-                .map_err(ws_err)?,
+        match timeout(Duration::from_secs(20), ws.recv()).await {
+            Err(_) => ws.send(r#"{"op":"ping"}"#.into()).await?,
             Ok(None) => return Ok(()),
-            Ok(Some(m)) => match m.map_err(ws_err)? {
-                Ws::Text(t) => {
+            Ok(Some(m)) => match m? {
+                WsFrame::Text(t) => {
                     let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else {
                         continue;
                     };
@@ -613,8 +596,8 @@ pub async fn bybit_stream(
                         tx.send(e).await.map_err(|_| StreamError::Closed)?;
                     }
                 }
-                Ws::Ping(p) => ws.send(Ws::Pong(p)).await.map_err(ws_err)?,
-                Ws::Close(_) => return Ok(()),
+                WsFrame::Ping(p) => ws.pong(p).await?,
+                WsFrame::Close => return Ok(()),
                 _ => {}
             },
         }

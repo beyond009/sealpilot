@@ -1,7 +1,7 @@
 //! Open positions, stops and orders, read with GET requests only, in the shapes of `sealpilot_core::live`.
 
 use crate::history::{int, num, text, BinanceFutures};
-use crate::{Client, Credentials, ExchangeError};
+use crate::{Client, ExchangeError, HttpRequest, Keys};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
 use sealpilot_core::Dir;
@@ -56,7 +56,7 @@ impl Client {
     // ------------------------------------------------------------ OKX
 
     /// Total equity of the trading account in USD (OKX `totalEq`).
-    pub async fn okx_equity(&self, c: &Credentials) -> Result<f64, ExchangeError> {
+    pub async fn okx_equity(&self, c: &dyn Keys) -> Result<f64, ExchangeError> {
         let data = arr(self.okx_get(c, "/api/v5/account/balance", &[]).await?);
         data.first()
             .filter(|b| b.get("totalEq").is_some())
@@ -64,11 +64,7 @@ impl Client {
             .ok_or(ExchangeError::Missing("totalEq"))
     }
 
-    pub async fn okx_view(
-        &self,
-        c: &Credentials,
-        account: i64,
-    ) -> Result<AccountView, ExchangeError> {
+    pub async fn okx_view(&self, c: &dyn Keys, account: i64) -> Result<AccountView, ExchangeError> {
         let mut out = AccountView::default();
         let mut contracts: HashMap<(String, Dir), f64> = HashMap::new();
         for p in arr(self.okx_get(c, "/api/v5/account/positions", &[]).await?) {
@@ -185,7 +181,7 @@ impl Client {
     /// Trade results, fees and funding of derivatives since `start_ms`, from the account bills.
     pub async fn okx_realized_since(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         start_ms: i64,
     ) -> Result<f64, ExchangeError> {
         let mut total = 0.0;
@@ -220,7 +216,7 @@ impl Client {
 
     pub async fn okx_close_result(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         inst: &str,
         dir: Dir,
         opened_ms: i64,
@@ -251,7 +247,7 @@ impl Client {
 
     async fn bn(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         path: &str,
         q: &[(&str, String)],
@@ -261,7 +257,7 @@ impl Client {
 
     pub async fn binance_view(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
@@ -404,7 +400,7 @@ impl Client {
 
     pub async fn binance_realized_since(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         start_ms: i64,
         now_ms: i64,
@@ -419,7 +415,7 @@ impl Client {
 
     pub async fn binance_close_result(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         symbol: &str,
         opened_ms: i64,
@@ -449,7 +445,7 @@ impl Client {
     /// Create (or with `renew`, keep alive) the user-data listen key. It grants reading the account's own events only.
     pub async fn binance_listen_key(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         renew: bool,
     ) -> Result<String, ExchangeError> {
@@ -458,24 +454,15 @@ impl Client {
             BinanceFutures::UsdM => "/fapi/v1/listenKey",
         };
         let url = format!("{}{}", v.base(self), path);
-        let req = if renew {
-            self.http.put(url)
-        } else {
-            self.http.post(url)
-        };
-        let r = req
-            .header("X-MBX-APIKEY", &c.key)
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        if r.status().as_u16() == 451 {
+        let req = HttpRequest::new(if renew { "PUT" } else { "POST" }, url)
+            .header("X-MBX-APIKEY", c.key());
+        let r = self.transport.send(req, Some(c)).await?;
+        if r.status == 451 {
             return Err(ExchangeError::Restricted);
         }
-        let ok = r.status().is_success();
-        let v: Value = r
-            .json()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
+        let ok = r.is_success();
+        let v: Value =
+            serde_json::from_slice(&r.body).map_err(|e| ExchangeError::Network(e.to_string()))?;
         if !ok {
             return Err(ExchangeError::Refused(format!(
                 "Binance listen key: {}",

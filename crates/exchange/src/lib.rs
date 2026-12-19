@@ -7,10 +7,16 @@ pub mod gate;
 pub mod history;
 pub mod hyperliquid;
 pub mod live;
+pub mod net;
 pub mod stream;
+
+pub use net::{
+    DirectTransport, HttpRequest, HttpResponse, Keys, LocalKeys, Transport, WsFrame, WsLink,
+};
 
 use base64::Engine;
 use hmac::{Hmac, Mac};
+pub use net::{json_escape, PASSPHRASE};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Sha256;
@@ -94,7 +100,7 @@ pub struct KeyCheck {
 }
 
 pub struct Client {
-    http: reqwest::Client,
+    pub transport: std::sync::Arc<dyn Transport>,
     pub okx_base: String,
     pub binance_spot_base: String,
     pub binance_papi_base: String,
@@ -113,12 +119,13 @@ impl Default for Client {
 
 impl Client {
     pub fn new() -> Self {
+        Self::with_transport(std::sync::Arc::new(DirectTransport::default()))
+    }
+
+    /// A client on another transport (the plugin kernel's egress, a test double).
+    pub fn with_transport(transport: std::sync::Arc<dyn Transport>) -> Self {
         Self {
-            http: reqwest::Client::builder()
-                .user_agent(USER_AGENT)
-                .timeout(std::time::Duration::from_secs(20))
-                .build()
-                .expect("http client"),
+            transport,
             okx_base: "https://www.okx.com".into(),
             binance_spot_base: "https://api.binance.com".into(),
             binance_papi_base: "https://papi.binance.com".into(),
@@ -132,7 +139,7 @@ impl Client {
 
     pub async fn okx_get(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         path: &str,
         query: &[(&str, String)],
     ) -> Result<Value, ExchangeError> {
@@ -145,34 +152,26 @@ impl Client {
         let ts = chrono::Utc::now()
             .format("%Y-%m-%dT%H:%M:%S%.3fZ")
             .to_string();
-        let sign = okx_sign(&c.secret, &ts, "GET", &path_q, "");
-        let r = self
-            .http
-            .get(format!("{}{}", self.okx_base, path_q))
-            .header("OK-ACCESS-KEY", &c.key)
+        let mac = c.hmac_sha256(format!("{ts}GET{path_q}").as_bytes()).await?;
+        let sign = base64::engine::general_purpose::STANDARD.encode(mac);
+        let mut req = HttpRequest::get(format!("{}{}", self.okx_base, path_q))
+            .header("OK-ACCESS-KEY", c.key())
             .header("OK-ACCESS-SIGN", sign)
-            .header("OK-ACCESS-TIMESTAMP", ts)
-            .header(
-                "OK-ACCESS-PASSPHRASE",
-                c.passphrase.clone().unwrap_or_default(),
-            )
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        let status = r.status();
-        if status.as_u16() == 451 {
+            .header("OK-ACCESS-TIMESTAMP", ts);
+        req.passphrase_header = Some("OK-ACCESS-PASSPHRASE");
+        let r = self.transport.send(req, Some(c)).await?;
+        if r.status == 451 {
             return Err(ExchangeError::Restricted);
         }
-        let v: Value = r
-            .json()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
+        let v: Value =
+            serde_json::from_slice(&r.body).map_err(|e| ExchangeError::Network(e.to_string()))?;
         if v.get("code").and_then(Value::as_str) != Some("0") {
             return Err(ExchangeError::Refused(format!(
                 "OKX {} {}",
                 v.get("code")
                     .and_then(Value::as_str)
-                    .unwrap_or(status.as_str()),
+                    .map(str::to_string)
+                    .unwrap_or_else(|| r.status.to_string()),
                 v.get("msg").and_then(Value::as_str).unwrap_or("")
             )));
         }
@@ -181,7 +180,7 @@ impl Client {
 
     pub async fn binance_get(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         base: &str,
         path: &str,
         query: &[(&str, String)],
@@ -193,50 +192,30 @@ impl Client {
         ));
         q.push(("recvWindow", "10000".into()));
         let qs = encode_query(&q);
-        let sig = binance_sign(&c.secret, &qs);
-        let r = self
-            .http
-            .get(format!("{base}{path}?{qs}&signature={sig}"))
-            .header("X-MBX-APIKEY", &c.key)
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        let status = r.status();
-        if status.as_u16() == 451 {
+        let sig = hex::encode(c.hmac_sha256(qs.as_bytes()).await?);
+        let req = HttpRequest::get(format!("{base}{path}?{qs}&signature={sig}"))
+            .header("X-MBX-APIKEY", c.key());
+        let r = self.transport.send(req, Some(c)).await?;
+        if r.status == 451 {
             return Err(ExchangeError::Restricted);
         }
-        let text = r
-            .text()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        if !status.is_success() {
+        let text = r.text();
+        if !r.is_success() {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let msg = v
                 .get("msg")
                 .and_then(Value::as_str)
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("HTTP {status}"));
+                .unwrap_or_else(|| format!("HTTP {}", r.status));
             return Err(ExchangeError::Refused(format!("Binance {msg}")));
         }
         serde_json::from_str(&text).map_err(|e| ExchangeError::Network(e.to_string()))
     }
 
     /// Check that a key is read-only before it is stored.
-    pub async fn check_key(
-        &self,
-        ex: Exchange,
-        c: &Credentials,
-    ) -> Result<KeyCheck, ExchangeError> {
+    pub async fn check_key(&self, ex: Exchange, c: &dyn Keys) -> Result<KeyCheck, ExchangeError> {
         match ex {
             Exchange::Okx => {
-                if c.passphrase.as_deref().unwrap_or("").is_empty() {
-                    return Ok(KeyCheck {
-                        read_only: false,
-                        problems: vec!["OKX keys need the passphrase".into()],
-                        account_kind: "okx".into(),
-                        ip_restricted: None,
-                    });
-                }
                 let d = self.okx_get(c, "/api/v5/account/config", &[]).await?;
                 let cfg = d.get(0).ok_or(ExchangeError::Missing("account config"))?;
                 let perm = cfg.get("perm").and_then(Value::as_str).unwrap_or("");
@@ -275,7 +254,7 @@ impl Client {
             }
             Exchange::Bybit => self.bybit_check(c).await,
             Exchange::Gate => self.gate_check(c).await,
-            Exchange::Hyperliquid => self.hl_check(&c.key).await,
+            Exchange::Hyperliquid => self.hl_check(c.key()).await,
         }
     }
 }

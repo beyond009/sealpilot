@@ -2,13 +2,12 @@
 //! Each function runs one connection until it drops; the caller reconnects.
 
 use crate::history::{num, text, BinanceFutures};
-use crate::{okx_sign_ws, Client, Credentials, ExchangeError};
-use futures_util::{SinkExt, StreamExt};
+use crate::{Client, ExchangeError, Keys, WsFrame, PASSPHRASE};
+use base64::Engine;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
-use tokio_tungstenite::tungstenite::Message as Ws;
 
 pub const OKX_PRIVATE: &str = "wss://ws.okx.com/ws/v5/private";
 /// Algo (stop / take-profit) order channels live on the business endpoint.
@@ -62,6 +61,14 @@ pub enum StreamError {
     Exchange(#[from] ExchangeError),
     #[error("the receiver is gone")]
     Closed,
+}
+
+/// The text of a frame ("" for others).
+pub(crate) fn frame_text(f: WsFrame) -> String {
+    match f {
+        WsFrame::Text(t) => t,
+        _ => String::new(),
+    }
 }
 
 fn ws_err(e: impl std::fmt::Display) -> StreamError {
@@ -163,31 +170,35 @@ pub fn binance_events(m: &Value) -> Result<Vec<Event>, StreamError> {
 }
 
 /// One OKX connection (`url` is OKX_PRIVATE or OKX_BUSINESS). Returns when it drops.
-pub async fn okx(c: &Credentials, url: &str, tx: &mpsc::Sender<Event>) -> Result<(), StreamError> {
-    let (mut ws, _) = timeout(
-        Duration::from_secs(15),
-        tokio_tungstenite::connect_async(url),
-    )
-    .await
-    .map_err(ws_err)?
-    .map_err(ws_err)?;
+pub async fn okx(
+    client: &Client,
+    c: &dyn Keys,
+    url: &str,
+    tx: &mpsc::Sender<Event>,
+) -> Result<(), StreamError> {
+    let mut ws = timeout(Duration::from_secs(15), client.transport.ws(url))
+        .await
+        .map_err(|e| StreamError::Connect(e.to_string()))??;
     let ts = chrono::Utc::now().timestamp().to_string();
+    let mac = c
+        .hmac_sha256(format!("{ts}GET{}", concat!("/users", "/self/verify")).as_bytes())
+        .await?;
     let login = json!({"op": "login", "args": [{
-        "apiKey": c.key, "passphrase": c.passphrase.clone().unwrap_or_default(), "timestamp": ts,
-        "sign": okx_sign_ws(&c.secret, &ts),
+        "apiKey": c.key(), "passphrase": PASSPHRASE, "timestamp": ts,
+        "sign": base64::engine::general_purpose::STANDARD.encode(mac),
     }]});
-    ws.send(Ws::text(login.to_string())).await.map_err(ws_err)?;
+    ws.send_login(login.to_string(), c).await?;
     // Notices (e.g. code 64010 about an address change) may arrive before the login reply.
     let mut ok = false;
     for _ in 0..5 {
-        let Some(m) = timeout(Duration::from_secs(15), ws.next())
+        let Some(m) = timeout(Duration::from_secs(15), ws.recv())
             .await
             .map_err(ws_err)?
         else {
             break;
         };
-        let m = m.map_err(ws_err)?;
-        let Ok(v) = serde_json::from_str::<Value>(m.to_text().unwrap_or("")) else {
+        let m = m?;
+        let Ok(v) = serde_json::from_str::<Value>(&frame_text(m)) else {
             continue;
         };
         let ev = text(&v, "event");
@@ -211,18 +222,15 @@ pub async fn okx(c: &Credentials, url: &str, tx: &mpsc::Sender<Event>) -> Result
     } else {
         json!([{"channel": "orders", "instType": "ANY"}, {"channel": "liquidation-warning", "instType": "ANY"}])
     };
-    ws.send(Ws::text(
-        json!({"op": "subscribe", "args": channels}).to_string(),
-    ))
-    .await
-    .map_err(ws_err)?;
+    ws.send(json!({"op": "subscribe", "args": channels}).to_string())
+        .await?;
     loop {
-        match timeout(Duration::from_secs(25), ws.next()).await {
-            Err(_) => ws.send(Ws::text("ping")).await.map_err(ws_err)?,
+        match timeout(Duration::from_secs(25), ws.recv()).await {
+            Err(_) => ws.send("ping".into()).await?,
             Ok(None) => return Ok(()),
             Ok(Some(m)) => {
-                let m = m.map_err(ws_err)?;
-                let Ws::Text(t) = m else { continue };
+                let m = m?;
+                let WsFrame::Text(t) = m else { continue };
                 if t.as_str() == "pong" {
                     continue;
                 }
@@ -247,7 +255,7 @@ pub async fn okx(c: &Credentials, url: &str, tx: &mpsc::Sender<Event>) -> Result
 /// One Binance user-data connection. Returns when it drops.
 pub async fn binance(
     client: &Client,
-    c: &Credentials,
+    c: &dyn Keys,
     v: BinanceFutures,
     tx: &mpsc::Sender<Event>,
 ) -> Result<(), StreamError> {
@@ -256,24 +264,23 @@ pub async fn binance(
         BinanceFutures::PortfolioMargin => BINANCE_PM,
         BinanceFutures::UsdM => BINANCE_UM,
     };
-    let (mut ws, _) = timeout(
+    let mut ws = timeout(
         Duration::from_secs(15),
-        tokio_tungstenite::connect_async(format!("{base}{key}")),
+        client.transport.ws(&format!("{base}{key}")),
     )
     .await
-    .map_err(ws_err)?
-    .map_err(ws_err)?;
+    .map_err(|e| StreamError::Connect(e.to_string()))??;
     let mut renew_at = Instant::now() + Duration::from_secs(30 * 60);
     loop {
         if Instant::now() >= renew_at {
             client.binance_listen_key(c, v, true).await?;
             renew_at = Instant::now() + Duration::from_secs(30 * 60);
         }
-        match timeout(Duration::from_secs(60), ws.next()).await {
+        match timeout(Duration::from_secs(60), ws.recv()).await {
             Err(_) => continue,
             Ok(None) => return Ok(()),
-            Ok(Some(m)) => match m.map_err(ws_err)? {
-                Ws::Text(t) => {
+            Ok(Some(m)) => match m? {
+                WsFrame::Text(t) => {
                     let Ok(m) = serde_json::from_str::<Value>(t.as_str()) else {
                         continue;
                     };
@@ -281,8 +288,8 @@ pub async fn binance(
                         tx.send(e).await.map_err(|_| StreamError::Closed)?;
                     }
                 }
-                Ws::Ping(p) => ws.send(Ws::Pong(p)).await.map_err(ws_err)?,
-                Ws::Close(_) => return Ok(()),
+                WsFrame::Ping(p) => ws.pong(p).await?,
+                WsFrame::Close => return Ok(()),
                 _ => {}
             },
         }

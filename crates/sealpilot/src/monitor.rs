@@ -10,7 +10,7 @@ use sealpilot_core::RuleSettings;
 use sealpilot_exchange::history::BinanceFutures;
 use sealpilot_exchange::live::{AccountView, CloseResult};
 use sealpilot_exchange::stream::{self, Event, OKX_BUSINESS, OKX_PRIVATE};
-use sealpilot_exchange::Credentials;
+use sealpilot_exchange::{Credentials, LocalKeys};
 use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -53,6 +53,7 @@ struct Acc {
     label: String,
     kind: String,
     creds: Credentials,
+    keys: Arc<LocalKeys>,
 }
 
 async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
@@ -63,11 +64,16 @@ async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
     let mut out = Vec::new();
     for (id, label, kind, secret) in rows {
         let plain = state.sealer.open(&format!("account:{id}"), &secret)?;
+        let creds: Credentials = serde_json::from_slice(&plain)?;
         out.push(Acc {
             id,
             label,
             kind,
-            creds: serde_json::from_slice(&plain)?,
+            keys: Arc::new(LocalKeys {
+                account: id,
+                creds: creds.clone(),
+            }),
+            creds,
         });
     }
     Ok(out)
@@ -102,16 +108,16 @@ async fn read_account(
     let r = async {
         match a.kind.as_str() {
             "okx" => Ok::<_, sealpilot_exchange::ExchangeError>((
-                ex.okx_view(&a.creds, a.id).await?,
-                ex.okx_realized_since(&a.creds, day).await?,
+                ex.okx_view(&*a.keys, a.id).await?,
+                ex.okx_realized_since(&*a.keys, day).await?,
             )),
             "bybit" => Ok((
-                ex.bybit_view(&a.creds, a.id).await?,
-                ex.bybit_realized_since(&a.creds, day, now).await?,
+                ex.bybit_view(&*a.keys, a.id).await?,
+                ex.bybit_realized_since(&*a.keys, day, now).await?,
             )),
             "gate" => Ok((
-                ex.gate_view(&a.creds, a.id).await?,
-                ex.gate_realized_since(&a.creds, day).await?,
+                ex.gate_view(&*a.keys, a.id).await?,
+                ex.gate_realized_since(&*a.keys, day).await?,
             )),
             "hyperliquid" => Ok((
                 ex.hl_view(&a.creds.key, a.id).await?,
@@ -120,8 +126,8 @@ async fn read_account(
             _ => {
                 let v = BinanceFutures::from_kind(&a.kind).expect("binance futures kind");
                 Ok((
-                    ex.binance_view(&a.creds, v, a.id).await?,
-                    ex.binance_realized_since(&a.creds, v, day, now).await?,
+                    ex.binance_view(&*a.keys, v, a.id).await?,
+                    ex.binance_realized_since(&*a.keys, v, day, now).await?,
                 ))
             }
         }
@@ -134,21 +140,21 @@ async fn close_result(state: &AppState, a: &Acc, t: &LiveTrip) -> Option<CloseRe
     let ex = &state.exchange;
     let r = match a.kind.as_str() {
         "okx" => {
-            ex.okx_close_result(&a.creds, &t.inst, t.dir, t.opened_ms)
+            ex.okx_close_result(&*a.keys, &t.inst, t.dir, t.opened_ms)
                 .await
         }
         "bybit" => {
-            ex.bybit_close_result(&a.creds, &t.inst, t.opened_ms, now_ms())
+            ex.bybit_close_result(&*a.keys, &t.inst, t.opened_ms, now_ms())
                 .await
         }
         "gate" => {
-            ex.gate_close_result(&a.creds, &t.inst, t.dir, t.opened_ms)
+            ex.gate_close_result(&*a.keys, &t.inst, t.dir, t.opened_ms)
                 .await
         }
         "hyperliquid" => ex.hl_close_result(&a.creds.key, &t.inst, t.opened_ms).await,
         _ => {
             let v = BinanceFutures::from_kind(&a.kind)?;
-            ex.binance_close_result(&a.creds, v, &t.inst, t.opened_ms, now_ms())
+            ex.binance_close_result(&*a.keys, v, &t.inst, t.opened_ms, now_ms())
                 .await
         }
     };
@@ -351,7 +357,7 @@ async fn equity_floor(
         .iter()
         .filter(|a| a.kind == "okx" && (spec.accounts.is_empty() || spec.accounts.contains(&a.id)))
     {
-        let equity = match state.exchange.okx_equity(&a.creds).await {
+        let equity = match state.exchange.okx_equity(&*a.keys).await {
             Ok(x) => x,
             Err(e) => {
                 tracing::warn!("reading the equity of account {}: {e}", a.id);
@@ -710,7 +716,7 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
             a.id,
             a.label.clone(),
             a.kind.clone(),
-            a.creds.clone(),
+            a.keys.clone(),
         );
         streams.insert(
             a.id,
@@ -746,29 +752,38 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
                             };
                             let started = std::time::Instant::now();
                             let r = match kind.as_str() {
-                                "okx" => stream::okx(&creds, url, &etx).await,
+                                "okx" => stream::okx(&st.exchange, &*creds, url, &etx).await,
                                 "bybit" => {
-                                    sealpilot_exchange::bybit::bybit_stream(url, &creds, &etx).await
+                                    sealpilot_exchange::bybit::bybit_stream(
+                                        &st.exchange,
+                                        url,
+                                        &*creds,
+                                        &etx,
+                                    )
+                                    .await
                                 }
                                 "gate" => {
                                     sealpilot_exchange::gate::gate_stream(
                                         &st.exchange,
                                         url,
-                                        &creds,
+                                        &*creds,
                                         &etx,
                                     )
                                     .await
                                 }
                                 "hyperliquid" => {
                                     sealpilot_exchange::hyperliquid::hl_stream(
-                                        url, &creds.key, &etx,
+                                        &st.exchange,
+                                        url,
+                                        &creds.creds.key,
+                                        &etx,
                                     )
                                     .await
                                 }
                                 _ => {
                                     let v = BinanceFutures::from_kind(&kind)
                                         .expect("binance futures kind");
-                                    stream::binance(&st.exchange, &creds, v, &etx).await
+                                    stream::binance(&st.exchange, &*creds, v, &etx).await
                                 }
                             };
                             drop(etx);
