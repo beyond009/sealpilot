@@ -616,7 +616,8 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
         })
         .await
         .unwrap();
-        // Account 2 is outside acme.stats's grant: no browser plugin may receive it.
+        // Account 2 is outside acme.stats's grant: acme.stats may not receive it (built-ins with a full
+        // read:trades grant and a browser bundle, such as sealpilot.trial, may).
         k.emit(TradeClosed {
             account: 2,
             key: "OTHER-ACCOUNT".into(),
@@ -641,7 +642,7 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
     });
     let mut seen = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !seen.contains("trade.closed@1") {
+    while !seen.contains("[account] c") {
         let frame = tokio::time::timeout_at(deadline, body.frame())
             .await
             .expect("an event")
@@ -657,11 +658,26 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
         "no browser plugin listens to it: {seen}"
     );
     assert!(!seen.contains("MY-PRIVATE-LABEL"), "{seen}");
+    let events: Vec<Value> = seen
+        .lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .filter_map(|d| serde_json::from_str(d.trim()).ok())
+        .collect();
+    let to = |key: &str| {
+        events
+            .iter()
+            .find(|e| e["payload"]["key"] == key)
+            .map(|e| e["to"].clone())
+    };
+    let stats = json!("acme.stats");
     assert!(
-        !seen.contains("OTHER-ACCOUNT"),
-        "outside every browser plugin's grant: {seen}"
+        to("OTHER-ACCOUNT").is_none_or(|t| !t.as_array().unwrap().contains(&stats)),
+        "outside acme.stats's grant: {seen}"
     );
-    assert!(seen.contains("\"to\":[\"acme.stats\"]"), "{seen}");
+    assert!(
+        to("c").is_some_and(|t| t.as_array().unwrap().contains(&stats)),
+        "{seen}"
+    );
     assert!(seen.contains("[account] c"), "{seen}");
 
     // Developer mode off: the plugins are gone.
