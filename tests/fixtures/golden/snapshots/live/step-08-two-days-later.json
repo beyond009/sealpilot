@@ -1,6 +1,6 @@
 {
   "/api/report": {
-    "text": "📒 2026-03-12 (UTC+8) 交易日报\n今日已实现 0.00（OKX main 0.00，BN portfolio 0.00，BN hedge 0.00，Bybit UTA 0.00，Gate perp 0.00，HL wallet 0.00）\n今天没有平仓。\n\n当前持仓 2 个，0 个止损没有覆盖全部仓位：\n· OKX main BTC 多，浮盈 +60.00，止损处 -45.00，已持仓 2.0 天\n· Gate perp DOGE 多，浮盈 -45.00，止损处 -300，已持仓 47.7 小时\n\n今日提醒：equity_floor 1，持仓过久 1，总风险超限 1\n\n验证期：第 35/40 笔 · 违规 17 次 · 盈利因子 0.38 · 还剩 20 天 · 单日按 UTC+8 计"
+    "text": "📒 2026-03-12 (UTC+8) 交易日报\n今日已实现 0.00（OKX main 0.00，BN portfolio 0.00，BN hedge 0.00，Bybit UTA 0.00，Gate perp 0.00，HL wallet 0.00）\n今天没有平仓。\n\n当前持仓 2 个，0 个止损没有覆盖全部仓位：\n· OKX main BTC 多，浮盈 +60.00，止损处 -45.00，已持仓 2.0 天\n· Gate perp DOGE 多，浮盈 -45.00，止损处 -300，已持仓 47.7 小时\n\n今日提醒：账户权益跌破下限 1，持仓过久 1，总风险超限 1\n\n验证期：第 35/40 笔 · 违规 17 次 · 盈利因子 0.38 · 还剩 20 天 · 单日按 UTC+8 计"
   },
   "alerts": [
     {
