@@ -19,6 +19,12 @@ export function riskOf(trip: { dir: "long" | "short"; entry_px: number; notional
 }
 export const formatR = (r: number) => `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r).toFixed(2)}R`;
 export type TagSettings = { tags: string[]; hidden_presets: string[] };
+/** The first loss-side stop the live monitor saw on a position it watched. */
+export type ObservedStop = { account_id: number; base: string; dir: string; opened_ms: number; stop_px: number };
+/** A trade's planned stop: written in its notes, or else the one the monitor saw. */
+export type PlannedStop = { px: number; source: "note" | "monitor" };
+/** The live open time and the history's first fill can differ by a little (as in the trial scorecard). */
+const OBSERVED_MATCH_MS = 3 * 60_000;
 
 /** Preset tags (named in i18n as tag_<id>); the user can hide any and add their own. */
 export const PRESET_TAGS = ["plan", "breakout", "pullback", "reversal", "chase", "fomo", "revenge", "addedLoser", "movedStop", "earlyExit", "heldTooLong"] as const;
@@ -40,11 +46,13 @@ export function useJournal() {
   const [notes, setNotes] = useState<Map<string, TripNote>>(new Map());
   const [tagSettings, setTagSettings] = useState<TagSettings>({ tags: [], hidden_presets: [] });
   const [saveState, setSaveState] = useState<Record<string, SaveState>>({});
+  const [observed, setObserved] = useState<ObservedStop[]>([]);
   const pending = useRef(new Map<string, { note: TripNote; timer: ReturnType<typeof setTimeout> }>());
 
   useEffect(() => {
     api<TripNote[]>("GET", "/trade/notes").then((rows) => setNotes(new Map(rows.map((n) => [noteId(n.account_id, n.key), n]))), () => {});
     api<TagSettings>("GET", "/journal/tags").then(setTagSettings, () => {});
+    api<ObservedStop[]>("GET", "/trade/observed-stops").then(setObserved, () => {});
   }, []);
 
   const send = useCallback((id: string) => {
@@ -126,7 +134,29 @@ export function useJournal() {
   /** What a picker offers: the shown tags, then any the trade carries that are in neither. */
   const offered = useCallback((selected: readonly string[]) => [...shownTags, ...selected.filter((x) => !shownTags.includes(x))], [shownTags]);
 
-  return { notes, change, saveState, tagSettings, shownTags, offered, addTag, removeTag, renameTag, setPresetHidden };
+  const observedOf = useCallback(
+    (t: { account_id: number; base: string; dir: string; opened_ms: number }) => {
+      let best: ObservedStop | undefined;
+      for (const o of observed) {
+        if (o.account_id !== t.account_id || o.base !== t.base || o.dir !== t.dir) continue;
+        const d = Math.abs(o.opened_ms - t.opened_ms);
+        if (d <= OBSERVED_MATCH_MS && (!best || d < Math.abs(best.opened_ms - t.opened_ms))) best = o;
+      }
+      return best?.stop_px ?? null;
+    },
+    [observed],
+  );
+  const stopOf = useCallback(
+    (t: { account_id: number; key: string; base: string; dir: string; opened_ms: number }): PlannedStop | null => {
+      const written = notes.get(noteId(t.account_id, t.key))?.stop;
+      if (written) return { px: written, source: "note" };
+      const seen = observedOf(t);
+      return seen ? { px: seen, source: "monitor" } : null;
+    },
+    [notes, observedOf],
+  );
+
+  return { notes, change, saveState, stopOf, observedOf, tagSettings, shownTags, offered, addTag, removeTag, renameTag, setPresetHidden };
 }
 
 export type Journal = ReturnType<typeof useJournal>;

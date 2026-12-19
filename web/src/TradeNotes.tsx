@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { errorText, type TripRow } from "./api";
-import { money, price } from "./format";
+import { money, price, tone } from "./format";
 import { useT } from "./i18n";
 import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, formatR, isPreset, noteId, riskOf, type Journal } from "./journal";
 import "./journal.css";
@@ -20,7 +20,9 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
   const note = journal.notes.get(id) ?? { account_id: account, key: tradeKey, note: "", tags: [], plan: null, stop: null };
   // The box keeps what is typed; the note gets a stop only when it reads as a price above zero.
   const [stopText, setStopText] = useState(note.stop ? String(note.stop) : "");
-  const risk = riskOf(trip, note.stop);
+  const seen = journal.observedOf(trip);
+  const planned = note.stop ?? seen;
+  const risk = riskOf(trip, planned);
   const state = journal.saveState[id] ?? "idle";
   const [text, setText] = useState("");
   const [managing, setManaging] = useState(false);
@@ -78,7 +80,7 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
             inputMode="decimal"
             min="0"
             step="any"
-            placeholder={t("notesStopPlaceholder", { px: price(trip.entry_px) })}
+            placeholder={seen ? price(seen, 6) : t("notesStopPlaceholder", { px: price(trip.entry_px) })}
             value={stopText}
             onChange={(e) => {
               const raw = e.target.value;
@@ -95,7 +97,8 @@ export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow 
             <span className="warn">{t(trip.dir === "long" ? "notesStopWrongLong" : "notesStopWrongShort")}</span>
           ) : (
             <>
-              {t("notesStopRisk", { risk: money(-risk.risk) })} <b className="fig">{risk.r === null ? "—" : formatR(risk.r)}</b>
+              {!note.stop && seen ? `${t("notesStopMonitor")} ` : ""}
+              {t("notesStopRisk", { risk: money(risk.risk).replace("+", "") })} <b className="fig">{risk.r === null ? "—" : formatR(risk.r)}</b>
             </>
           )}
         </span>
@@ -183,5 +186,59 @@ function TagManager({ journal }: { journal: Journal }) {
       )}
       {err && <p className="error">{err}</p>}
     </div>
+  );
+}
+
+/** Per tag, over the trades in view: how many, what they made, how often they won, and R where a stop is known. */
+export function TagStats({ journal, rows }: { journal: Journal; rows: TripRow[] }) {
+  const t = useT();
+  const label = useTagLabel();
+  const stats = useMemo(() => {
+    const by = new Map<string, { n: number; net: number; wins: number; rs: number[] }>();
+    for (const r of rows) {
+      const n = journal.notes.get(noteId(r.account_id, r.key));
+      if (!n || n.tags.length === 0) continue;
+      const x = riskOf(r, journal.stopOf(r)?.px)?.r;
+      for (const tag of n.tags) {
+        const s = by.get(tag) ?? { n: 0, net: 0, wins: 0, rs: [] };
+        s.n += 1;
+        s.net += r.net;
+        if (r.net > 0) s.wins += 1;
+        if (x != null) s.rs.push(x);
+        by.set(tag, s);
+      }
+    }
+    // Costliest first: that is where a rule or a habit pays most.
+    return [...by.entries()].sort((a, b) => a[1].net - b[1].net);
+  }, [rows, journal]);
+  if (stats.length === 0) return null;
+  return (
+    <details className="tag-stats">
+      <summary>{t("tagStatsTitle", { n: stats.length })}</summary>
+      <table>
+        <thead>
+          <tr>
+            <th>{t("tagStatsTag")}</th>
+            <th className="r">{t("tagStatsTrades")}</th>
+            <th className="r">{t("net")}</th>
+            <th className="r">{t("tagStatsWin")}</th>
+            <th className="r">{t("tagStatsAvgR")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.map(([tag, s]) => (
+            <tr key={tag}>
+              <td>#{label(tag)}</td>
+              <td className="r">{s.n}</td>
+              <td className={`r ${tone(s.net)}`}>{money(s.net)}</td>
+              <td className="r">{Math.round((s.wins / s.n) * 100)}%</td>
+              <td className="r" title={s.rs.length ? t("tagStatsRCount", { n: s.rs.length }) : undefined}>
+                {s.rs.length ? formatR(s.rs.reduce((a, b) => a + b, 0) / s.rs.length) : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   );
 }

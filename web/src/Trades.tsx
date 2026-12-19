@@ -7,7 +7,7 @@ import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { TradeDetail, useAiView } from "./Ai";
 import { formatR, isReviewed, noteId, riskOf, useJournal } from "./journal";
-import { TradeNotes, useTagLabel } from "./TradeNotes";
+import { TagStats, TradeNotes, useTagLabel } from "./TradeNotes";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
 type SortKey = "closed_ms" | "net" | "hold";
@@ -85,7 +85,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     const xs = shown.filter((r) => journal.notes.get(noteId(r.account_id, r.key))?.plan === v);
     return { n: xs.length, net: xs.reduce((s, r) => s + r.net, 0) };
   };
-  const withR = shown.map((r) => riskOf(r, journal.notes.get(noteId(r.account_id, r.key))?.stop)?.r).filter((x): x is number => x != null);
+  const withR = shown.map((r) => riskOf(r, journal.stopOf(r)?.px)?.r).filter((x): x is number => x != null);
   const sumR = withR.reduce((s, x) => s + x, 0);
   const planYes = byPlan(true);
   const planNo = byPlan(false);
@@ -119,6 +119,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
           </p>
         )}
         <p className="finding-sub">{t("clickForChart")}</p>
+        <TagStats journal={journal} rows={shown} />
       </header>
       <div className="filters">
         <input placeholder={t("notesSearch")} value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -208,7 +209,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                 <td className={`r strong ${tone(r.net)}`}>
                   {money(r.net)}
                   {(() => {
-                    const x = riskOf(r, n?.stop)?.r;
+                    const x = riskOf(r, journal.stopOf(r)?.px)?.r;
                     return x == null ? null : <span className="sub r-sub">{formatR(x)}</span>;
                   })()}
                 </td>

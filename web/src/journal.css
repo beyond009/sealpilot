@@ -32,3 +32,8 @@
 .stop-result .fig { color: var(--text); font-weight: 600; }
 .stop-result .warn { color: var(--danger); }
 td .r-sub { font-weight: 450; }
+.tag-stats { max-width: 40em; margin-top: 2px; font-size: 13.5px; }
+.tag-stats summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.tag-stats summary:hover { color: var(--text); }
+.tag-stats table { margin-top: 8px; font-size: 13.5px; }
+.tag-stats th, .tag-stats td { padding: 5px 10px; }
