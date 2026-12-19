@@ -1,0 +1,38 @@
+{
+  "alert_lang": "en",
+  "cooldown_after_win_min": 30,
+  "daily_loss_limit_usd": 150,
+  "daily_report": true,
+  "enabled": {
+    "add_loser": true,
+    "crowded": true,
+    "daily_limit": true,
+    "liquidation": true,
+    "long_hold": true,
+    "loss_cap": true,
+    "no_stop": true,
+    "off_list": true,
+    "open_risk": true,
+    "risk_cap": true,
+    "win_rush": true
+  },
+  "max_hold_hours": 48,
+  "max_loss_usd": 50,
+  "max_open_risk_mult": 3,
+  "max_same_direction": 2,
+  "no_stop_grace_min": 5,
+  "note_prompts": true,
+  "push_orders": true,
+  "remind_min": 60,
+  "report_at": "23:55",
+  "tz_name": "Asia/Shanghai",
+  "tz_offset_min": 480,
+  "tz_source": "manual",
+  "watchlist": [
+    "BTC",
+    "ETH",
+    "SOL",
+    "DOGE",
+    "PEPE"
+  ]
+}

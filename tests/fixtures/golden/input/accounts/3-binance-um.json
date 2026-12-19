@@ -1,0 +1,339 @@
+{
+ "add": {
+  "exchange": "binance",
+  "key": "golden-bnum-key",
+  "label": "BN hedge",
+  "secret": "golden-bnum-secret"
+ },
+ "auth": "golden-bnum-key",
+ "objects": {
+  "api_restrictions": {
+   "enableReading": true,
+   "ipRestrict": false
+  },
+  "kind": "binance_um"
+ },
+ "tables": {
+  "algo_orders": [],
+  "income": [
+   {
+    "asset": "USDT",
+    "income": "-0.22",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1757664000000,
+    "tradeId": "3000176",
+    "tranId": 88000028
+   },
+   {
+    "asset": "USDT",
+    "income": "40",
+    "incomeType": "REALIZED_PNL",
+    "symbol": "SOLUSDT",
+    "time": 1757664000000,
+    "tradeId": "3000176",
+    "tranId": 88000029
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.475",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1770775200000,
+    "tradeId": "3000187",
+    "tranId": 88000030
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.1146",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1770778800000,
+    "tradeId": "3000198",
+    "tranId": 88000031
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.49",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1770800400000,
+    "tradeId": "3000209",
+    "tranId": 88000032
+   },
+   {
+    "asset": "USDT",
+    "income": "30",
+    "incomeType": "REALIZED_PNL",
+    "symbol": "SOLUSDT",
+    "time": 1770800400000,
+    "tradeId": "3000209",
+    "tranId": 88000033
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.282",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1770811200000,
+    "tradeId": "3000220",
+    "tranId": 88000034
+   },
+   {
+    "asset": "USDT",
+    "income": "9",
+    "incomeType": "REALIZED_PNL",
+    "symbol": "SOLUSDT",
+    "time": 1770811200000,
+    "tradeId": "3000220",
+    "tranId": 88000035
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.4",
+    "incomeType": "FUNDING_FEE",
+    "symbol": "SOLUSDT",
+    "time": 1770796800000,
+    "tradeId": "",
+    "tranId": 88000036
+   },
+   {
+    "asset": "USDT",
+    "income": "-1.5",
+    "incomeType": "COMMISSION",
+    "symbol": "DOGEUSDT",
+    "time": 1771722000000,
+    "tradeId": "3000231",
+    "tranId": 88000037
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.248",
+    "incomeType": "COMMISSION",
+    "symbol": "DOGEUSDT",
+    "time": 1771740000000,
+    "tradeId": "3000242",
+    "tranId": 88000038
+   },
+   {
+    "asset": "USDT",
+    "income": "40",
+    "incomeType": "REALIZED_PNL",
+    "symbol": "DOGEUSDT",
+    "time": 1771740000000,
+    "tradeId": "3000242",
+    "tranId": 88000039
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.885",
+    "incomeType": "COMMISSION",
+    "symbol": "DOGEUSDT",
+    "time": 1771833600000,
+    "tradeId": "3000253",
+    "tranId": 88000040
+   },
+   {
+    "asset": "USDT",
+    "income": "-30",
+    "incomeType": "REALIZED_PNL",
+    "symbol": "DOGEUSDT",
+    "time": 1771833600000,
+    "tradeId": "3000253",
+    "tranId": 88000041
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.74",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1772638200000,
+    "tradeId": "3000264",
+    "tranId": 88000042
+   },
+   {
+    "asset": "USDT",
+    "income": "-0.2928",
+    "incomeType": "COMMISSION",
+    "symbol": "SOLUSDT",
+    "time": 1772642700000,
+    "tradeId": "3000275",
+    "tranId": 88000043
+   },
+   {
+    "asset": "USDT",
+    "income": "16",
+    "incomeType": "REALIZED_PNL",
+    "symbol": "SOLUSDT",
+    "time": 1772642700000,
+    "tradeId": "3000275",
+    "tranId": 88000044
+   }
+  ],
+  "open_orders": [],
+  "position_risk": [],
+  "user_trades": [
+   {
+    "buyer": false,
+    "commission": "0.22",
+    "commissionAsset": "USDT",
+    "id": 3000176,
+    "maker": false,
+    "orderId": 7700016,
+    "positionSide": "LONG",
+    "price": "220",
+    "qty": "2",
+    "quoteQty": "440",
+    "realizedPnl": "40",
+    "side": "SELL",
+    "symbol": "SOLUSDT",
+    "time": 1757664000000
+   },
+   {
+    "buyer": true,
+    "commission": "0.475",
+    "commissionAsset": "USDT",
+    "id": 3000187,
+    "maker": false,
+    "orderId": 7700017,
+    "positionSide": "LONG",
+    "price": "190",
+    "qty": "5",
+    "quoteQty": "950",
+    "realizedPnl": "0",
+    "side": "BUY",
+    "symbol": "SOLUSDT",
+    "time": 1770775200000
+   },
+   {
+    "buyer": false,
+    "commission": "0.1146",
+    "commissionAsset": "USDT",
+    "id": 3000198,
+    "maker": true,
+    "orderId": 7700018,
+    "positionSide": "SHORT",
+    "price": "191",
+    "qty": "3",
+    "quoteQty": "573",
+    "realizedPnl": "0",
+    "side": "SELL",
+    "symbol": "SOLUSDT",
+    "time": 1770778800000
+   },
+   {
+    "buyer": false,
+    "commission": "0.49",
+    "commissionAsset": "USDT",
+    "id": 3000209,
+    "maker": false,
+    "orderId": 7700019,
+    "positionSide": "LONG",
+    "price": "196",
+    "qty": "5",
+    "quoteQty": "980",
+    "realizedPnl": "30",
+    "side": "SELL",
+    "symbol": "SOLUSDT",
+    "time": 1770800400000
+   },
+   {
+    "buyer": true,
+    "commission": "0.282",
+    "commissionAsset": "USDT",
+    "id": 3000220,
+    "maker": false,
+    "orderId": 7700020,
+    "positionSide": "SHORT",
+    "price": "188",
+    "qty": "3",
+    "quoteQty": "564",
+    "realizedPnl": "9",
+    "side": "BUY",
+    "symbol": "SOLUSDT",
+    "time": 1770811200000
+   },
+   {
+    "buyer": true,
+    "commission": "1.5",
+    "commissionAsset": "USDT",
+    "id": 3000231,
+    "maker": false,
+    "orderId": 7700021,
+    "positionSide": "LONG",
+    "price": "0.3",
+    "qty": "10000",
+    "quoteQty": "3000",
+    "realizedPnl": "0",
+    "side": "BUY",
+    "symbol": "DOGEUSDT",
+    "time": 1771722000000
+   },
+   {
+    "buyer": false,
+    "commission": "0.248",
+    "commissionAsset": "USDT",
+    "id": 3000242,
+    "maker": true,
+    "orderId": 7700022,
+    "positionSide": "LONG",
+    "price": "0.31",
+    "qty": "4000",
+    "quoteQty": "1240",
+    "realizedPnl": "40",
+    "side": "SELL",
+    "symbol": "DOGEUSDT",
+    "time": 1771740000000
+   },
+   {
+    "buyer": false,
+    "commission": "0.885",
+    "commissionAsset": "USDT",
+    "id": 3000253,
+    "maker": false,
+    "orderId": 7700023,
+    "positionSide": "LONG",
+    "price": "0.295",
+    "qty": "6000",
+    "quoteQty": "1770",
+    "realizedPnl": "-30",
+    "side": "SELL",
+    "symbol": "DOGEUSDT",
+    "time": 1771833600000
+   },
+   {
+    "buyer": false,
+    "commission": "0.74",
+    "commissionAsset": "USDT",
+    "id": 3000264,
+    "maker": false,
+    "orderId": 7700024,
+    "positionSide": "SHORT",
+    "price": "185",
+    "qty": "8",
+    "quoteQty": "1480",
+    "realizedPnl": "0",
+    "side": "SELL",
+    "symbol": "SOLUSDT",
+    "time": 1772638200000
+   },
+   {
+    "buyer": true,
+    "commission": "0.2928",
+    "commissionAsset": "USDT",
+    "id": 3000275,
+    "maker": true,
+    "orderId": 7700025,
+    "positionSide": "SHORT",
+    "price": "183",
+    "qty": "8",
+    "quoteQty": "1464",
+    "realizedPnl": "16",
+    "side": "BUY",
+    "symbol": "SOLUSDT",
+    "time": 1772642700000
+   }
+  ]
+ },
+ "venue": "binance"
+}

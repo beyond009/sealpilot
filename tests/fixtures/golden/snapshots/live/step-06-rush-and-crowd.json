@@ -1,0 +1,457 @@
+{
+  "alerts": [
+    {
+      "key": "order|5|4402|filled",
+      "message": {
+        "account": "Gate perp",
+        "inst": "DOGE_USDT",
+        "kind": "market",
+        "pnl": 0,
+        "px": 0.3,
+        "qty": 30000,
+        "reduce_only": false,
+        "side": "buy",
+        "status": "filled",
+        "type": "order_update"
+      },
+      "rule": "order",
+      "text": "Filled: Gate perp DOGE_USDT buy 30000 @ 0.3 market",
+      "ts": 1773073500000
+    },
+    {
+      "key": "risk_cap|5|DOGE_USDT|long|1773073200000|30",
+      "message": {
+        "limit": 50,
+        "loss": 300,
+        "pos": {
+          "account": "Gate perp",
+          "base": "DOGE",
+          "dir": "long",
+          "entry": 0.3,
+          "inst": "DOGE_USDT",
+          "qty": 30000,
+          "upl": -15
+        },
+        "type": "risk_cap"
+      },
+      "rule": "risk_cap",
+      "text": "⚠️ Loss at the stop is -300, above the per-trade limit of 50.00: Gate perp DOGE_USDT long 30000 DOGE @ 0.3, unrealized -15.00. Cut the size or move the stop closer",
+      "ts": 1773073500000
+    },
+    {
+      "key": "crowded|5|DOGE_USDT|long|1773073200000",
+      "message": {
+        "count": 3,
+        "limit": 2,
+        "others": [
+          "BTC-USDT-SWAP",
+          "SOLUSDT"
+        ],
+        "pos": {
+          "account": "Gate perp",
+          "base": "DOGE",
+          "dir": "long",
+          "entry": 0.3,
+          "inst": "DOGE_USDT",
+          "qty": 30000,
+          "upl": -15
+        },
+        "type": "crowded"
+      },
+      "rule": "crowded",
+      "text": "⚠️ 3 long positions open (limit 2): new Gate perp DOGE_USDT. Already open: BTC-USDT-SWAP, SOLUSDT",
+      "ts": 1773073500000
+    },
+    {
+      "key": "after_stop|5|DOGE_USDT|long|1773073200000",
+      "message": {
+        "pos": {
+          "account": "Gate perp",
+          "base": "DOGE",
+          "dir": "long",
+          "entry": 0.3,
+          "inst": "DOGE_USDT",
+          "qty": 30000,
+          "upl": -15
+        },
+        "type": "after_daily_limit"
+      },
+      "rule": "daily_limit",
+      "text": "🛑 Today's loss limit was reached and a new position opened: Gate perp DOGE_USDT long (broken rule #5 this period)",
+      "ts": 1773073500000
+    },
+    {
+      "key": "win_rush|5|DOGE_USDT|long|1773073200000",
+      "message": {
+        "after_ms": 600000,
+        "pos": {
+          "account": "Gate perp",
+          "base": "DOGE",
+          "dir": "long",
+          "entry": 0.3,
+          "inst": "DOGE_USDT",
+          "qty": 30000,
+          "upl": -15
+        },
+        "size": 8985,
+        "type": "win_rush",
+        "win_size": 4820
+      },
+      "rule": "win_rush",
+      "text": "⚠️ New position 10 min after a winning trade: Gate perp DOGE_USDT long, size 8,985 is bigger than the winner's 4,820 (broken rule #6 this period)",
+      "ts": 1773073500000
+    },
+    {
+      "key": "open_risk|1773072000000|4",
+      "message": {
+        "cap": 150,
+        "mult": 3,
+        "total": 375,
+        "type": "open_risk"
+      },
+      "rule": "open_risk",
+      "text": "⚠️ All stops together risk 375, above 150 (3× the per-trade limit)",
+      "ts": 1773073500000
+    },
+    {
+      "key": "custom:1:1773070680000",
+      "message": {
+        "rule": "Two losses in a row",
+        "text": "after two losses: BTC-USDT-SWAP",
+        "type": "custom"
+      },
+      "rule": "custom",
+      "text": "Two losses in a row: after two losses: BTC-USDT-SWAP",
+      "ts": 1773073500000
+    },
+    {
+      "key": "custom:1:1773070800000",
+      "message": {
+        "rule": "Two losses in a row",
+        "text": "after two losses: SOLUSDT",
+        "type": "custom"
+      },
+      "rule": "custom",
+      "text": "Two losses in a row: after two losses: SOLUSDT",
+      "ts": 1773073500000
+    },
+    {
+      "key": "custom:1:1773073200000",
+      "message": {
+        "rule": "Two losses in a row",
+        "text": "after two losses: DOGE_USDT",
+        "type": "custom"
+      },
+      "rule": "custom",
+      "text": "Two losses in a row: after two losses: DOGE_USDT",
+      "ts": 1773073500000
+    }
+  ],
+  "check_error": null,
+  "clock": 1773073500000,
+  "delivered": [
+    "SealPilot\nFilled: Gate perp DOGE_USDT buy 30000 @ 0.3 market",
+    "SealPilot\n⚠️ Loss at the stop is -300, above the per-trade limit of 50.00: Gate perp DOGE_USDT long 30000 DOGE @ 0.3, unrealized -15.00. Cut the size or move the stop closer",
+    "SealPilot\n⚠️ 3 long positions open (limit 2): new Gate perp DOGE_USDT. Already open: BTC-USDT-SWAP, SOLUSDT",
+    "SealPilot\n🛑 Today's loss limit was reached and a new position opened: Gate perp DOGE_USDT long (broken rule #5 this period)",
+    "SealPilot\n⚠️ New position 10 min after a winning trade: Gate perp DOGE_USDT long, size 8,985 is bigger than the winner's 4,820 (broken rule #6 this period)",
+    "SealPilot\n⚠️ All stops together risk 375, above 150 (3× the per-trade limit)",
+    "SealPilot\nTwo losses in a row: after two losses: BTC-USDT-SWAP",
+    "SealPilot\nTwo losses in a row: after two losses: SOLUSDT",
+    "SealPilot\nTwo losses in a row: after two losses: DOGE_USDT",
+    "SealPilot\nDOGE long opened (Gate perp). Write the plan while it is fresh: why in, where the stop is, where the target is."
+  ],
+  "live": {
+    "daily_limit": 150,
+    "day_pnl": {
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": -161.9295,
+      "5": -4.5,
+      "6": -522.492
+    },
+    "day_start": 1773072000000,
+    "failed": {},
+    "max_loss": 50,
+    "orders": [],
+    "streams": {
+      "1": false,
+      "2": false,
+      "3": false,
+      "4": false,
+      "5": false,
+      "6": false
+    },
+    "trips": [
+      {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 97800,
+        "first_full_ms": 1773071520000,
+        "first_seen": 1773070800000,
+        "first_stop": 97000,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.15,
+        "last_upl": -15,
+        "mark": 97700,
+        "max_notional": 14655,
+        "max_qty": 0.15,
+        "notional": 14655,
+        "opened_ms": 1773070680000,
+        "qty": 0.15,
+        "stop_frac": 1,
+        "stop_loss": 45,
+        "upl": -15
+      },
+      {
+        "account": 3,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 188,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 185,
+        "inst": "SOLUSDT",
+        "key": "3|SOLUSDT|long",
+        "last_qty": 10,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 1895,
+        "max_qty": 10,
+        "notional": 1895,
+        "opened_ms": 1773070800000,
+        "qty": 10,
+        "stop_frac": 1,
+        "stop_loss": 30,
+        "upl": 15
+      },
+      {
+        "account": 5,
+        "base": "DOGE",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 0.3,
+        "first_full_ms": 1773073500000,
+        "first_seen": 1773073500000,
+        "first_stop": 0.29,
+        "inst": "DOGE_USDT",
+        "key": "5|DOGE_USDT|long",
+        "last_qty": 30000,
+        "last_upl": -15,
+        "mark": 0.2995,
+        "max_notional": 8985,
+        "max_qty": 30000,
+        "notional": 8985,
+        "opened_ms": 1773073200000,
+        "qty": 30000,
+        "stop_frac": 1,
+        "stop_loss": 300,
+        "upl": -15
+      }
+    ],
+    "ts": 1773073500000
+  },
+  "live_state": {
+    "closed": [
+      {
+        "account": 4,
+        "closed_ms": 1773072120000,
+        "dir": "short",
+        "inst": "SOLUSDT",
+        "liquidated": false,
+        "max_notional": 5685,
+        "opened_ms": 1773069000000,
+        "pnl": -161.9295
+      },
+      {
+        "account": 2,
+        "closed_ms": 1773072600000,
+        "dir": "long",
+        "inst": "XRPUSDT",
+        "liquidated": false,
+        "max_notional": 4820,
+        "opened_ms": 1773070800000,
+        "pnl": 22.5875
+      },
+      {
+        "account": 6,
+        "closed_ms": 1773072600000,
+        "dir": "short",
+        "inst": "ETH",
+        "liquidated": true,
+        "max_notional": 6620,
+        "opened_ms": 1773070800000,
+        "pnl": -522.492
+      }
+    ],
+    "day": 1773072000000,
+    "day_stop_hit": true,
+    "last_win": [
+      1773072600000,
+      4820
+    ],
+    "pending": [],
+    "sent": {
+      "add_loser|1|BTC-USDT-SWAP|long|1773070680000|0.150000": 1773071520000,
+      "after_stop|5|DOGE_USDT|long|1773073200000": 1773073500000,
+      "crowded|1|BTC-USDT-SWAP|long|1773070680000": 1773070800000,
+      "crowded|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "crowded|3|SOLUSDT|long|1773070800000": 1773070800000,
+      "crowded|5|DOGE_USDT|long|1773073200000": 1773073500000,
+      "custom:1:1773070680000": 1773073500000,
+      "custom:1:1773070800000": 1773073500000,
+      "custom:1:1773073200000": 1773073500000,
+      "daily_stop|1773072000000": 1773072120000,
+      "equity_floor|1": 1773071220000,
+      "liquidated|6|ETH|short|1773070800000": 1773072600000,
+      "loss_cap|4|SOLUSDT|short|1773069000000": 1773072120000,
+      "no_stop|1|BTC-USDT-SWAP|long|1773070680000": 1773071220000,
+      "no_stop|6|ETH|short|1773070800000": 1773071220000,
+      "off_list|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "open_risk|1772985600000|4": 1773070800000,
+      "open_risk|1772985600000|6": 1773071520000,
+      "open_risk|1773072000000|3": 1773072120000,
+      "open_risk|1773072000000|4": 1773073500000,
+      "risk_cap|1|BTC-USDT-SWAP|long|1773070680000|12": 1773071520000,
+      "risk_cap|2|XRPUSDT|long|1773070800000|20": 1773070800000,
+      "risk_cap|4|SOLUSDT|short|1773069000000|15": 1773070800000,
+      "risk_cap|5|DOGE_USDT|long|1773073200000|30": 1773073500000,
+      "win_rush|5|DOGE_USDT|long|1773073200000": 1773073500000
+    },
+    "trips": {
+      "1|BTC-USDT-SWAP|long": {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 97800,
+        "first_full_ms": 1773071520000,
+        "first_seen": 1773070800000,
+        "first_stop": 97000,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.15,
+        "last_upl": -15,
+        "mark": 97700,
+        "max_notional": 14655,
+        "max_qty": 0.15,
+        "notional": 14655,
+        "opened_ms": 1773070680000,
+        "qty": 0.15,
+        "stop_frac": 1,
+        "stop_loss": 45,
+        "upl": -15
+      },
+      "3|SOLUSDT|long": {
+        "account": 3,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 188,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 185,
+        "inst": "SOLUSDT",
+        "key": "3|SOLUSDT|long",
+        "last_qty": 10,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 1895,
+        "max_qty": 10,
+        "notional": 1895,
+        "opened_ms": 1773070800000,
+        "qty": 10,
+        "stop_frac": 1,
+        "stop_loss": 30,
+        "upl": 15
+      },
+      "5|DOGE_USDT|long": {
+        "account": 5,
+        "base": "DOGE",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 0.3,
+        "first_full_ms": 1773073500000,
+        "first_seen": 1773073500000,
+        "first_stop": 0.29,
+        "inst": "DOGE_USDT",
+        "key": "5|DOGE_USDT|long",
+        "last_qty": 30000,
+        "last_upl": -15,
+        "mark": 0.2995,
+        "max_notional": 8985,
+        "max_qty": 30000,
+        "notional": 8985,
+        "opened_ms": 1773073200000,
+        "qty": 30000,
+        "stop_frac": 1,
+        "stop_loss": 300,
+        "upl": -15
+      }
+    }
+  },
+  "step": "rush-and-crowd",
+  "stop_cover": [
+    {
+      "account": 2,
+      "base": "XRP",
+      "closed_ms": 1773072600000,
+      "dir": "long",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 2.3,
+      "inst": "XRPUSDT",
+      "opened_ms": 1773070800000
+    },
+    {
+      "account": 4,
+      "base": "SOL",
+      "closed_ms": 1773072120000,
+      "dir": "short",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 195,
+      "inst": "SOLUSDT",
+      "opened_ms": 1773069000000
+    },
+    {
+      "account": 6,
+      "base": "ETH",
+      "closed_ms": 1773072600000,
+      "dir": "short",
+      "first_full_ms": null,
+      "first_seen": 1773070800000,
+      "first_stop_px": 3350,
+      "inst": "ETH",
+      "opened_ms": 1773070800000
+    }
+  ],
+  "stream": [
+    {
+      "events": [
+        {
+          "order": {
+            "avg": 0.3,
+            "filled": 30000,
+            "id": "4402",
+            "inst": "DOGE_USDT",
+            "kind": "market",
+            "liquidation": false,
+            "pnl": 0,
+            "px": 0,
+            "qty": 30000,
+            "reduce_only": false,
+            "side": "buy",
+            "status": "filled",
+            "ts": 1773073200000
+          }
+        }
+      ]
+    }
+  ]
+}
