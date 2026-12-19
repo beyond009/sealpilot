@@ -1,7 +1,8 @@
 //! `ai.chat`: ask about your own trading history.
 //!
-//! - `POST /api/p/ai.chat/ask/stream`: newline-delimited JSON, a `tool` line per lookup, then `answer` or
-//!   `error`. `POST /api/p/ai.chat/ask`: the answer as one JSON object.
+//! - `POST /api/p/ai.chat/ask/stream`: newline-delimited JSON, `tool` and `tool_done` lines per lookup, `delta`
+//!   lines as the model writes, then `answer` or `error` (see `sealpilot_ai_kit::chat`). Closing the page closes
+//!   the model request. `POST /api/p/ai.chat/ask`: the answer as one JSON object.
 //! - The model reads through the history tools only (trades, fills, alerts, open positions, notes and tags, and
 //!   state check-ins when the owner turned those on). Account labels never reach it: the kernel masks them in
 //!   what this plugin reads, and its privacy filter runs on the request and on every tool result.

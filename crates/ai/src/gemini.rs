@@ -1,8 +1,8 @@
 //! Google Gemini (`POST {base}/models/{model}:generateContent`).
 
 use crate::{
-    join, post, result_text, AiError, Call, Config, Http, KeyAt, Role, Step, Stop, Tool, Turn,
-    Usage,
+    join, post, result_text, stream, AiError, Call, Config, Http, KeyAt, Live, Role, Step, Stop,
+    Tool, Turn, Usage,
 };
 use serde_json::{json, Value};
 
@@ -40,7 +40,12 @@ impl Conv {
         }
     }
 
-    pub async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
+    pub async fn step(
+        &mut self,
+        http: &dyn Http,
+        cfg: &Config,
+        live: Option<&dyn Live>,
+    ) -> Result<Step, AiError> {
         let mut body = json!({
             "systemInstruction": {"parts": [{"text": self.system}]},
             "contents": self.contents,
@@ -52,17 +57,25 @@ impl Conv {
             body["generationConfig"] = json!({"maxOutputTokens": cfg.max_tokens});
         }
         let model = cfg.model.trim().trim_start_matches("models/");
-        let url = join(&cfg.base_url, &format!("/models/{model}:generateContent"));
-        let v = post(
-            http,
-            cfg,
-            &url,
-            Vec::new(),
-            KeyAt::Header("x-goog-api-key"),
-            &body,
-        )
-        .await?;
+        let key = KeyAt::Header("x-goog-api-key");
+        let (v, streamed) = match live {
+            None => {
+                let url = join(&cfg.base_url, &format!("/models/{model}:generateContent"));
+                (post(http, cfg, &url, Vec::new(), key, &body).await?, true)
+            }
+            Some(live) => {
+                let url = join(
+                    &cfg.base_url,
+                    &format!("/models/{model}:streamGenerateContent?alt=sse"),
+                );
+                let acc = stream::GeminiAcc::default();
+                stream::post_stream(http, cfg, &url, Vec::new(), key, &body, live, acc).await?
+            }
+        };
         let step = parse(&v)?;
+        if let (false, Some(live)) = (streamed, live) {
+            live.text(&step.text);
+        }
         // Parts go back unchanged: thought signatures must be returned with them.
         if let Some(c) = v.pointer("/candidates/0/content").filter(|c| {
             c.get("parts")

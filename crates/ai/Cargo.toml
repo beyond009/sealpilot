@@ -10,7 +10,8 @@ serde_json.workspace = true
 reqwest.workspace = true
 async-trait.workspace = true
 thiserror.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt", "net"] }
+tokio = { version = "1", features = ["macros", "rt", "net", "time"] }
 axum = "0.8"

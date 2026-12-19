@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use sealpilot_ai::{AiError, Config, Http, KeyAt, Protocol, Req, Role, Tool, Turn};
+use sealpilot_ai::{
+    AiError, ByteStream, Config, Http, KeyAt, Live, Protocol, Req, Role, Tool, Turn,
+};
 use sealpilot_kernel::{
     LlmAnswer, LlmChat, LlmConnection, LlmFailure, LlmHttp, LlmHttpRequest, LlmKeyAt, LlmMeter,
     LlmProvider, LlmTools, LlmUsage,
@@ -24,14 +26,21 @@ impl ProtocolProvider {
 
 struct Via<'a>(&'a dyn LlmHttp);
 
-#[async_trait]
-impl Http for Via<'_> {
-    async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError> {
+fn net(e: anyhow::Error) -> AiError {
+    match LlmFailure::of(&e) {
+        Some(LlmFailure::Network(m)) => AiError::Network(m.clone()),
+        Some(f) => AiError::Network(f.to_string()),
+        None => AiError::Network(e.to_string()),
+    }
+}
+
+impl Via<'_> {
+    fn request(req: Req<'_>) -> Result<LlmHttpRequest, AiError> {
         let body = match req.body {
             Some(b) => Some(serde_json::to_vec(b).map_err(|e| AiError::Format(e.to_string()))?),
             None => None,
         };
-        let r = LlmHttpRequest {
+        Ok(LlmHttpRequest {
             method: if req.get {
                 reqwest::Method::GET
             } else {
@@ -48,15 +57,37 @@ impl Http for Via<'_> {
                 KeyAt::Bearer => LlmKeyAt::Bearer,
                 KeyAt::Header(h) => LlmKeyAt::Header(h.to_string()),
             }),
-        };
-        match self.0.send(r).await {
+        })
+    }
+}
+
+#[async_trait]
+impl Http for Via<'_> {
+    async fn send(&self, req: Req<'_>) -> Result<(u16, String), AiError> {
+        match self.0.send(Self::request(req)?).await {
             Ok(r) => Ok((r.status, String::from_utf8_lossy(&r.body).into_owned())),
-            Err(e) => Err(match LlmFailure::of(&e) {
-                Some(LlmFailure::Network(m)) => AiError::Network(m.clone()),
-                Some(f) => AiError::Network(f.to_string()),
-                None => AiError::Network(e.to_string()),
-            }),
+            Err(e) => Err(net(e)),
         }
+    }
+
+    async fn send_stream(&self, req: Req<'_>) -> Result<(u16, ByteStream), AiError> {
+        use futures_util::StreamExt;
+        let r = self.0.send_stream(Self::request(req)?).await.map_err(net)?;
+        let body = r.body.map(|piece| piece.map(|b| b.to_vec()).map_err(net));
+        Ok((r.status, Box::pin(body)))
+    }
+}
+
+/// The answer's text, as it arrives, to the feature plugin's tools (which pass it to the page).
+struct Text<'a>(&'a dyn LlmTools);
+
+#[async_trait]
+impl Live for Text<'_> {
+    fn text(&self, delta: &str) {
+        self.0.text(delta)
+    }
+    async fn cancelled(&self) {
+        self.0.cancelled().await
     }
 }
 
@@ -146,18 +177,36 @@ impl LlmProvider for ProtocolProvider {
                 output: u.output,
             })
         };
-        let a = sealpilot_ai::ask(
-            &Via(http),
-            &cfg,
-            &system.join("\n\n"),
-            &history,
-            &defs,
-            &Tools(tools),
-            chat.max_steps.max(1),
-            &gate,
-            &record,
-        )
-        .await
+        let system = system.join("\n\n");
+        let steps = chat.max_steps.max(1);
+        let a = if tools.wants_text() {
+            sealpilot_ai::ask_stream(
+                &Via(http),
+                &cfg,
+                &system,
+                &history,
+                &defs,
+                &Tools(tools),
+                steps,
+                &gate,
+                &record,
+                &Text(tools),
+            )
+            .await
+        } else {
+            sealpilot_ai::ask(
+                &Via(http),
+                &cfg,
+                &system,
+                &history,
+                &defs,
+                &Tools(tools),
+                steps,
+                &gate,
+                &record,
+            )
+            .await
+        }
         .map_err(failure)?;
         Ok(LlmAnswer {
             text: a.text,

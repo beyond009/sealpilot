@@ -47,10 +47,27 @@ impl fmt::Debug for WireRequest {
     }
 }
 
+/// A response whose body arrives in pieces. Dropping `body` closes the request.
+pub struct EgressStream {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: futures_util::stream::BoxStream<'static, Result<Bytes>>,
+}
+
 /// Sends a checked HTTPS request.
 #[async_trait]
 pub trait EgressTransport: Send + Sync + 'static {
     async fn send(&self, req: WireRequest) -> Result<EgressResponse>;
+    /// The same, with the body handed over as it arrives (at most `max_response` bytes in all). By default
+    /// the whole body comes as one piece.
+    async fn send_stream(&self, req: WireRequest) -> Result<EgressStream> {
+        let r = self.send(req).await?;
+        Ok(EgressStream {
+            status: r.status,
+            headers: r.headers,
+            body: Box::pin(futures_util::stream::once(async move { Ok(r.body) })),
+        })
+    }
 }
 
 /// The production transport: reqwest, https only, no redirects, no proxy, pinned to the checked addresses.
@@ -61,9 +78,8 @@ fn net_err(e: reqwest::Error) -> anyhow::Error {
     anyhow::Error::from(e.without_url())
 }
 
-#[async_trait]
-impl EgressTransport for ReqwestTransport {
-    async fn send(&self, req: WireRequest) -> Result<EgressResponse> {
+impl ReqwestTransport {
+    async fn open(req: WireRequest) -> Result<reqwest::Response> {
         let client = reqwest::Client::builder()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
@@ -77,14 +93,24 @@ impl EgressTransport for ReqwestTransport {
             // Shared without a copy; the buffer is wiped when reqwest drops the last reference.
             rb = rb.body(Bytes::from_owner(b));
         }
-        let mut resp = rb.send().await.map_err(net_err)?;
-        let status = resp.status().as_u16();
-        let headers: Vec<(String, String)> = resp
-            .headers()
-            .iter()
-            .filter_map(|(n, v)| v.to_str().ok().map(|v| (n.to_string(), v.to_string())))
-            .collect();
+        rb.send().await.map_err(net_err)
+    }
+}
+
+fn header_list(resp: &reqwest::Response) -> Vec<(String, String)> {
+    resp.headers()
+        .iter()
+        .filter_map(|(n, v)| v.to_str().ok().map(|v| (n.to_string(), v.to_string())))
+        .collect()
+}
+
+#[async_trait]
+impl EgressTransport for ReqwestTransport {
+    async fn send(&self, req: WireRequest) -> Result<EgressResponse> {
         let cap = req.max_response;
+        let mut resp = Self::open(req).await?;
+        let status = resp.status().as_u16();
+        let headers = header_list(&resp);
         if resp.content_length().is_some_and(|n| n as usize > cap) {
             return Err(KernelError::EgressRefused(format!("response over {cap} bytes")).into());
         }
@@ -101,6 +127,37 @@ impl EgressTransport for ReqwestTransport {
             status,
             headers,
             body: Bytes::from(body),
+        })
+    }
+
+    async fn send_stream(&self, req: WireRequest) -> Result<EgressStream> {
+        let cap = req.max_response;
+        let resp = Self::open(req).await?;
+        let status = resp.status().as_u16();
+        let headers = header_list(&resp);
+        // After an error the stream ends.
+        let body =
+            futures_util::stream::unfold((Some(resp), 0usize), move |(resp, seen)| async move {
+                let mut resp = resp?;
+                match resp.chunk().await {
+                    Ok(Some(b)) if seen + b.len() > cap => Some((
+                        Err(
+                            KernelError::EgressRefused(format!("response over {cap} bytes")).into(),
+                        ),
+                        (None, seen),
+                    )),
+                    Ok(Some(b)) => {
+                        let n = seen + b.len();
+                        Some((Ok(b), (Some(resp), n)))
+                    }
+                    Ok(None) => None,
+                    Err(e) => Some((Err(net_err(e)), (None, seen))),
+                }
+            });
+        Ok(EgressStream {
+            status,
+            headers,
+            body: Box::pin(body),
         })
     }
 }

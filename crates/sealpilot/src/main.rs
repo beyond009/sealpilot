@@ -1012,13 +1012,23 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(events.len(), 2, "{events:?}");
+        // This stand-in ignores `stream` and answers with plain JSON: the text still comes as a delta.
+        assert_eq!(events.len(), 4, "{events:?}");
         assert_eq!(events[0]["type"], "tool");
         assert_eq!(events[0]["name"], "trade_stats");
         assert_eq!(events[0]["args"]["group_by"], "direction");
-        assert_eq!(events[1]["type"], "answer");
-        assert_eq!(events[1]["answer"]["text"], "BTC longs lost 40.");
+        assert_eq!(events[1]["type"], "tool_done");
+        assert_eq!(events[1]["count"], 1, "one group: long");
+        assert_eq!(events[2]["type"], "delta");
+        assert_eq!(events[2]["text"], "BTC longs lost 40.");
+        assert_eq!(events[3]["type"], "answer");
+        assert_eq!(events[3]["answer"]["text"], "BTC longs lost 40.");
         assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(
+            seen.lock().unwrap()[0]["stream"],
+            true,
+            "the page's chat asks for a stream"
+        );
 
         // Trade review is a separate switch.
         let (st, _, _) = call(
