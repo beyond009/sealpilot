@@ -4296,6 +4296,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealpilot-plugin-bench"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "schemars",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [
@@ -4472,6 +4489,26 @@ version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-trial"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "sealpilot-plugin-bench",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

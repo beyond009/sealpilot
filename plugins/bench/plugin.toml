@@ -1,0 +1,30 @@
+id = "sealpilot.bench"
+name = { zh = "随机入场对照", en = "Random-entry benchmark" }
+description = { zh = "把每笔交易和它前后 3 天内同方向、同持仓时长的随机入场相比（OKX 公开 K 线），结果显示在验证期和交易页。", en = "Compares each trade with random entries within 3 days of it, same direction, held as long (public OKX candles). Shown on the trial and trades pages." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# The trades to compare (closed trips); no labels.
+read = ["trades"]
+# Public candles only: no key is ever sent.
+net = ["www.okx.com"]
+routes = ["api"]
+ui = ["trade.panel", "trial.section"]
+
+[events]
+listen = ["trade.closed@1"]
+
+[provides]
+services = ["bench:default"]
+
+[storage]
+# The app's tables from migration 0010, taken over in place: no data moves.
+adopt = ["trade_benchmarks", "candle_cache"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["trade", "request", "status"]

@@ -1,0 +1,25 @@
+[package]
+name = "sealpilot-plugin-trial"
+description = "SealPilot built-in plugin sealpilot.trial: trial periods, the scorecard of rules kept and edge shown"
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-core = { path = "../../crates/core" }
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+axum = "0.8"
+
+[dev-dependencies]
+sealpilot-plugin-bench = { path = "../bench" }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
