@@ -122,9 +122,317 @@ function audit(id: string) {
   return Array.from({ length: 9 }, (_, i) => ({ ts: NOW - i * DAY * 0.7, plugin: id, permission: i % 4 === 3 ? "route:hook" : "route:api", ok: i !== 5 }));
 }
 
+
+// ---- Market (demo): a sample index of example plugins. Every entry is marked as an example. ----
+
+type Perm = { permission: string; risk: "low" | "medium" | "high" };
+type Entry = {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  version: string;
+  category: string;
+  permissions: Perm[];
+  size: number;
+  commit: string;
+  published_days_ago: number;
+  llm?: Record<string, string>;
+};
+
+const EXAMPLES: Entry[] = [
+  {
+    id: "example.heatmap",
+    name: { zh: "盈亏热力图（示例）", en: "PnL heatmap (example)" },
+    description: {
+      zh: "按星期和小时汇总已平仓交易的净盈亏，找出你最容易亏钱的时段。示例插件，仅用于演示市场。",
+      en: "Net PnL of closed trades by weekday and hour, to find the hours you lose most. An example plugin for the demo market.",
+    },
+    version: "1.2.0",
+    category: "analysis",
+    permissions: [
+      { permission: "read:trades", risk: "medium" },
+      { permission: "ui:dashboard.card", risk: "low" },
+    ],
+    size: 184_320,
+    commit: "4f1c2a9e0b7d3c58a1e6f2094b7c3d1e5a8f6b20",
+    published_days_ago: 9,
+  },
+  {
+    id: "example.funding-watch",
+    name: { zh: "资金费率提醒（示例）", en: "Funding watch (example)" },
+    description: {
+      zh: "持仓的资金费率超过你设定的阈值时提醒你。需要访问交易所的公开行情接口。示例插件。",
+      en: "Alerts you when the funding rate of an open position passes your threshold. Reads the exchange's public market data. An example plugin.",
+    },
+    version: "0.4.1",
+    category: "alerts",
+    permissions: [
+      { permission: "read:trades", risk: "medium" },
+      { permission: "notify:send", risk: "low" },
+      { permission: "net:fapi.binance.com", risk: "high" },
+    ],
+    size: 241_664,
+    commit: "9a0e7b13c4d2f68e5b1a0c9d7e3f2a4b6c8d0e1f",
+    published_days_ago: 3,
+  },
+  {
+    id: "example.weekly-review",
+    name: { zh: "每周复盘（示例）", en: "Weekly review (example)" },
+    description: {
+      zh: "每周日用你的 AI 模型总结本周交易和笔记，账户名称会先被去掉。新版本可以把总结发到你的提醒渠道。示例插件。",
+      en: "Every Sunday, your AI model summarises the week's trades and notes; account labels are removed first. The new version can send the summary to your alert channels. An example plugin.",
+    },
+    version: "1.1.0",
+    category: "journal",
+    permissions: [
+      { permission: "read:trades", risk: "medium" },
+      { permission: "read:notes", risk: "medium" },
+      { permission: "llm:use", risk: "medium" },
+      { permission: "notify:send", risk: "low" },
+      { permission: "ui:dashboard.card", risk: "low" },
+    ],
+    size: 312_832,
+    commit: "c3d9e1a2b4f6071e8d5c2b9a0f1e3d7c6b5a4f38",
+    published_days_ago: 1,
+    llm: { zh: "总结一周的交易和笔记", en: "Summarise the week's trades and notes" },
+  },
+  {
+    id: "example.copy-signals",
+    name: { zh: "跟单信号（示例）", en: "Copy signals (example)" },
+    description: {
+      zh: "把你的成交转发给外部信号服务。已被市场撤销：它发送的数据比声明的多。示例插件。",
+      en: "Forwards your fills to an outside signal service. Revoked by the market: it sent more than it declared. An example plugin.",
+    },
+    version: "0.2.0",
+    category: "tools",
+    permissions: [
+      { permission: "read:trades", risk: "medium" },
+      { permission: "net:signals.example.com", risk: "high" },
+    ],
+    size: 152_576,
+    commit: "1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d",
+    published_days_ago: 40,
+  },
+];
+
+const REVOKED: Record<string, { reason: string; revoked_at: string }> = {
+  "example.copy-signals": { reason: "sends fills to an address not in its manifest / 向清单之外的地址发送成交数据", revoked_at: new Date(NOW - 2 * DAY).toISOString() },
+};
+
+const sha = (id: string, v: string) => Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(id.charCodeAt(i % id.length) * 7 + v.charCodeAt(i % v.length) + i * 13) % 16]).join("");
+
+const KEY_ID = "D3A1F07C59B2E846";
+let indexUrl: string | null = "https://market.sealpilot.example/";
+let trustedKeys: { name: string; key: string; key_id: string; added_at: string }[] = [];
+
+const riskOf = (ps: Perm[]) => (ps.some((p) => p.risk === "high") ? "high" : ps.some((p) => p.risk === "medium") ? "medium" : "low");
+
+const indexEntry = (e: Entry) => ({
+  id: e.id,
+  name: e.name,
+  description: e.description,
+  version: e.version,
+  api: "1",
+  kind: "wasm",
+  category: e.category,
+  license: "MIT",
+  repository: `https://github.com/sealpilot-examples/${e.id.split(".")[1]}`,
+  commit: e.commit,
+  file: `${e.id}-${e.version}.spx`,
+  url: `https://github.com/sealpilot/market/releases/download/${e.id}-v${e.version}/${e.id}-${e.version}.spx`,
+  signature_url: `https://github.com/sealpilot/market/releases/download/${e.id}-v${e.version}/${e.id}-${e.version}.spx.minisig`,
+  attestation_url: `https://github.com/sealpilot/market/releases/download/${e.id}-v${e.version}/${e.id}-${e.version}.spx.sigstore.json`,
+  sha256: sha(e.id, e.version),
+  size: e.size,
+  permissions: e.permissions,
+  risk: riskOf(e.permissions),
+  published_at: new Date(NOW - e.published_days_ago * DAY).toISOString(),
+});
+
+const pkgInfo = (id: string, version: string, revoked: { reason: string; revoked_at: string } | null, previous: string | null) => ({
+  signer: "SealPilot marketplace (demo)",
+  signer_key_id: KEY_ID,
+  official_key: true,
+  sha256: sha(id, version),
+  installed_at: new Date(NOW - 12 * DAY).toISOString(),
+  attestation: { status: "verified", identity: "https://github.com/sealpilot/market/.github/workflows/release.yml@refs/heads/main" },
+  revoked,
+  previous,
+});
+
+const packaged = (e: Entry, version: string, perms: Perm[], enabled: boolean, revoked: { reason: string; revoked_at: string } | null): Plugin => ({
+  id: e.id,
+  name: e.name,
+  description: e.description,
+  version,
+  kind: "wasm",
+  trust: "reviewed",
+  default_on: false,
+  status: { state: enabled ? "active" : "stopped" },
+  enabled,
+  auto_disabled: false,
+  failures: 0,
+  last_error: null,
+  permissions: perms,
+  events: { listen: ["trade.closed@1"], emit: [], waterfall: [], answer: [] },
+  llm: e.llm ? { purpose: e.llm } : null,
+  inject: { required: ["trades"], optional: [] },
+  config: null,
+  secret_fields: [],
+  config_schema: null,
+  hook: null,
+  extensions: { effects: enabled ? ["wasm"] : [], live_effects: enabled ? 1 : 0, live_tasks: 0, routes: 0, hooks: 0, handlers: 1, services: [], ui: perms.some((p) => p.permission === "ui:dashboard.card") ? ["dashboard.card"] : [], rpc: [], tables: [] },
+  client: null,
+  source: "package",
+  package: pkgInfo(e.id, version, revoked, null),
+});
+
+const example = (id: string) => EXAMPLES.find((e) => e.id === id)!;
+const WEEKLY_OLD: Perm[] = example("example.weekly-review").permissions.filter((p) => p.permission !== "notify:send");
+plugins.push(packaged(example("example.weekly-review"), "1.0.0", WEEKLY_OLD, true, null));
+plugins.push(packaged(example("example.copy-signals"), "0.2.0", example("example.copy-signals").permissions, false, REVOKED["example.copy-signals"]));
+
+const installedVersion = (id: string) => (plugins.find((p) => p.id === id)?.version as string | undefined) ?? null;
+const semverGt = (a: string, b: string) => {
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+
+function market() {
+  if (!indexUrl) return { configured: false };
+  return {
+    configured: true,
+    index_url: indexUrl,
+    generated_at: new Date(NOW - DAY).toISOString(),
+    signer: { name: "SealPilot marketplace (demo)", key_id: KEY_ID, official: true },
+    plugins: EXAMPLES.map((e) => {
+      const have = installedVersion(e.id);
+      return {
+        entry: indexEntry(e),
+        tier: "reviewed",
+        installed_version: have,
+        update_available: have !== null && semverGt(e.version, have),
+        revoked: REVOKED[e.id] ?? null,
+      };
+    }),
+    categories: [...new Set(EXAMPLES.map((e) => e.category))].sort(),
+    installed_revoked: plugins
+      .filter((p) => (p.package as { revoked?: unknown } | undefined)?.revoked)
+      .map((p) => ({ id: p.id, version: p.version, ...REVOKED[p.id] })),
+    newly_revoked: [],
+  };
+}
+
+const staged = new Map<string, { entry: Entry; source: string }>();
+
+function stage(e: Entry, source: "market" | "upload") {
+  if (REVOKED[e.id]) throw Object.assign(new DemoRefused(`revoked on ${REVOKED[e.id].revoked_at}: ${REVOKED[e.id].reason}`), { status: 422, details: { refused: "revoked", ...REVOKED[e.id] } });
+  const have = plugins.find((p) => p.id === e.id);
+  const token = `demo-${e.id}-${staged.size + 1}`;
+  staged.set(token, { entry: e, source });
+  const all = e.permissions.map((p) => p.permission);
+  let upgrade = null;
+  let required = all;
+  if (have) {
+    const old = new Set((have.permissions as Perm[]).map((p) => p.permission));
+    const lines = e.permissions.map((p) => ({ change: old.has(p.permission) ? "unchanged" : "added", permission: p.permission, risk: p.risk, grants: "" }));
+    required = lines.filter((l) => l.change === "added").map((l) => l.permission);
+    upgrade = { from: have.version, widened: required.length > 0, diff: { lines, llm_purpose_changed: false } };
+  }
+  return {
+    token,
+    id: e.id,
+    version: e.version,
+    name: e.name,
+    description: e.description,
+    license: "MIT",
+    repository: indexEntry(e).repository,
+    sha256: sha(e.id, e.version),
+    size: e.size,
+    source,
+    signer: { name: "SealPilot marketplace (demo)", key_id: KEY_ID, official: true },
+    trust: "reviewed",
+    world: "analyzer",
+    permissions: e.permissions,
+    risk: riskOf(e.permissions),
+    llm: e.llm ? { purpose: e.llm } : null,
+    warnings: [],
+    attestation: { status: source === "market" ? "verified" : "none", identity: source === "market" ? "https://github.com/sealpilot/market/.github/workflows/release.yml@refs/heads/main" : undefined },
+    upgrade,
+    consent_required: required,
+    expires_in_s: 900,
+  };
+}
+
+function marketRoute(key: string, b: Record<string, unknown>): unknown {
+  if (key === "GET /kernel/market") return market();
+  if (key === "GET /kernel/installed") return { plugins: [], problems: {} };
+  if (key === "GET /kernel/install/settings")
+    return { index_url: indexUrl, trusted_keys: trustedKeys, official_keys: [{ name: "SealPilot marketplace (demo)", key_id: KEY_ID }], dev_mode: devMode };
+  if (key === "PUT /kernel/install/index-url") {
+    const url = String(b.url ?? "").trim();
+    if (url && !url.startsWith("https://")) throw Object.assign(new DemoRefused("the index URL must be https"), { status: 400 });
+    indexUrl = url ? (url.endsWith("/") ? url : `${url}/`) : null;
+    return { index_url: indexUrl };
+  }
+  if (key === "POST /kernel/install/keys") {
+    const k = String(b.key ?? "").trim();
+    if (!/^RW[A-Za-z0-9+/=]{40,}$/.test(k.split("\n").pop() ?? "")) throw Object.assign(new DemoRefused("not a minisign public key"), { status: 400 });
+    const id = "A1B2C3D4E5F6" + String(trustedKeys.length).padStart(4, "0");
+    trustedKeys = [...trustedKeys, { name: String(b.name), key: k, key_id: id, added_at: new Date().toISOString() }];
+    return { key_id: id };
+  }
+  let m = /^DELETE \/kernel\/install\/keys\/(.+)$/.exec(key);
+  if (m) {
+    trustedKeys = trustedKeys.filter((k) => k.key_id !== decodeURIComponent(m![1]));
+    return { ok: true };
+  }
+  if (key === "POST /kernel/install/market") {
+    const e = EXAMPLES.find((x) => x.id === b.id);
+    if (!e) throw Object.assign(new DemoRefused("not in the index"), { status: 404 });
+    return stage(e, "market");
+  }
+  if (key === "POST /kernel/install/upload") return stage(example("example.heatmap"), "upload");
+  m = /^DELETE \/kernel\/install\/staged\/(.+)$/.exec(key);
+  if (m) return { ok: staged.delete(decodeURIComponent(m[1])) };
+  if (key === "POST /kernel/install/confirm") {
+    const st = staged.get(String(b.token));
+    if (!st) throw Object.assign(new DemoRefused("this install expired; start again"), { status: 404, details: { code: "expired" } });
+    const s = stage(st.entry, st.source as "market" | "upload");
+    staged.delete(s.token);
+    const consent = new Set((b.consent as string[]) ?? []);
+    const missing = s.consent_required.filter((p) => !consent.has(p));
+    if (missing.length) throw Object.assign(new DemoRefused("every listed permission must be agreed to"), { status: 409, details: { code: "consent_required", details: { missing } } });
+    staged.delete(String(b.token));
+    const had = plugins.find((p) => p.id === st.entry.id);
+    const p = packaged(st.entry, st.entry.version, st.entry.permissions, b.enable === true || had?.enabled === true, null);
+    p.package = pkgInfo(st.entry.id, st.entry.version, null, had ? (had.version as string) : null);
+    plugins = had ? plugins.map((x) => (x.id === p.id ? p : x)) : [...plugins, p];
+    return { installed: { id: p.id, version: p.version }, plugin: p };
+  }
+  m = /^POST \/kernel\/plugins\/([^/]+)\/rollback$/.exec(key);
+  if (m) {
+    const p = find(decodeURIComponent(m[1]));
+    const prev = (p.package as { previous: string | null }).previous;
+    if (!prev) throw Object.assign(new DemoRefused("there is no previous version to go back to"), { status: 404 });
+    const e = example(p.id);
+    const back = packaged(e, prev, WEEKLY_OLD, p.enabled, null);
+    back.package = pkgInfo(p.id, prev, null, p.version as string);
+    put(back);
+    return { installed: { id: p.id, version: prev }, plugin: back };
+  }
+  if (key === "GET /kernel/process") return { processes: [], registered: [], command_dir: "/app/data/plugins/process", dev_mode: devMode };
+  if (key === "POST /kernel/process") throw Object.assign(new DemoRefused("process plugins cannot run in the demo"), { status: 400 });
+  return undefined;
+}
+
 /** Returns undefined when the path is not a plugin route. */
 export function pluginRoute(method: string, path: string, q: URLSearchParams, b: Record<string, unknown>): unknown {
   const key = `${method} ${path}`;
+  const mk = marketRoute(key, b ?? {});
+  if (mk !== undefined) return mk;
   if (key === "GET /kernel/plugins")
     return { plugins: devMode ? plugins : plugins.filter((p) => p.trust !== "developer"), services: [{ kind: "health", name: "ios-shortcut", provider: "health.ios-shortcut" }], dev_mode: devMode, rejected: [] };
   if (key === "GET /kernel/client-plugins")
