@@ -7,3 +7,13 @@
 .mcp-field code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 13px; word-break: break-all; }
 .mcp details summary { cursor: pointer; }
 .mcp ol { margin: 6px 0 0; padding-left: 20px; }
+.mcp.card { gap: 16px; padding: 24px; margin-top: 0; }
+.card.mcp > .mcp-toggle { border-bottom: 1px solid var(--line); }
+.mcp-head { display: flex; gap: 14px; align-items: flex-start; }
+.mcp-head > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mcp-head h3 { font-size: 17px; font-weight: 650; }
+.mcp-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.mcp-toggle { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--card-2) 22%, var(--card)); }
+.mcp details summary { color: var(--muted); font-size: 13.5px; font-weight: 550; }
+.mcp details summary:hover { color: var(--text); }
+@media (max-width: 720px) { .mcp { padding: 18px 16px; } }

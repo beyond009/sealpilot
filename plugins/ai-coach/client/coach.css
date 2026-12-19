@@ -1,27 +1,82 @@
-/* ai.coach: the rule-tailoring tab.
-   Moved out of web/src/styles.css unchanged; the plugin bundle injects it (bundlePlugin turns a .css import into a
-   <style> element added after the app's stylesheet, once per page). */
-.coach { display: flex; flex-direction: column; gap: 14px; }
-.coach-start h3 { margin: 0 0 14px; font-size: 16px; font-weight: 600; line-height: 1.5; }
-.coach-steps { list-style: none; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.coach-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+/* ai.coach: the rule-tailoring tab. Proposals read as a diff (now → proposed) with a badge for the size of the
+   change; applying asks once, then offers undo. The plugin bundle injects it after the app's stylesheet. */
+.coach { display: flex; flex-direction: column; gap: 16px; }
+.coach .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.coach-start h3 { margin: 0 0 16px; font-size: 16px; font-weight: 650; line-height: 1.5; max-width: 70ch; }
+.coach-steps { list-style: none; margin: 0 0 20px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.coach-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--card-2) 45%, var(--card)); }
 .coach-steps .step-no { flex: none; }
 @media (max-width: 720px) { .coach-steps { grid-template-columns: minmax(0, 1fr); } }
-.coach-summary { margin: 0; font-size: 15px; }
-.coach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.coach-list li { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.coach-list li:last-child { border-bottom: 0; }
-.coach-list label.check { align-items: flex-start; }
-.coach-list label.check input { margin-top: 4px; }
-.coach-delta { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 1px 9px; border-radius: 999px;
-  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; vertical-align: 1px; }
-.coach-delta .from { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
-.coach-delta b { font-weight: 700; }
-.coach-list .small.block { margin-top: 3px; }
-.coach-refine { display: flex; gap: 10px; }
+
+.coach-working { display: flex; flex-direction: column; gap: 14px; }
+.coach-working-text { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 550; color: var(--accent); }
+.coach-skel { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); }
+.coach-skel-row { display: flex; align-items: center; gap: 12px; padding: 16px; }
+.coach-skel-row + .coach-skel-row { border-top: 1px solid var(--line); }
+
+.coach-summary { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border-radius: var(--radius); background: var(--accent-soft); }
+.coach-summary svg { color: var(--accent); margin-top: 3px; }
+.coach-summary p { margin: 0; font-size: 14.5px; line-height: 1.6; max-width: 80ch; }
+
+.coach-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; }
+.coach-list-head label.check { font-size: 13.5px; font-weight: 550; }
+.coach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.coach-list li + li { border-top: 1px solid var(--line); }
+.coach-list li { transition: background-color 0.15s; }
+.coach-list li.on { background: color-mix(in srgb, var(--accent) 4%, var(--card)); }
+.coach-list li:not(.on) .coach-row-main { opacity: 0.62; }
+label.coach-row { flex-direction: row; align-items: flex-start; gap: 14px; padding: 14px 16px; color: var(--text); font-size: 14px; font-weight: 450; cursor: pointer; }
+label.coach-row:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+label.coach-row input { margin-top: 3px; }
+.coach-row-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; transition: opacity 0.15s; }
+.coach-row-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.coach-row-top strong { font-size: 14.5px; font-weight: 600; }
+.coach-reason { color: var(--muted); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
+
+/* now → proposed */
+.coach-diff { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.coach-diff > svg { color: var(--faint); }
+.coach-diff .from { padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--neg) 7%, var(--card)); color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--neg) 55%, transparent); }
+.coach-diff .to { padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--pos) 11%, var(--card)); color: var(--text); font-weight: 650; }
+.coach-badge { font-size: 11.5px; font-weight: 650; padding: 1px 7px; border-radius: 999px; background: var(--card-2); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.coach-badge.up, .coach-badge.on { color: var(--accent); background: var(--accent-soft); }
+.coach-badge.down, .coach-badge.off { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
+
+.coach-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.coach-undo { gap: 6px; }
+.coach-confirm-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warn) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line)); }
+.coach-confirm-inline button:where(:not(.ch button)) { height: 32px; padding: 0 12px; font-size: 13px; }
+.coach-link-btn { display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font-weight: 600; font-size: 14px; text-decoration: none; }
+.coach-link-btn:hover { filter: brightness(1.08); }
+.coach-link-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+
+.coach-confirm { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--card)); animation: coach-in 0.2s ease-out; }
+.coach-confirm h4 { margin: 0; font-size: 15px; font-weight: 650; }
+.coach-applied { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.coach-applied li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.coach-applied li:first-child { border-top: 0; }
+.coach-applied strong { font-size: 14px; font-weight: 600; }
+
+/* Applied: a check that pops in. */
+.coach-done { display: flex; gap: 14px; align-items: flex-start; }
+.coach-done h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.coach-done p { margin: 4px 0 0; max-width: 70ch; }
+.coach-done-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--ok); color: var(--card); animation: coach-pop 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.coach-done-icon svg { stroke-width: 2.5; }
+.coach-done.undone .coach-done-icon { background: var(--card-2); color: var(--muted); }
+@keyframes coach-pop { from { transform: scale(0.3); opacity: 0; } }
+@keyframes coach-in { from { opacity: 0; transform: translateY(4px); } }
+
+.coach-refine { display: flex; gap: 10px; padding-top: 4px; }
 .coach-refine input { flex: 1; }
+.coach-note { margin: 0; }
 @media (max-width: 720px) {
   .coach-refine { flex-direction: column; }
   .coach-refine input { flex: none; }
-  .coach-delta { margin: 4px 0 0; display: flex; width: fit-content; }
+  label.coach-row { padding: 12px; gap: 12px; }
+  .coach-actions > button:first-child, .coach-actions > .coach-link-btn { flex: 1; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coach-done-icon, .coach-confirm { animation: none; }
+  .coach-list li, .coach-row-main { transition: none; }
 }

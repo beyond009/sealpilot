@@ -1,0 +1,83 @@
+/* Shared look of the AI page's tabs and settings (ui.tsx). Spacing steps: 4 8 12 16 24 32. Same tokens as the app:
+   low saturation, the one blue accent, condensed figures. Every animation stops under prefers-reduced-motion. */
+.ai-icon { flex: none; display: block; }
+
+/* Spinner: a ring with one bright quarter. */
+.ai-spin { display: inline-block; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor; animation: ai-spin 0.7s linear infinite; vertical-align: -2px; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+.ai-busy-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ai-busy-btn.is-busy { cursor: progress; }
+.ai-busy-btn:disabled.is-busy { opacity: 0.85; }
+
+/* Skeletons: soft bars with a slow sheen. */
+.ai-skel, .ai-skel-card { display: flex; flex-direction: column; gap: 10px; }
+.ai-skel-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.ai-skel-card { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.ai-skel-line { display: block; height: 10px; border-radius: 5px;
+  background: linear-gradient(90deg, var(--card-2) 0%, color-mix(in srgb, var(--card-2) 40%, var(--card)) 50%, var(--card-2) 100%);
+  background-size: 200% 100%; animation: ai-sheen 1.4s ease-in-out infinite; }
+@keyframes ai-sheen { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* Empty state: an icon in a soft tile, a line of direction, the action. */
+.ai-empty { display: flex; gap: 14px; align-items: flex-start; padding: 20px; border: 1px dashed var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--card-2) 45%, transparent); }
+.ai-empty-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
+.ai-empty-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ai-empty-body strong { font-size: 14.5px; font-weight: 650; }
+.ai-empty-body p { margin: 0; max-width: 56ch; text-wrap: pretty; }
+.ai-empty-action { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Error with a way out. */
+.ai-error { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); color: var(--text);
+  background: color-mix(in srgb, var(--danger) 7%, var(--card)); border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line)); }
+.ai-error > .ai-icon { color: var(--danger); margin-top: 2px; }
+.ai-error > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ai-error strong { font-size: 14px; }
+.ai-error p { margin: 0; overflow-wrap: anywhere; }
+.ai-error.compact { padding: 8px 12px; align-items: center; }
+.ai-error .ai-retry:where(:not(.ch button)) { flex: none; height: 30px; padding: 0 12px; font-size: 13px; }
+
+/* Sparkline: one hue, thin line, faint fill, a dot on the latest day. */
+.ai-spark { display: block; overflow: visible; color: var(--accent); }
+.ai-spark-line { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ai-spark-area { fill: currentColor; opacity: 0.1; stroke: none; }
+.ai-spark-dot { fill: currentColor; stroke: var(--card); stroke-width: 1.5; }
+.ai-spark-pt { fill: currentColor; opacity: 0.55; }
+.ai-spark-hit { fill: transparent; }
+.ai-spark-hit:hover { fill: color-mix(in srgb, currentColor 25%, transparent); }
+
+/* Feature switch rows (FeatureRow in kit.tsx). */
+.ai-frow { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 14px 4px; }
+.ai-frow + .ai-frow, .ai-feature + .ai-feature .ai-frow { border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.ai-frow-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); transition: background 0.2s, color 0.2s; }
+.ai-feature.is-off .ai-frow-icon { background: var(--card-2); color: var(--faint); }
+.ai-frow-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 1px; }
+.ai-frow-text strong { font-size: 14.5px; font-weight: 600; }
+.ai-frow-text .ai-frow-desc { color: var(--muted); font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+.ai-frow-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ai-frow-ctl { display: flex; align-items: center; gap: 10px; padding-top: 7px; }
+.ai-frow-ctl .ai-saved { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: 12.5px; animation: ai-fade 0.2s ease-out; }
+.ai-frow-ctl .ai-spin { color: var(--muted); }
+.ai-frow-extra { grid-column: 2 / -1; margin-top: 8px; }
+.ai-frow-extra .feature-extra { margin: 0; }
+.ai-frow-err { grid-column: 2 / -1; margin-top: 8px; }
+.ai-feature.is-disabled .ai-frow-text strong { color: var(--muted); }
+.ai-feature input.switch { cursor: pointer; transition: background 0.18s; }
+.ai-feature input.switch:disabled { cursor: not-allowed; opacity: 0.5; }
+@keyframes ai-fade { from { opacity: 0; transform: translateY(2px); } }
+@media (max-width: 480px) {
+  .ai-frow { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; }
+  .ai-frow-icon { width: 32px; height: 32px; border-radius: 9px; }
+}
+
+/* "Turn it on in settings" for a tab whose feature is off. */
+.ai-off-card { padding: 0; border: 0; background: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-spin { animation-duration: 2s; }
+  .ai-skel-line { animation: none; }
+  .ai-frow-icon, .ai-feature input.switch { transition: none; }
+  .ai-frow-ctl .ai-saved { animation: none; }
+}
+/* One divider between rows (ai.css drew a bottom border on each). */
+.ai-features > .ai-feature.ai-feature { border-bottom: 0; }
