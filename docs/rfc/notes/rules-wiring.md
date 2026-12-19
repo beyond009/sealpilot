@@ -1,7 +1,14 @@
-# Wiring the monitor to the rules engines (for the trading session)
+# How the live monitor connects to the rules engines (P4)
 
-Branch `plug-rules`. The rules are plugins now; the monitor still runs them itself until `monitor.rs` is
-changed as below. Nothing in `monitor.rs` was edited on this branch. Everything it needs exists and is tested.
+The rule checks are plugins: `rules.core` (the default engine) and `rules.custom` (the owner's JavaScript rules).
+The live monitor (`crates/sealpilot/src/monitor.rs`) tracks positions and publishes what it sees; the engines
+decide what breaks a rule and emit `rule.broken@1`; an app-side sink stores and delivers those alerts. This note
+records the pieces and the order of calls in the monitor.
+
+**Status.** Both engines, the app helpers and the `/api/rules/engines` guard are implemented and tested, and the
+Rules pages live in the engines' browser parts. The monitor itself still runs the engine in-process
+(`sealpilot_core::live::evaluate`, `on_close`, `custom_rules::run_live`) and gives the same alerts; the changes
+under "The monitor's calls" are the integration design that moves it onto `live.pass@1`.
 
 ## What exists
 
@@ -19,7 +26,7 @@ The golden harness proves the monitor path (`cargo test -p sealpilot golden`, un
 `live_pass_path_matches_the_monitor` proves that the plugin path (track → `live.pass` → `check_pass` → advance, and
 `trade.closed` → `on_close`) gives the same alerts as `evaluate`/`on_close`.
 
-## Changes to `monitor.rs`, in order
+## The monitor's calls, in order
 
 ### 1. `check()`: one pass
 
@@ -63,8 +70,8 @@ ls.closed.retain(|c| closed_ms - c.closed_ms < 8 * DAY);
   also kept the last snapshot for the custom-rule replay test's "current account" mode: call
   `custom_rules::remember(&snap)` or keep only the `LAST` line of it.)
 - **Stop calling** `crate::plug::emit::rules(state, &alerts, &names)`: the engines emit `rule.broken@1` themselves.
-- `send(state, &rules, alerts)` stays for what is left in `alerts`: the trial's `equity_floor` (owned by the trial
-  session) and nothing else.
+- `send(state, &rules, alerts)` stays for what is left in `alerts`: the trial's `equity_floor` (a trial check, not a
+  rule engine's) and nothing else.
 
 ### 4. `on_event()`: streams
 
@@ -74,7 +81,7 @@ Replace the three rule arms (liquidation fill, near liquidation, risk level) wit
 crate::plug::rules_sink::account_event(state, account, now, &e).await;
 ```
 
-Keep the `push_orders` arm (order updates are a notification, not a rule; it stays with the notify wiring) and
+Keep the `push_orders` arm (order updates are a notification, not a rule; it moves with the notification plugins, see [notify-wiring.md](notify-wiring.md)) and
 `emit::fill`. The stored-key check stays for order updates; for rule alerts the sink does it.
 
 ### 5. Start the sink
