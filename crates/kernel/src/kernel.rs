@@ -894,6 +894,11 @@ impl Kernel {
         self.services.get::<S>()
     }
 
+    /// The app's clock (see `KernelConfig::clock`).
+    pub fn now_ms(&self) -> i64 {
+        (self.clock)()
+    }
+
     pub fn services(&self) -> Vec<ServiceInfo> {
         self.services.list()
     }
@@ -1018,7 +1023,13 @@ impl Kernel {
             let payload = payload.clone();
             let key = key.clone();
             let weak = self.me.clone();
+            // Durable events (the logged ones) reach each listener in log order.
+            let ticket = seq.map(|_| l.order.ticket());
             let h = l.ctx.shared.clone().spawn_tracked(async move {
+                if let Some(t) = ticket {
+                    l.order.wait(t).await;
+                }
+                let _served = ticket.map(|_| Served(&l.order));
                 if l.ctx.is_disposed() {
                     return;
                 }
@@ -1333,5 +1344,14 @@ impl Kernel {
     /// The app database pool.
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+}
+
+/// Serves the next ticket when a durable handler finishes (or its task is dropped).
+struct Served<'a>(&'a crate::bus::InOrder);
+
+impl Drop for Served<'_> {
+    fn drop(&mut self) {
+        self.0.done();
     }
 }

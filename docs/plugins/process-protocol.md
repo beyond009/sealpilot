@@ -7,7 +7,8 @@ sandboxed: it runs as an ordinary program with whatever access its user has.
 That is why process plugins exist **only in developer mode** and are never
 listed in the marketplace.
 
-A minimal example is in [`plugins-examples/python-stats/`](../../plugins-examples/python-stats/).
+A minimal example, with an event listener, a browser rpc method and both kinds
+of HTTP route, is in [`plugins-examples/python-stats/`](../../plugins-examples/python-stats/).
 
 ## 1. Register
 
@@ -188,8 +189,54 @@ response. Its `result` goes back to the browser.
 {"jsonrpc": "2.0", "id": 1, "method": "rpc.summary", "params": {…}}
 ```
 
-HTTP routes (`/api/p/<id>/…`) and hooks are not forwarded to process
-plugins.
+**HTTP routes.** With `routes = ["api"]` (`route:api`) the plugin gets
+`/api/p/<id>/…`, and with `routes = ["hook"]` (`route:hook`) it gets
+`/hook/<id>/…`, exactly as a WASM plugin does: the kernel mounts them when the
+plugin is turned on and removes them when it is turned off. Without the
+permission nothing is mounted (`404`). The kernel checks each request before
+it reaches the process:
+
+- `/api/p/<id>/…`: the owner's session (`401` without it). The body is at most
+  1 MiB (`413`).
+- `/hook/<id>/…`: the plugin's hook token (Plugins → the plugin → Hook token),
+  sent as `Authorization: Bearer <token>` or a `token` query parameter (`401`
+  without it); a body of at most 64 KiB (`413`); at most 120 requests an hour
+  (`429`, with `Retry-After`).
+
+The session cookie, the `Authorization` header and the hook's `token` query
+parameter are removed. The request is then forwarded to the webhook, signed
+like every push, as a request named `route.handle`:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "route.handle",
+ "params": {"route": "api", "method": "POST", "path": "/summary", "query": "days=30",
+            "headers": [["content-type", "application/json"]],
+            "body": "{\"a\": 1}"}}
+```
+
+- `route` is `"api"` or `"hook"`;
+- `path` is the part after `/api/p/<id>` or `/hook/<id>` (at least `/`);
+- `query` is the query string without `?`, or `null`;
+- a body that is not UTF-8 comes as `body_base64` instead of `body`.
+
+Answer with a JSON-RPC response whose `result` is the HTTP response:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "result":
+ {"status": 200, "headers": [["content-type", "application/json"]], "body": "{\"ok\": true}"}}
+```
+
+- `status` is 200 to 599 (200 when left out); anything else gives `502`;
+- `body` (text) or `body_base64` (bytes), or neither for an empty body;
+- `Set-Cookie`, `Content-Security-Policy*`, `Access-Control-*` and
+  hop-by-hop headers (`Connection`, `Transfer-Encoding`, `Content-Length`, …)
+  are dropped: the app's origin is not the plugin's to configure.
+
+A JSON-RPC error becomes an HTTP error with `{"error": message}`: `-32601` and
+`-32004` give `404`, `-32600` and `-32602` give `400`, `-32001` gives `403`,
+`-32002` gives `429`, `-32003` gives `503`, and any other code `502`. A process
+that does not answer within 10 s, answers with a non-2xx status, or sends a
+reply over 2 MiB gives `502`. A plugin with routes but no webhook answers `503`.
 
 ## 5. Tokens
 

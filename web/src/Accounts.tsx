@@ -1,19 +1,21 @@
 // Exchange accounts: the list with sync controls, and the form that adds a read-only key.
+//
+// What differs per exchange comes from the exchange.* plugins (slot accounts.exchange): the picker lists the
+// plugins that are on (key "fields", named by their slot label), the key fields and the hint are theirs, and a card
+// shows its exchange's extra buttons (key "actions": Binance's history download and file import).
 import { useCallback, useEffect, useState } from "react";
 import { BusyLabel, useToast } from "@sealpilot/ui";
 import { AccountsSkeleton } from "./loading";
 import { HistoryProgress } from "./HistoryProgress";
+import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
 import { api, errorText, type Account } from "./api";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
+import { usePlugins } from "./plugins/host";
 
-const EXCHANGES = [
-  ["okx", "OKX"],
-  ["binance", "Binance"],
-  ["bybit", "Bybit"],
-  ["gate", "Gate"],
-  ["hyperliquid", "Hyperliquid"],
-] as const;
+const SLOT = "accounts.exchange";
+/** The exchange a plugin's contribution is for: exchange.okx → okx. */
+const exOf = (c: Contribution) => c.pluginId.replace(/^exchange\./, "");
 
 const LOGO: Record<string, string> = {
   okx: "/exchanges/okx.svg",
@@ -42,10 +44,17 @@ export function Accounts() {
   const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
   const toast = useToast();
-  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))).finally(() => setLoaded(true)), []);
+  const host = usePluginHost();
+  const { loaded } = usePlugins();
+  const exchanges = useSlotList(SLOT).filter((c) => c.key === "fields");
+  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))).finally(() => setListLoaded(true)), []);
   useEffect(() => void load(), [load]);
+  // The picked exchange's plugin is off: pick the first one that is on (once every plugin has registered).
+  useEffect(() => {
+    if (loaded && exchanges.length && !exchanges.some((c) => exOf(c) === form.exchange)) setForm((f) => ({ ...f, exchange: exOf(exchanges[0]) }));
+  }, [loaded, exchanges, form.exchange]);
   // Poll while a sync or history download runs.
   const busyAny = list.some((a) => a.syncing || a.history_running);
   useEffect(() => {
@@ -59,11 +68,12 @@ export function Accounts() {
     setBusy(true);
     setError("");
     try {
-      const hl = form.exchange === "hyperliquid";
+      // Only the fields the exchange's plugin shows are sent (a wallet address has no secret).
+      const shown = new FormData(e.currentTarget as HTMLFormElement);
       await api("POST", "/accounts", {
         ...form,
-        secret: hl ? "" : form.secret,
-        passphrase: form.exchange === "okx" ? form.passphrase : undefined,
+        secret: shown.has("secret") ? form.secret : "",
+        passphrase: shown.has("passphrase") ? form.passphrase : undefined,
       });
       setForm({ exchange: form.exchange, label: "", key: "", secret: "", passphrase: "" });
       toast.ok(t("tstAccountAdded"));
@@ -83,7 +93,7 @@ export function Accounts() {
     <section>
       <h2>{t("accountsTitle")}</h2>
       <p className="muted">{t("accountsIntro")}</p>
-      {!loaded ? (
+      {!listLoaded ? (
         <AccountsSkeleton />
       ) : list.length === 0 ? (
         <div className="empty">{t("noAccounts")}</div>
@@ -97,44 +107,25 @@ export function Accounts() {
       <form className="card add-account" onSubmit={add} autoComplete="off">
         <h3>{t("addAccount")}</h3>
         <div className="ex-pick" role="radiogroup" aria-label={t("exchange")}>
-          {EXCHANGES.map(([id, name]) => (
-            <button key={id} type="button" role="radio" aria-checked={form.exchange === id} className={form.exchange === id ? "on" : ""}
-              onClick={() => setForm({ ...form, exchange: id })}>
-              <ExLogo ex={id} size={28} />
-              {name}
-            </button>
-          ))}
+          {exchanges.map((c) => {
+            const id = exOf(c);
+            return (
+              <button key={id} type="button" role="radio" aria-checked={form.exchange === id} className={form.exchange === id ? "on" : ""}
+                onClick={() => setForm({ ...form, exchange: id })}>
+                <ExLogo ex={id} size={28} />
+                {host.slotLabel(c)}
+              </button>
+            );
+          })}
         </div>
         <div className="grid">
         <label>
           {t("label")}
           <input value={form.label} onChange={set("label")} maxLength={40} required />
         </label>
-        {form.exchange === "hyperliquid" ? (
-          <label className="wide">
-            {t("walletAddress")}
-            <input value={form.key} onChange={set("key")} required spellCheck={false} placeholder="0x…" pattern="^\s*0[xX][0-9a-fA-F]{40}\s*$" />
-          </label>
-        ) : (
-          <>
-            <label>
-              {t("apiKey")}
-              <input value={form.key} onChange={set("key")} required spellCheck={false} />
-            </label>
-            <label>
-              {t("apiSecret")}
-              <input type="password" value={form.secret} onChange={set("secret")} required autoComplete="off" />
-            </label>
-          </>
-        )}
-        {form.exchange === "okx" && (
-          <label>
-            {t("passphrase")}
-            <input type="password" value={form.passphrase} onChange={set("passphrase")} required autoComplete="off" />
-          </label>
-        )}
+        <Slot name={SLOT} props={{ form, set }} filter={(c) => c.key === "fields" && exOf(c) === form.exchange} />
         </div>
-        <p className="muted small">{t(`keyHow_${form.exchange}`)}</p>
+        <Slot name={SLOT} filter={(c) => c.key === "hint" && exOf(c) === form.exchange} />
         {error && <p className="error">{error}</p>}
         <button disabled={busy} aria-busy={busy}>
           <BusyLabel state={busy ? "busy" : "idle"} busyText={t("checking")}>{t("add")}</BusyLabel>
@@ -161,22 +152,6 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
     reload();
   };
   const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`).then(() => toast.info(t("tstSyncStarted", { label: a.label }))));
-  const history = () => {
-    if (confirm(t("fullHistoryConfirm"))) run(() => api("POST", `/accounts/${a.id}/history-download`).then(() => toast.info(t("tstHistoryStarted", { label: a.label }))));
-  };
-  const upload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files?.length) return;
-    const fd = new FormData();
-    for (const f of Array.from(files)) fd.append("file", f, f.name);
-    e.target.value = "";
-    run(async () => {
-      const r = await fetch(`/api/accounts/${a.id}/import`, { method: "POST", body: fd, credentials: "same-origin" });
-      const body = await r.json();
-      if (!r.ok) throw new Error(body.error ?? r.statusText);
-      setMsg(t("imported", { f: body.new_fills, i: body.new_income }));
-    });
-  };
   const syncable = binance || ["okx", "bybit", "gate", "hyperliquid"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
@@ -209,17 +184,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
             <BusyLabel state={a.syncing ? "busy" : "idle"} busyText={t("syncing")}>{t("syncNow")}</BusyLabel>
           </button>
         )}
-        {binance && (
-          <>
-            <button className="secondary" onClick={history} disabled={a.history_running}>
-              {a.history_running ? t("historyRunning") : t("fullHistory")}
-            </button>
-            <label className="link-file secondary-like" title={t("importHint")}>
-              {t("importFiles")}
-              <input type="file" accept=".zip,.csv" multiple onChange={upload} hidden />
-            </label>
-          </>
-        )}
+        <Slot name={SLOT} props={{ account: a, run, setMsg }} filter={(c) => c.key === "actions" && exOf(c) === a.exchange} />
         <span className="spacer" />
         <button className="link danger" onClick={remove}>
           {t("remove")}

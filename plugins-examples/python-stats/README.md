@@ -4,8 +4,8 @@ The smallest useful process plugin: no dependencies beyond the Python 3
 standard library. It reads your closed trades, writes a summary (trades, win
 rate, net PnL, fees) to its KV store, and updates it whenever a trade closes.
 
-- `plugin.toml`: the manifest (`kind = "process"`, `read:trades`, listens to
-  `trade.closed@1`);
+- `plugin.toml`: the manifest (`kind = "process"`, `read:trades`,
+  `route:api`, `route:hook`, listens to `trade.closed@1`);
 - `process.toml`: how the kernel starts it;
 - `stats.py`: the program.
 
@@ -26,6 +26,15 @@ shown once), turn the plugin on, then:
 ```sh
 SEALPILOT_RPC_URL=http://127.0.0.1:8080/api/kernel/process/acme.pystats/rpc \
 SEALPILOT_TOKEN=spp_... python3 stats.py
+```
+
+Its routes, forwarded by the kernel to the webhook:
+
+```sh
+# Signed in (the session cookie):
+curl -b 'sealpilot_session=...' http://127.0.0.1:8080/api/p/acme.pystats/summary
+# With the hook token (Plugins → the plugin → Hook token):
+curl -X POST -H 'Authorization: Bearer <hook token>' http://127.0.0.1:8080/hook/acme.pystats/recompute
 ```
 
 Try a call the manifest does not grant, for example

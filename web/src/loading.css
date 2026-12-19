@@ -75,3 +75,8 @@ section:has(> .rules-loading) > .plugin-sections, section:has(> .sp-loading) > .
 .skel-ghost { opacity: 0.5; }
 .ch-pill-skel { border-radius: 999px; }
 .skel-stat-line { height: 1.1em; margin: 0.3em 0; }
+
+/* Live's banner region: empty, it takes no gap; a banner fades in where its space is. */
+.live-banners:not([style]):not(:has(.plugin-banners > *)) { display: none; }
+.live-banners .plugin-banners > * { animation: sp-fade 0.3s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .live-banners .plugin-banners > * { animation: none; } }

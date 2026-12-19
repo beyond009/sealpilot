@@ -135,40 +135,74 @@ pub trait SmtpTransport: Send + Sync + 'static {
 
 /// The production SMTP transport: lettre over tokio and rustls, connecting to the checked addresses only, with
 /// TLS (implicit on 465, STARTTLS required elsewhere) verified against the host name.
+///
+/// **The password.** It stays in the kernel's [`SecretBytes`] (wiped on drop) while the connection and TLS are
+/// set up. lettre's [`Credentials`](lettre::transport::smtp::authentication::Credentials) are built from it only
+/// right before `AUTH`, dropped right after, and the [`SecretBytes`] is dropped (wiped) as soon as `AUTH` is
+/// done, before the message is sent. What lettre 0.11 keeps that we cannot wipe (it has no `zeroize` support,
+/// and its fields are private):
+///
+/// - the `String` inside `Credentials` (ours, sized exactly so it never reallocates), and one clone of the
+///   `Credentials` per `AUTH` command (`AsyncSmtpConnection::auth` clones them; LOGIN sends two commands);
+/// - the plain `\0user\0password` (PLAIN) or password (LOGIN) response each `Auth` command builds, and its
+///   base64 form in the command line `AsyncSmtpConnection::command` formats into a `String`;
+/// - rustls's plaintext record buffer for that line before it is encrypted.
+///
+/// All of these are freed, not wiped, within the one `AUTH` exchange. lettre's `tracing` feature, which logs every
+/// line written including `AUTH`, must stay off (it is: see the kernel's `Cargo.toml`).
 pub struct LettreSmtp;
+
+/// The lettre credentials for one `AUTH` exchange. The password `String` is allocated at its exact length, so it
+/// never reallocates and leaves no unwiped copy of a partial password behind; it is the one copy lettre owns.
+pub(crate) fn smtp_credentials(
+    username: &str,
+    password: &SecretBytes,
+) -> Result<lettre::transport::smtp::authentication::Credentials> {
+    let text = std::str::from_utf8(password.expose())
+        .map_err(|_| KernelError::Unavailable("the SMTP password is not text".into()))?;
+    let mut secret = String::with_capacity(text.len());
+    secret.push_str(text);
+    Ok(lettre::transport::smtp::authentication::Credentials::new(
+        username.to_string(),
+        secret,
+    ))
+}
 
 #[async_trait]
 impl SmtpTransport for LettreSmtp {
     async fn send(&self, wire: SmtpWire) -> Result<()> {
-        use lettre::transport::smtp::authentication::{Credentials, Mechanism};
+        use lettre::transport::smtp::authentication::Mechanism;
         use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
         use lettre::transport::smtp::extension::ClientId;
 
-        let password = std::str::from_utf8(wire.password.expose())
-            .map_err(|_| KernelError::Unavailable("the SMTP password is not text".into()))?
-            .to_string();
-        let creds = Credentials::new(wire.username.clone(), password);
+        let SmtpWire {
+            host,
+            addrs,
+            port,
+            implicit_tls,
+            username,
+            password,
+            message,
+            timeout,
+        } = wire;
+        // Fail early on a password that is not text, before any connection (no copy is made here).
+        if std::str::from_utf8(password.expose()).is_err() {
+            return Err(KernelError::Unavailable("the SMTP password is not text".into()).into());
+        }
+        // Taken (and so wiped) right after AUTH.
+        let mut password = Some(password);
         let hello = ClientId::default();
         let tls = || {
-            TlsParameters::new(wire.host.clone())
+            TlsParameters::new(host.clone())
                 .map_err(|e| KernelError::EgressRefused(format!("SMTP TLS: {e}")))
         };
         let mut last: Option<anyhow::Error> = None;
-        for addr in &wire.addrs {
-            let addr = SocketAddr::new(addr.ip(), wire.port);
-            let implicit = if wire.implicit_tls {
-                Some(tls()?)
-            } else {
-                None
-            };
-            let conn = AsyncSmtpConnection::connect_tokio1(
-                addr,
-                Some(wire.timeout),
-                &hello,
-                implicit,
-                None,
-            )
-            .await;
+        for addr in &addrs {
+            let addr = SocketAddr::new(addr.ip(), port);
+            let implicit = if implicit_tls { Some(tls()?) } else { None };
+            let conn =
+                AsyncSmtpConnection::connect_tokio1(addr, Some(timeout), &hello, implicit, None)
+                    .await;
             let mut conn = match conn {
                 Ok(c) => c,
                 Err(e) => {
@@ -176,25 +210,83 @@ impl SmtpTransport for LettreSmtp {
                     continue;
                 }
             };
+            let password = &mut password;
             let run = async {
-                if !wire.implicit_tls {
+                if !implicit_tls {
                     if !conn.can_starttls() {
                         anyhow::bail!("the SMTP server does not offer STARTTLS");
                     }
                     conn.starttls(tls()?, &hello).await?;
                 }
-                conn.auth(&[Mechanism::Plain, Mechanism::Login], &creds)
-                    .await?;
-                conn.send(wire.message.envelope(), &wire.message.formatted())
-                    .await?;
+                let secret = password
+                    .take()
+                    .ok_or_else(|| KernelError::Unavailable("the SMTP password is gone".into()))?;
+                let creds = smtp_credentials(&username, &secret)?;
+                let authed = conn
+                    .auth(&[Mechanism::Plain, Mechanism::Login], &creds)
+                    .await;
+                drop(creds);
+                drop(secret);
+                authed?;
+                conn.send(message.envelope(), &message.formatted()).await?;
                 let _ = conn.quit().await;
                 Ok(())
             };
             // SMTP errors carry the server's reply, never the password.
-            return tokio::time::timeout(wire.timeout, run)
+            return tokio::time::timeout(timeout, run)
                 .await
                 .map_err(|_| KernelError::Timeout("SMTP".into()))?;
         }
         Err(last.unwrap_or_else(|| anyhow::anyhow!("SMTP: no address to connect to")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wire(password: &[u8]) -> SmtpWire {
+        SmtpWire {
+            host: "smtp.example.com".into(),
+            // Nothing listens here: the send must fail before any AUTH.
+            addrs: vec![],
+            port: 587,
+            implicit_tls: false,
+            username: "me@example.com".into(),
+            password: SecretBytes::new(password.to_vec()),
+            message: lettre::Message::builder()
+                .from("me@example.com".parse().unwrap())
+                .to("you@example.com".parse().unwrap())
+                .subject("s")
+                .body(String::from("b"))
+                .unwrap(),
+            timeout: Duration::from_secs(1),
+        }
+    }
+
+    #[test]
+    fn credentials_are_built_from_the_secret_and_never_shown() {
+        let pw = SecretBytes::new(b"hunter2-pw".to_vec());
+        let c = smtp_credentials("me", &pw).unwrap();
+        // lettre's Debug leaves both fields out; the response PLAIN sends is built from them.
+        assert!(!format!("{c:?}").contains("hunter2"));
+        let plain = lettre::transport::smtp::authentication::Mechanism::Plain
+            .response(&c, None)
+            .unwrap();
+        assert_eq!(plain, "\0me\0hunter2-pw");
+        let e = smtp_credentials("me", &SecretBytes::new(vec![0xff, 0xfe])).unwrap_err();
+        assert!(format!("{e:#}").contains("not text"));
+    }
+
+    #[tokio::test]
+    async fn a_password_that_is_not_text_is_refused_before_connecting() {
+        let e = LettreSmtp.send(wire(&[0xff])).await.unwrap_err();
+        assert!(format!("{e:#}").contains("not text"), "{e:#}");
+        // A text password with no address gets as far as connecting, and the error names no secret.
+        let e = LettreSmtp.send(wire(b"hunter2-pw")).await.unwrap_err();
+        let msg = format!("{e:#} {e:?}");
+        assert!(msg.contains("no address"), "{msg}");
+        assert!(!msg.contains("hunter2"), "{msg}");
+        assert!(!format!("{:?}", wire(b"hunter2-pw")).contains("hunter2"));
     }
 }

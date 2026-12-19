@@ -121,8 +121,14 @@ fn masked_names(input: &PassInput) -> BTreeMap<i64, String> {
 /// it was liquidated.
 pub fn closed_trip(c: &TradeClosed) -> (LiveTrip, Option<f64>, bool) {
     let t = &c.trip;
+    // The rules judge the position as the monitor watched it (`seen`) when the event says; `trip` may be the
+    // exchange's booked trip, whose times and size differ a little.
+    let (opened_ms, closed_ms, notional, mark) = match &c.seen {
+        Some(s) => (s.opened_ms, s.closed_ms, s.max_notional, s.last_px),
+        None => (t.opened_ms, t.closed_ms, t.notional, t.exit_px),
+    };
     // The event key is the monitor's `<account>|<inst>|<dir>|<opened_ms>`; the rules' trip key has no open time.
-    let suffix = format!("|{}", t.opened_ms);
+    let suffix = format!("|{opened_ms}");
     let key = c
         .key
         .strip_suffix(&suffix)
@@ -137,20 +143,20 @@ pub fn closed_trip(c: &TradeClosed) -> (LiveTrip, Option<f64>, bool) {
         inst: t.inst.clone(),
         base: t.base.clone(),
         dir,
-        first_seen: t.opened_ms,
-        opened_ms: t.opened_ms,
+        first_seen: opened_ms,
+        opened_ms,
         entry: t.entry_px,
-        mark: t.exit_px,
+        mark,
         qty: 0.0,
         upl: 0.0,
-        notional: t.notional,
+        notional,
         last_qty: 0.0,
         last_upl: 0.0,
         max_qty: t.max_qty,
-        max_notional: t.notional,
+        max_notional: notional,
         stop_frac: 0.0,
         stop_loss: 0.0,
-        closed_ms: Some(t.closed_ms),
+        closed_ms: Some(closed_ms),
         first_full_ms: None,
         first_stop: None,
     };

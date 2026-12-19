@@ -1,0 +1,15 @@
+[package]
+name = "sealpilot-plugin-exchange-all"
+description = "Every exchange.* built-in plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }
+sealpilot-plugin-exchange-okx = { path = "../exchange-okx" }
+sealpilot-plugin-exchange-binance = { path = "../exchange-binance" }
+sealpilot-plugin-exchange-bybit = { path = "../exchange-bybit" }
+sealpilot-plugin-exchange-gate = { path = "../exchange-gate" }
+sealpilot-plugin-exchange-hyperliquid = { path = "../exchange-hyperliquid" }

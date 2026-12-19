@@ -412,6 +412,7 @@ async fn trial_routes_events_report_and_bench() {
             .unwrap(),
         history_key: Some("b".into()),
         reported: None,
+        seen: None,
     })
     .await
     .unwrap();

@@ -623,6 +623,7 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
             trip: serde_json::from_value(trip("OTHER-ACCOUNT", 1.0, 0)).unwrap(),
             history_key: None,
             reported: None,
+            seen: None,
         })
         .await
         .unwrap();
@@ -635,6 +636,7 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
             },
             history_key: None,
             reported: None,
+            seen: None,
         })
         .await
         .unwrap();
@@ -721,6 +723,7 @@ async fn page_csp_allows_the_plugin_sandbox_only() {
 }
 
 mod install;
+mod process_routes;
 
 /// The iPhone Health card goes through ai.mind's own routes, which reach health.ios-shortcut through the
 /// kernel (`read:health`, `write:health`). The Shortcut's old hook address checks the same token. A token the
@@ -833,4 +836,134 @@ async fn health_card_goes_through_ai_mind_and_the_kernel() {
     )
     .await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+}
+
+/// Custom rules belong to rules.custom: its routes and the app's old `/api/custom-rules` paths (forwards) do the
+/// same, and the trades a rule sees carry the add counts the app's trade store reads from the trips' fills.
+#[tokio::test]
+async fn custom_rules_through_the_plugin_and_the_old_paths() {
+    let (app, state, _d) = app().await;
+    let c = login(&app).await;
+    sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (1, 'okx', 'Main', 'okx', '', 0)")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    for (i, facts) in [
+        (
+            1,
+            json!({"fills": 4, "orders": 4, "taker_share": 0.5, "adds": 3, "adds_loser": 2}),
+        ),
+        (2, Value::Null),
+    ] {
+        let mut t = trip(&format!("t{i}"), -1.0, i * 3_600_000);
+        t["facts"] = facts;
+        sqlx::query("INSERT INTO trips (account_id, key, source, opened_ms, closed_ms, net, data) VALUES (1, ?, 'test', ?, ?, ?, ?)")
+            .bind(format!("t{i}"))
+            .bind(i * 3_600_000 - 60_000)
+            .bind(i * 3_600_000)
+            .bind(-1.0)
+            .bind(t.to_string())
+            .execute(&state.db)
+            .await
+            .unwrap();
+    }
+    let src = "export default { name: 'Adds', check(ctx) { const [a, b] = ctx.trades; ctx.alert(`${a.adds}/${a.addsToLoser} ${b.adds} ${a.accountLabel}`) } }";
+    for (base, id_path) in [
+        ("/api/custom-rules", "/api/custom-rules"),
+        ("/api/p/rules.custom/rules", "/api/p/rules.custom/rules"),
+    ] {
+        let test = if base.starts_with("/api/p/") {
+            "/api/p/rules.custom/test".to_string()
+        } else {
+            "/api/custom-rules/test".to_string()
+        };
+        let (st, v, _) = call(&app, "GET", base, json!({}), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "{base}: {v}");
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            base,
+            json!({"source": src, "enabled": false}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{base}: {v}");
+        assert_eq!(v["name"], "Adds");
+        let id = v["id"].as_i64().unwrap();
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            &format!("{id_path}/{id}"),
+            json!({"enabled": true}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["enabled"], true);
+        let (_, v, _) = call(&app, "GET", base, json!({}), Some(&c)).await;
+        assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            &test,
+            json!({"source": src, "days": 1}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["now"][0]["text"], "3/2 null Main", "{v}");
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            base,
+            json!({"source": "export default { check() {} }"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(v["error"]
+            .as_str()
+            .unwrap()
+            .contains("give the rule a name"));
+        let (st, _, _) = call(
+            &app,
+            "DELETE",
+            &format!("{id_path}/{id}"),
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    // The specification, at both addresses.
+    for p in ["/api/custom-rules/spec", "/api/p/rules.custom/spec"] {
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(p)
+                    .header("cookie", &c)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{p}");
+        assert!(res.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/markdown"));
+    }
+    // With rules.custom off, the old paths answer 404 like the plugin's own.
+    let (st, _, _) = call(
+        &app,
+        "POST",
+        "/api/kernel/plugins/rules.custom/disable",
+        json!({}),
+        Some(&c),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = call(&app, "GET", "/api/custom-rules", json!({}), Some(&c)).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
 }

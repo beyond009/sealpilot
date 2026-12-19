@@ -7,13 +7,16 @@
 //!   with an alert.
 //! - Provides the `rules:custom` [`RuleEngine`]: the enabled rules, by name.
 //! - Its browser part is the "Custom rules" card on the Rules page (`settings.section`, key `custom`). Creating,
-//!   editing and the replay test still go through the app's `/api/custom-rules` routes, which use the same
-//!   sandbox and context ([`jsctx`]).
+//!   editing, deleting and the replay test are this plugin's own routes ([`api`], under `/api/p/rules.custom/`);
+//!   the app's old `/api/custom-rules` paths forward to them. The test's "now" is the last `live.pass@1` heard.
+//! - The trades a rule sees carry the add counts (`adds`, `addsToLoser`) when the trade store knows them.
 //! - Threshold proposals from the AI rule coach (`ai.coach`) are not a separate store: `ai.coach` writes the
 //!   owner's rules through the kernel (`write:rules`) after the owner ticks and applies them, and `rules.core`
 //!   reads them on its next pass.
 
+pub mod api;
 pub mod jsctx;
+pub mod replay;
 pub mod sandbox;
 
 use std::collections::BTreeMap;
@@ -22,8 +25,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use jsctx::{due, side, Ctx as JsCtx, CtxAccount, CtxOrder, CtxPosition, CtxStop, CtxTrade};
 use sealpilot_kernel::events::{LivePass, RuleBroken, Severity};
-use sealpilot_kernel::stores::TradeQuery;
-use sealpilot_kernel::{BoxFuture, Ctx, Manifest, Plugin, Result, RuleEngine, RuleInfo, RuleSet};
+use sealpilot_kernel::stores::{TradeQuery, TripRecord};
+use sealpilot_kernel::{
+    BoxFuture, Ctx, Manifest, Plugin, Result, RuleEngine, RuleInfo, RuleSet, MAX_ROWS,
+};
 use sealpilot_rules::{day_start, render, Message, RuleSettings};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -53,17 +58,16 @@ pub struct Row {
     pub failures: i64,
 }
 
-fn dir_of(d: sealpilot_kernel::events::Dir) -> sealpilot_rules::Dir {
+pub(crate) fn dir_of(d: sealpilot_kernel::events::Dir) -> sealpilot_rules::Dir {
     serde_json::from_value(serde_json::to_value(d).unwrap_or_default())
         .unwrap_or(sealpilot_rules::Dir::Long)
 }
 
-/// The rule's `ctx` for one pass (pure).
-pub fn live_ctx<'a>(
+/// The positions, stops and orders of one pass as a rule sees them (pure).
+pub fn pass_parts(
     p: &LivePass,
-    accounts: &'a [CtxAccount],
-    settings: &'a RuleSettings,
-) -> JsCtx<'a> {
+    accounts: &[CtxAccount],
+) -> (Vec<CtxPosition>, Vec<CtxStop>, Vec<CtxOrder>) {
     let label = |id: i64| {
         accounts
             .iter()
@@ -126,6 +130,16 @@ pub fn live_ctx<'a>(
             reduce_only: o.reduce_only,
         })
         .collect();
+    (positions, stops, orders)
+}
+
+/// The rule's `ctx` for one pass (pure).
+pub fn live_ctx<'a>(
+    p: &LivePass,
+    accounts: &'a [CtxAccount],
+    settings: &'a RuleSettings,
+) -> JsCtx<'a> {
+    let (positions, stops, orders) = pass_parts(p, accounts);
     JsCtx {
         now: p.ts,
         replay: false,
@@ -199,52 +213,104 @@ async fn enabled_rows(ctx: &Ctx) -> Result<Vec<Row>> {
         .collect())
 }
 
-async fn trades(ctx: &Ctx, accounts: &[CtxAccount]) -> Result<Vec<CtxTrade>> {
-    let mut rows = ctx.trades().trips(TradeQuery::default()).await?;
+/// The accounts a rule sees (with their labels: `read:accounts.labels`).
+pub(crate) async fn ctx_accounts(ctx: &Ctx) -> Result<Vec<CtxAccount>> {
+    Ok(ctx
+        .accounts()
+        .list()
+        .await?
+        .into_iter()
+        .map(|a| CtxAccount {
+            id: a.id,
+            label: a.label,
+            exchange: a.kind,
+        })
+        .collect())
+}
+
+/// A closed trade as a rule sees it.
+pub fn ctx_trade(r: TripRecord, accounts: &[CtxAccount]) -> CtxTrade {
+    let t = r.trip;
+    CtxTrade {
+        account: r.account,
+        account_label: accounts
+            .iter()
+            .find(|a| a.id == r.account)
+            .map(|a| a.label.clone())
+            .unwrap_or(r.account_label),
+        symbol: t.inst,
+        base: t.base,
+        side: side(dir_of(t.dir)),
+        opened_at: t.opened_ms,
+        closed_at: t.closed_ms,
+        entry: t.entry_px,
+        exit: t.exit_px,
+        max_qty: t.max_qty,
+        notional: t.notional,
+        gross: t.gross,
+        fees: t.fee,
+        funding: t.funding,
+        net: t.net,
+        liquidated: t.liquidated,
+        leverage: t.leverage,
+        adds: r.adds.map(|a| a.adds),
+        adds_to_loser: r.adds.map(|a| a.adds_to_loser),
+    }
+}
+
+/// The most recent `limit` closed trades, oldest close first. The store answers at most [`MAX_ROWS`] at a time,
+/// so longer histories are read page by page, going back in time.
+pub(crate) async fn load_trades(
+    ctx: &Ctx,
+    accounts: &[CtxAccount],
+    limit: usize,
+) -> Result<Vec<CtxTrade>> {
+    let mut rows: Vec<TripRecord> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut before: Option<i64> = None;
+    while rows.len() < limit {
+        let want = (limit - rows.len()).min(MAX_ROWS as usize);
+        let page = ctx
+            .trades()
+            .trips(TradeQuery {
+                // Inclusive of the oldest close seen, so trades sharing it are not lost; repeats are dropped.
+                to_ms: before.map(|b| b + 1),
+                limit: Some(want as u32),
+                ..Default::default()
+            })
+            .await?;
+        let full = page.len() >= want;
+        let mut fresh = 0;
+        for r in page {
+            before = Some(before.map_or(r.trip.closed_ms, |b| b.min(r.trip.closed_ms)));
+            if seen.insert((r.account, r.trip.key.clone(), r.trip.closed_ms)) {
+                rows.push(r);
+                fresh += 1;
+            }
+        }
+        if !full || fresh == 0 {
+            break;
+        }
+    }
     rows.sort_by_key(|r| r.trip.closed_ms);
-    let skip = rows.len().saturating_sub(LIVE_TRADES);
+    let skip = rows.len().saturating_sub(limit);
     Ok(rows
         .into_iter()
         .skip(skip)
-        .map(|r| {
-            let t = r.trip;
-            CtxTrade {
-                account: r.account,
-                account_label: accounts
-                    .iter()
-                    .find(|a| a.id == r.account)
-                    .map(|a| a.label.clone())
-                    .unwrap_or(r.account_label),
-                symbol: t.inst,
-                base: t.base,
-                side: side(dir_of(t.dir)),
-                opened_at: t.opened_ms,
-                closed_at: t.closed_ms,
-                entry: t.entry_px,
-                exit: t.exit_px,
-                max_qty: t.max_qty,
-                notional: t.notional,
-                gross: t.gross,
-                fees: t.fee,
-                funding: t.funding,
-                net: t.net,
-                liquidated: t.liquidated,
-                leverage: t.leverage,
-                // The kernel's trips do not carry the fill facts.
-                adds: None,
-                adds_to_loser: None,
-            }
-        })
+        .map(|r| ctx_trade(r, accounts))
         .collect())
 }
 
 pub struct CustomEngine {
     sent: Mutex<Option<BTreeMap<String, i64>>>,
     names: std::sync::Mutex<Vec<String>>,
+    /// The last pass heard, for the replay test's "now".
+    last: Arc<std::sync::Mutex<Option<LivePass>>>,
 }
 
 impl CustomEngine {
     async fn on_pass(&self, ctx: &Ctx, p: &LivePass) -> Result<Vec<RuleBroken>> {
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.clone());
         let rows = enabled_rows(ctx).await?;
         *self.names.lock().unwrap_or_else(|e| e.into_inner()) =
             rows.iter().map(|r| r.name.clone()).collect();
@@ -253,18 +319,8 @@ impl CustomEngine {
         }
         let settings: RuleSettings =
             serde_json::from_value(ctx.journal().rules().await?).unwrap_or_default();
-        let accounts: Vec<CtxAccount> = ctx
-            .accounts()
-            .list()
-            .await?
-            .into_iter()
-            .map(|a| CtxAccount {
-                id: a.id,
-                label: a.label,
-                exchange: a.kind,
-            })
-            .collect();
-        let trades = trades(ctx, &accounts).await?;
+        let accounts = ctx_accounts(ctx).await?;
+        let trades = load_trades(ctx, &accounts, LIVE_TRADES).await?;
         let now = p.ts;
         let js = live_ctx(p, &accounts, &settings);
         let ctx_json = serde_json::to_string(&js)?;
@@ -371,9 +427,11 @@ impl Plugin for CustomPlugin {
 
     fn apply<'a>(&'a self, ctx: Ctx, _config: Value) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
+            let last = Arc::new(std::sync::Mutex::new(None));
             let engine = Arc::new(CustomEngine {
                 sent: Mutex::new(None),
                 names: std::sync::Mutex::new(Vec::new()),
+                last: last.clone(),
             });
             // The rule list is known before the first pass.
             if let Ok(rows) = enabled_rows(&ctx).await {
@@ -397,6 +455,11 @@ impl Plugin for CustomPlugin {
                     }
                 })
             })?;
+            ctx.route(api::router(Arc::new(api::Api {
+                ctx: ctx.clone(),
+                last,
+                replay: tokio::sync::Mutex::new(()),
+            })))?;
             ctx.rpc("rules", |ctx: Ctx, _| async move {
                 let rows = enabled_rows(&ctx).await?;
                 Ok(json!(rows

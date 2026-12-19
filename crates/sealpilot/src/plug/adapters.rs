@@ -12,6 +12,23 @@ pub struct SealedSecrets {
     pub cell: StateCell,
 }
 
+/// The app's sealer, for [`sealpilot_kernel::SealedRows`]: the adopted rows (`channels`, `push_subscriptions`,
+/// the `vapid` setting) are opened and sealed with the same contexts the app always used (`channel:<id>`,
+/// `push:<id>`, `vapid`), so stored channels keep working with no re-setup.
+pub struct AppSealOps {
+    pub cell: StateCell,
+}
+
+impl sealpilot_kernel::SealOps for AppSealOps {
+    fn open(&self, context: &str, sealed: &str) -> anyhow::Result<Vec<u8>> {
+        self.cell.get()?.sealer.open(context, sealed)
+    }
+
+    fn seal(&self, context: &str, plain: &[u8]) -> anyhow::Result<String> {
+        self.cell.get()?.sealer.seal(context, plain)
+    }
+}
+
 fn unavailable(r: &SecretRef) -> anyhow::Error {
     KernelError::Unavailable(format!("no secret {r}")).into()
 }

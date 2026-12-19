@@ -4,14 +4,12 @@
 use crate::{now_ms, sync, AppState};
 use anyhow::Result;
 use sealpilot_core::live::{
-    day_start, evaluate, on_close, render, Alert, LiveState, LiveTrip, Message, Order, Snapshot,
+    day_start, render, Alert, ClosedTrip, LiveState, LiveTrip, Message, Order, Snapshot,
 };
 use sealpilot_core::RuleSettings;
-use sealpilot_exchange::history::BinanceFutures;
-use sealpilot_exchange::live::{AccountView, CloseResult};
-use sealpilot_exchange::stream::{self, Event, OKX_BUSINESS, OKX_PRIVATE};
-use sealpilot_exchange::{Credentials, LocalKeys};
-use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
+use sealpilot_exchange::live::AccountView;
+use sealpilot_exchange::stream::Event;
+use sealpilot_kernel::exchange::{CloseResult, ExchangeAccount, ExchangeAdapter, StreamEvent};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -51,32 +49,32 @@ pub struct LiveView {
 struct Acc {
     id: i64,
     label: String,
-    kind: String,
-    creds: Credentials,
-    keys: Arc<LocalKeys>,
+    /// The account as its exchange adapter sees it.
+    ex: ExchangeAccount,
 }
 
 async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
     let rows: Vec<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, label, account_kind, secret FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid') ORDER BY id")
+        sqlx::query_as("SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid') ORDER BY id")
             .fetch_all(&state.db)
             .await?;
-    let mut out = Vec::new();
-    for (id, label, kind, secret) in rows {
-        let plain = state.sealer.open(&format!("account:{id}"), &secret)?;
-        let creds: Credentials = serde_json::from_slice(&plain)?;
-        out.push(Acc {
+    Ok(rows
+        .into_iter()
+        .map(|(id, label, kind, exchange)| Acc {
+            ex: ExchangeAccount {
+                id,
+                exchange,
+                kind: kind.clone(),
+            },
             id,
             label,
-            kind,
-            keys: Arc::new(LocalKeys {
-                account: id,
-                creds: creds.clone(),
-            }),
-            creds,
-        });
-    }
-    Ok(out)
+        })
+        .collect())
+}
+
+fn adapter(state: &AppState, a: &Acc) -> Result<Arc<dyn ExchangeAdapter>, String> {
+    crate::api::adapter(state, &a.ex.exchange)
+        .ok_or_else(|| format!("the exchange.{} plugin is off", a.ex.exchange))
 }
 
 async fn load_state(state: &AppState) -> LiveState {
@@ -104,59 +102,29 @@ async fn read_account(
     day: i64,
     now: i64,
 ) -> Result<(AccountView, f64), String> {
-    let ex = &state.exchange;
+    let ad = adapter(state, a)?;
     let r = async {
-        match a.kind.as_str() {
-            "okx" => Ok::<_, sealpilot_exchange::ExchangeError>((
-                ex.okx_view(&*a.keys, a.id).await?,
-                ex.okx_realized_since(&*a.keys, day).await?,
-            )),
-            "bybit" => Ok((
-                ex.bybit_view(&*a.keys, a.id).await?,
-                ex.bybit_realized_since(&*a.keys, day, now).await?,
-            )),
-            "gate" => Ok((
-                ex.gate_view(&*a.keys, a.id).await?,
-                ex.gate_realized_since(&*a.keys, day).await?,
-            )),
-            "hyperliquid" => Ok((
-                ex.hl_view(&a.creds.key, a.id).await?,
-                ex.hl_realized_since(&a.creds.key, day).await?,
-            )),
-            _ => {
-                let v = BinanceFutures::from_kind(&a.kind).expect("binance futures kind");
-                Ok((
-                    ex.binance_view(&*a.keys, v, a.id).await?,
-                    ex.binance_realized_since(&*a.keys, v, day, now).await?,
-                ))
-            }
-        }
+        let v = ad.view(&a.ex).await?;
+        let pnl = ad.realized_since(&a.ex, day, now).await?;
+        anyhow::Ok((crate::plug::emit::core_view(&v)?, pnl))
     }
     .await;
-    r.map_err(|e| e.to_string())
+    r.map_err(|e| format!("{e:#}"))
 }
 
 async fn close_result(state: &AppState, a: &Acc, t: &LiveTrip) -> Option<CloseResult> {
-    let ex = &state.exchange;
-    let r = match a.kind.as_str() {
-        "okx" => {
-            ex.okx_close_result(&*a.keys, &t.inst, t.dir, t.opened_ms)
-                .await
-        }
-        "bybit" => {
-            ex.bybit_close_result(&*a.keys, &t.inst, t.opened_ms, now_ms())
-                .await
-        }
-        "gate" => {
-            ex.gate_close_result(&*a.keys, &t.inst, t.dir, t.opened_ms)
-                .await
-        }
-        "hyperliquid" => ex.hl_close_result(&a.creds.key, &t.inst, t.opened_ms).await,
-        _ => {
-            let v = BinanceFutures::from_kind(&a.kind)?;
-            ex.binance_close_result(&*a.keys, v, &t.inst, t.opened_ms, now_ms())
-                .await
-        }
+    let r = match adapter(state, a) {
+        Ok(ad) => ad
+            .close_result(
+                &a.ex,
+                &t.inst,
+                crate::plug::emit::dir(t.dir),
+                t.opened_ms,
+                now_ms(),
+            )
+            .await
+            .map_err(|e| format!("{e:#}")),
+        Err(e) => Err(e),
     };
     r.unwrap_or_else(|e| {
         tracing::warn!("result of a closed position on account {}: {e}", a.id);
@@ -206,7 +174,20 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         .values()
         .map(|t| (t.key.clone(), t.opened_ms))
         .collect();
-    let (mut alerts, closed) = evaluate(&mut ls, &snap, &rules, &names);
+    // One pass: track the positions, let the rules engines check it (`live.pass@1`: rules.core, rules.custom),
+    // then move the trips on. The engines' alerts come back as `rule.broken@1` (plug::rules_sink).
+    ls.day = day;
+    let collecting = crate::plug::rules_sink::Collecting::start();
+    let mut engines = state.kernel.subscribe();
+    let tracked = sealpilot_core::live::track(&mut ls, &snap);
+    crate::plug::rules_sink::live_pass(
+        state,
+        crate::plug::rules_sink::pass_of(&snap, &ls, &tracked, day),
+    )
+    .await;
+    let pass_broken = crate::plug::rules_sink::take(&mut engines);
+    sealpilot_core::live::advance(&mut ls, &snap);
+    let closed = tracked.closed;
     if prev_day != 0 && ls.day != prev_day {
         crate::plug::emit::day_closed(
             state,
@@ -233,7 +214,17 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     // opened (a fresh install, a new account) gets no plan prompt.
     let url = crate::journal::app_url(state).await;
     let mut prompts: Vec<String> = Vec::new();
-    if rules.note_prompts {
+    // Prompts ask for a plan or a note: only while a journal plugin keeps them.
+    let prompt = rules.note_prompts
+        && (state
+            .kernel
+            .service::<dyn sealpilot_kernel::NoteStore>()
+            .is_some()
+            || state
+                .kernel
+                .service::<dyn sealpilot_kernel::PlanStore>()
+                .is_some());
+    if prompt {
         for t in ls.trips.values() {
             if !known.contains(&(t.key.clone(), t.opened_ms))
                 && t.first_seen - t.opened_ms <= OPEN_PROMPT_MS
@@ -248,10 +239,8 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
             }
         }
     }
-    crate::trial::record_cover(state, &closed).await;
     ls.pending.extend(closed);
     let pending = std::mem::take(&mut ls.pending);
-    let mut resync = Vec::new();
     for t in pending {
         let Some(a) = accs.iter().find(|a| a.id == t.account) else {
             continue;
@@ -259,7 +248,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         match close_result(state, a, &t).await {
             Some(r) => {
                 crate::plug::emit::closed(state, &t, Some(&r)).await;
-                if rules.note_prompts {
+                if prompt {
                     prompts.push(crate::journal::close_prompt(
                         &t,
                         &a.label,
@@ -268,19 +257,11 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
                         url.as_deref(),
                     ));
                 }
-                alerts.extend(on_close(
-                    &mut ls,
-                    &t,
-                    Some(r.pnl),
-                    r.liquidated,
-                    &rules,
-                    &a.label,
-                ));
-                resync.push(a.id);
+                record_close(&mut ls, &t, Some(r.pnl), r.liquidated);
             }
             None if now - t.closed_ms.unwrap_or(now) > RESULT_WAIT_MS => {
                 crate::plug::emit::closed(state, &t, None).await;
-                if rules.note_prompts {
+                if prompt {
                     prompts.push(crate::journal::close_prompt(
                         &t,
                         &a.label,
@@ -289,13 +270,11 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
                         url.as_deref(),
                     ));
                 }
-                alerts.extend(on_close(&mut ls, &t, None, false, &rules, &a.label))
+                record_close(&mut ls, &t, None, false);
             }
             None => ls.pending.push(t),
         }
     }
-    alerts.extend(crate::custom_rules::run_live(state, &snap, &mut ls, &rules).await);
-    alerts.extend(equity_floor(state, &accs, &mut ls, &rules, now).await);
     save_state(state, &ls).await?;
     let streams = {
         let s = state.monitor.streams.lock().expect("streams lock");
@@ -314,87 +293,68 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         failed,
         streams,
     });
-    crate::plug::emit::rules(state, &alerts, &names).await;
-    send(state, &rules, alerts).await;
+    // The engines' alerts in the order the monitor always sent them: the pass's rules, the closes, the owner's
+    // own rules, then the trial's equity floor (sealpilot.trial, on `live.pass@1`).
+    let close_broken = crate::plug::rules_sink::take(&mut engines);
+    let stage = |b: &sealpilot_kernel::events::RuleBroken| match b.rule_id.as_str() {
+        "custom" => 2,
+        "equity_floor" => 3,
+        _ => 0,
+    };
+    let mut ordered: Vec<(u8, &sealpilot_kernel::events::RuleBroken)> = pass_broken
+        .iter()
+        .map(|b| (stage(b), b))
+        .chain(close_broken.iter().map(|b| (1, b)))
+        .collect();
+    ordered.sort_by_key(|(n, _)| *n);
+    for (_, b) in ordered {
+        crate::plug::rules_sink::store_and_send(state, b).await;
+    }
+    drop(collecting);
     for p in prompts {
-        deliver(state, "SealPilot", &p).await;
+        crate::alert_sink::deliver(state, "SealPilot", &p).await;
     }
-    // A closed trade shows up in the history and dashboard after a sync.
-    resync.sort_unstable();
-    resync.dedup();
-    for id in resync {
-        sync::spawn_sync(state.clone(), id);
-    }
+    // A closed trade shows up in the history and dashboard after a sync: `emit::closed` ran it.
     Ok(())
 }
 
-/// The trial's equity floor: total equity of its OKX accounts, read at most once a minute. Repeats
-/// every reminder interval while equity stays at or below the floor.
-async fn equity_floor(
-    state: &AppState,
-    accs: &[Acc],
-    ls: &mut LiveState,
-    rules: &RuleSettings,
-    now: i64,
-) -> Vec<Alert> {
-    static LAST: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
-    let Some(spec) = crate::trial::active_spec(state).await else {
-        return Vec::new();
-    };
-    let Some(floor) = spec.settings.equity_floor_usd else {
-        return Vec::new();
-    };
-    {
-        let mut last = LAST.lock().expect("equity check lock");
-        if now - *last < 60_000 {
-            return Vec::new();
-        }
-        *last = now;
-    }
-    let remind = (rules.remind_min * 60_000.0) as i64;
-    let mut out = Vec::new();
-    for a in accs
-        .iter()
-        .filter(|a| a.kind == "okx" && (spec.accounts.is_empty() || spec.accounts.contains(&a.id)))
-    {
-        let equity = match state.exchange.okx_equity(&*a.keys).await {
-            Ok(x) => x,
-            Err(e) => {
-                tracing::warn!("reading the equity of account {}: {e}", a.id);
-                continue;
-            }
-        };
-        let key = format!("equity_floor|{}", a.id);
-        if equity > floor {
-            ls.sent.remove(&key);
-            continue;
-        }
-        if ls.sent.get(&key).is_some_and(|t| now - t < remind) {
-            continue;
-        }
-        ls.sent.insert(key.clone(), now);
-        out.push(Alert {
-            rule: "equity_floor".into(),
-            key,
-            ts: now,
-            message: Message::EquityFloor {
-                account: a.label.clone(),
-                equity,
-                floor,
-            },
-        });
-    }
-    out
+/// Keep a closed trip (its result, if the exchange reported one) for the trial; the rules on it run in the
+/// engines, on `trade.closed@1`.
+fn record_close(ls: &mut LiveState, t: &LiveTrip, pnl: Option<f64>, liquidated: bool) {
+    const KEEP_MS: i64 = 8 * 86_400_000;
+    let closed_ms = t.closed_ms.unwrap_or(t.opened_ms);
+    ls.closed.push(ClosedTrip {
+        account: t.account,
+        inst: t.inst.clone(),
+        dir: t.dir,
+        opened_ms: t.opened_ms,
+        closed_ms,
+        max_notional: t.max_notional,
+        pnl,
+        liquidated,
+    });
+    ls.closed.retain(|c| closed_ms - c.closed_ms < KEEP_MS);
 }
 
-/// Store alerts and push them to every enabled channel.
 /// Store alerts and push them to every enabled channel. With AI alert advice on, `ai.alert-advice` (on
 /// `rule.broken`) sends advice as a second message: the alert itself is never held up.
 pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert>) {
     for a in alerts {
         let mut text = render(&a.message, &rules.alert_lang);
-        if let Some(n) = crate::trial::nth_violation(state, &a).await {
-            text = crate::trial::with_count(&text, n, &rules.alert_lang);
+        // Plugins may add to the text (sealpilot.trial numbers the rules broken this period).
+        let r = sealpilot_kernel::events::AlertRender {
+            text: text.clone(),
+            lang: rules.alert_lang.clone(),
+            context: serde_json::json!({
+                "key": a.key,
+                "ts": a.ts,
+                "rule": a.rule,
+                "account": crate::plug::emit::account_of_key(&a.key),
+            }),
+        };
+        match state.kernel.run_waterfall(r).await {
+            Ok(r) => text = r.text,
+            Err(e) => tracing::warn!("alert.render: {e:#}"),
         }
         let id =
             sqlx::query("INSERT INTO alerts (ts, rule, key, message, text) VALUES (?, ?, ?, ?, ?)")
@@ -409,20 +369,8 @@ pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert
         if let Err(e) = id {
             tracing::warn!("alert not stored: {e}");
         }
-        deliver(state, "SealPilot", &text).await;
+        crate::alert_sink::deliver(state, "SealPilot", &text).await;
     }
-}
-
-/// Send one message to every enabled channel and every browser that subscribed. Returns how many accepted it.
-pub async fn deliver(state: &AppState, title: &str, text: &str) -> usize {
-    let mut ok = 0;
-    for (id, ch) in enabled_channels(state).await {
-        match ch.send(title, text).await {
-            Ok(()) => ok += 1,
-            Err(e) => tracing::warn!("channel {id}: {e}"),
-        }
-    }
-    ok + crate::push::send_to(state, None, title, text).await
 }
 
 /// The daily report for the trading day containing `now`.
@@ -508,9 +456,16 @@ pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64)
         text.push_str("\n\n");
         text.push_str(&line);
     }
-    if let Some(line) = crate::trial::report_line(state, &rules.alert_lang).await {
-        text.push_str("\n\n");
-        text.push_str(&line);
+    // Sections from plugins (sealpilot.trial's line), in their order.
+    let mut sections = state
+        .kernel
+        .services_of::<dyn sealpilot_kernel::ReportSection>();
+    sections.sort_by_key(|(_, s)| s.order());
+    for (_, s) in sections {
+        if let Some(line) = s.section(now, &rules.alert_lang).await {
+            text.push_str("\n\n");
+            text.push_str(&line);
+        }
     }
     Ok(text)
 }
@@ -548,7 +503,7 @@ async fn maybe_report(state: &Arc<AppState>) -> Result<()> {
     let state = state.clone();
     tokio::spawn(async move {
         let text = with_ai_note(&state, &rules, now, text).await;
-        deliver(&state, "SealPilot", &text).await;
+        crate::alert_sink::deliver(&state, "SealPilot", &text).await;
     });
     Ok(())
 }
@@ -573,46 +528,27 @@ pub async fn with_ai_note(
     }
 }
 
-async fn enabled_channels(state: &AppState) -> Vec<(i64, HttpChannel)> {
-    let rows: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id, secret FROM channels WHERE enabled = 1")
-            .fetch_all(&state.db)
-            .await
-            .unwrap_or_default();
-    rows.into_iter()
-        .filter_map(|(id, sealed)| {
-            let plain = state.sealer.open(&format!("channel:{id}"), &sealed).ok()?;
-            let cfg: ChannelConfig = serde_json::from_slice(&plain).ok()?;
-            Some((id, HttpChannel::new(cfg)))
-        })
-        .collect()
-}
-
 /// A stream event: alerts that do not need a snapshot go out at once, and the next check runs soon.
 async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
     let rules = crate::api::load_rules(state).await.unwrap_or_default();
     let now = now_ms();
     let mut alerts = Vec::new();
-    if let Event::Order(o) = &e {
-        crate::plug::emit::fill(state, account, o).await;
+    // Liquidation fills, near liquidation and risk levels are rules: the engines check `account.event@1`.
+    let collecting = crate::plug::rules_sink::Collecting::start();
+    let mut engines = state.kernel.subscribe();
+    // A balance change from a stream is not passed on: it kicks the next pass (below), which is where the
+    // trial's equity floor has always been checked. (`AccountChanged` events come from adding or removing an
+    // account.)
+    if !matches!(e, Event::AccountChanged) {
+        crate::plug::rules_sink::account_event(state, account, now, &e).await;
     }
+    for b in crate::plug::rules_sink::take(&mut engines) {
+        crate::plug::rules_sink::store_and_send(state, &b).await;
+    }
+    drop(collecting);
+    // Order updates are a notification the owner asked for, not a rule. A liquidation fill is the rules' alert.
     match &e {
-        Event::Order(o) if o.liquidation && matches!(o.status.as_str(), "filled" | "partial") => {
-            if rules.enabled.liquidation {
-                alerts.push(Alert {
-                    rule: "liquidation".into(),
-                    key: format!("liq_fill|{account}|{}", o.id),
-                    ts: now,
-                    message: Message::LiquidationFill {
-                        account: label.into(),
-                        inst: o.inst.clone(),
-                        side: o.side.clone(),
-                        qty: o.filled,
-                        px: o.avg,
-                    },
-                });
-            }
-        }
+        Event::Order(o) if o.liquidation && matches!(o.status.as_str(), "filled" | "partial") => {}
         Event::Order(o)
             if rules.push_orders && matches!(o.status.as_str(), "new" | "filled" | "canceled") =>
         {
@@ -634,46 +570,9 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
                 },
             });
         }
-        Event::NearLiquidation { inst, mark, liq } if rules.enabled.liquidation => {
-            alerts.push(Alert {
-                rule: "liquidation".into(),
-                key: format!(
-                    "near_liq|{account}|{inst}|{}",
-                    day_start(now, rules.tz_offset_min)
-                ),
-                ts: now,
-                message: Message::NearLiquidation {
-                    account: label.into(),
-                    inst: inst.clone(),
-                    mark: *mark,
-                    liq: *liq,
-                },
-            })
-        }
-        Event::RiskLevel(level)
-            if rules.enabled.liquidation
-                && matches!(
-                    level.as_str(),
-                    "MARGIN_CALL"
-                        | "SUPPLY_MARGIN"
-                        | "REDUCE_ONLY"
-                        | "ACTIVE_LIQUIDATION"
-                        | "FORCE_LIQUIDATION"
-                ) =>
-        {
-            alerts.push(Alert {
-                rule: "liquidation".into(),
-                key: format!("risk|{account}|{level}|{}", now / 600_000),
-                ts: now,
-                message: Message::RiskLevel {
-                    account: label.into(),
-                    level: level.clone(),
-                },
-            })
-        }
         _ => {}
     }
-    // Stream alerts are not in the live state: skip ones already stored (a reconnect may replay an order).
+    // Order updates are not in the live state: skip ones already stored (a reconnect may replay an order).
     let mut fresh = Vec::new();
     for a in alerts {
         let seen: Option<i64> = sqlx::query_scalar("SELECT 1 FROM alerts WHERE key = ? LIMIT 1")
@@ -686,12 +585,6 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
             fresh.push(a);
         }
     }
-    crate::plug::emit::rules(
-        state,
-        &fresh,
-        &BTreeMap::from([(account, label.to_string())]),
-    )
-    .await;
     send(state, &rules, fresh).await;
     state.monitor.kick.notify_one();
 }
@@ -710,40 +603,38 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
         if streams.get(&a.id).is_some_and(|h| !h.is_finished()) {
             continue;
         }
-        let (st, tx, id, label, kind, creds) = (
+        // The exchange's plugin keeps the connections; without it there is no stream (the next pass retries).
+        let Ok(ad) = adapter(state, a) else {
+            continue;
+        };
+        let (st, tx, id, label, ex) = (
             state.clone(),
             tx.clone(),
             a.id,
             a.label.clone(),
-            a.kind.clone(),
-            a.keys.clone(),
+            a.ex.clone(),
         );
+        let n = ad.streams(&ex);
         streams.insert(
             a.id,
             tokio::spawn(async move {
-                let urls: Vec<&str> = match kind.as_str() {
-                    "okx" => vec![OKX_PRIVATE, OKX_BUSINESS],
-                    "bybit" => vec![sealpilot_exchange::bybit::BYBIT_PRIVATE],
-                    "gate" => vec![sealpilot_exchange::gate::GATE_WS],
-                    "hyperliquid" => vec![sealpilot_exchange::hyperliquid::HL_WS],
-                    _ => vec![""],
-                };
-                let tasks = urls.into_iter().map(|url| {
-                    let (st, tx, label, kind, creds) = (
+                let tasks = (0..n).map(|index| {
+                    let (st, tx, label, ex, ad) = (
                         st.clone(),
                         tx.clone(),
                         label.clone(),
-                        kind.clone(),
-                        creds.clone(),
+                        ex.clone(),
+                        ad.clone(),
                     );
                     async move {
                         let mut backoff = 1u64;
                         loop {
-                            let (etx, mut erx) = mpsc::channel::<Event>(64);
+                            let (etx, mut erx) = mpsc::channel::<StreamEvent>(64);
                             let fwd = {
                                 let (tx, label) = (tx.clone(), label.clone());
                                 tokio::spawn(async move {
                                     while let Some(e) = erx.recv().await {
+                                        let e = crate::plug::emit::library_event(e);
                                         if tx.send((id, label.clone(), e)).await.is_err() {
                                             break;
                                         }
@@ -751,42 +642,7 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
                                 })
                             };
                             let started = std::time::Instant::now();
-                            let r = match kind.as_str() {
-                                "okx" => stream::okx(&st.exchange, &*creds, url, &etx).await,
-                                "bybit" => {
-                                    sealpilot_exchange::bybit::bybit_stream(
-                                        &st.exchange,
-                                        url,
-                                        &*creds,
-                                        &etx,
-                                    )
-                                    .await
-                                }
-                                "gate" => {
-                                    sealpilot_exchange::gate::gate_stream(
-                                        &st.exchange,
-                                        url,
-                                        &*creds,
-                                        &etx,
-                                    )
-                                    .await
-                                }
-                                "hyperliquid" => {
-                                    sealpilot_exchange::hyperliquid::hl_stream(
-                                        &st.exchange,
-                                        url,
-                                        &creds.creds.key,
-                                        &etx,
-                                    )
-                                    .await
-                                }
-                                _ => {
-                                    let v = BinanceFutures::from_kind(&kind)
-                                        .expect("binance futures kind");
-                                    stream::binance(&st.exchange, &*creds, v, &etx).await
-                                }
-                            };
-                            drop(etx);
+                            let r = ad.stream(&ex, index, etx).await;
                             let _ = fwd.await;
                             if started.elapsed() > Duration::from_secs(120) {
                                 backoff = 1;
@@ -796,7 +652,7 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
                                     tracing::info!("stream of account {id} closed, reconnecting")
                                 }
                                 Err(e) => tracing::warn!(
-                                    "stream of account {id}: {e}; reconnecting in {backoff} s"
+                                    "stream of account {id}: {e:#}; reconnecting in {backoff} s"
                                 ),
                             }
                             // Positions may have changed while the stream was down.

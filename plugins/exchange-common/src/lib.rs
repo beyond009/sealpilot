@@ -1,0 +1,588 @@
+//! Shared machinery of the `exchange.*` built-in plugins.
+//!
+//! Each plugin is a manifest plus [`plugin`]: it provides one [`ExchangeAdapter`] named after its exchange.
+//! The adapter runs the `sealpilot_exchange` clients on:
+//!
+//! - [`KernelTransport`]: HTTPS through `ctx.http()` and WebSocket through `ctx.ws()`, so every request passes
+//!   the kernel's egress checks (manifest hosts, public addresses, audit). The OKX passphrase is attached by
+//!   the kernel (`SecretPlacement::Header` / `WsConn::send_with_secret`);
+//! - [`VaultKeys`]: HMACs from the vault (`secrets:sign:exchange`). The adapter holds the public API key only.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use sealpilot_exchange::history::BinanceFutures;
+use sealpilot_exchange::stream::{Event, StreamError};
+use sealpilot_exchange::{
+    Client, Exchange, ExchangeError, HttpRequest, HttpResponse, Keys, Transport, WsFrame, WsLink,
+    PASSPHRASE,
+};
+use sealpilot_kernel::exchange::{
+    AccountView, AdapterError, Candles, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
+    ExchangeAdapter, HistFill, HistIncome, HistoryBatch, HistoryCursor, KeyCheck, OrderUpdate,
+    StreamEvent,
+};
+use sealpilot_kernel::{
+    BoxFuture, Ctx, EgressRequest, Manifest, Plugin, Result, SecretPlacement, SecretRef, WsConn,
+    WsMessage, SECRET_PLACEHOLDER,
+};
+use serde_json::Value;
+use tokio::sync::mpsc;
+
+pub use sealpilot_exchange as exchange;
+pub use sealpilot_kernel as kernel;
+
+mod history;
+
+const DAY: i64 = 86_400_000;
+
+// ------------------------------------------------------------------------------------------------- errors
+
+fn kernel_err(e: anyhow::Error) -> ExchangeError {
+    // Kernel errors never quote a secret; keep the message.
+    ExchangeError::Network(format!("{e:#}"))
+}
+
+/// The library error as the adapter error, inside `anyhow`.
+pub fn adapter_err(e: ExchangeError) -> anyhow::Error {
+    match e {
+        ExchangeError::Network(m) => AdapterError::Network(m),
+        ExchangeError::Refused(m) => AdapterError::Refused(m),
+        ExchangeError::Restricted => AdapterError::Restricted,
+        ExchangeError::Missing(m) => AdapterError::Missing(m.into()),
+    }
+    .into()
+}
+
+fn stream_err(e: StreamError) -> anyhow::Error {
+    match e {
+        StreamError::Exchange(e) => adapter_err(e),
+        StreamError::Connect(m) => AdapterError::Network(m).into(),
+        StreamError::Refused(m) => AdapterError::Refused(m).into(),
+        StreamError::Closed => AdapterError::Network("the receiver is gone".into()).into(),
+    }
+}
+
+// --------------------------------------------------------------------------------------------- transport
+
+/// HTTPS and WebSocket through the kernel's egress.
+pub struct KernelTransport {
+    ctx: Ctx,
+}
+
+impl KernelTransport {
+    pub fn new(ctx: Ctx) -> KernelTransport {
+        KernelTransport { ctx }
+    }
+}
+
+#[async_trait]
+impl Transport for KernelTransport {
+    async fn send(
+        &self,
+        req: HttpRequest,
+        keys: Option<&dyn Keys>,
+    ) -> std::result::Result<HttpResponse, ExchangeError> {
+        let method = req
+            .method
+            .parse()
+            .map_err(|_| ExchangeError::Network("bad method".into()))?;
+        let mut r = EgressRequest::new(method, req.url);
+        r.headers = req.headers;
+        r.body = req.body;
+        if let Some(h) = req.passphrase_header {
+            let k = keys.ok_or(ExchangeError::Missing("passphrase"))?;
+            r = r.with_secret(
+                SecretRef::exchange(k.account(), "passphrase"),
+                SecretPlacement::Header(h.to_string()),
+            );
+        }
+        let res = self.ctx.http().send(r).await.map_err(kernel_err)?;
+        Ok(HttpResponse {
+            status: res.status,
+            body: res.body.to_vec(),
+        })
+    }
+
+    async fn ws(&self, url: &str) -> std::result::Result<Box<dyn WsLink>, ExchangeError> {
+        let conn = self.ctx.ws().connect(url).await.map_err(kernel_err)?;
+        Ok(Box::new(KernelWs(conn)))
+    }
+}
+
+struct KernelWs(WsConn);
+
+#[async_trait]
+impl WsLink for KernelWs {
+    async fn send(&mut self, text: String) -> std::result::Result<(), ExchangeError> {
+        self.0.send_text(text).await.map_err(kernel_err)
+    }
+
+    async fn send_login(
+        &mut self,
+        template: String,
+        keys: &dyn Keys,
+    ) -> std::result::Result<(), ExchangeError> {
+        let template = template.replace(PASSPHRASE, SECRET_PLACEHOLDER);
+        self.0
+            .send_with_secret(
+                &template,
+                &SecretRef::exchange(keys.account(), "passphrase"),
+            )
+            .await
+            .map_err(kernel_err)
+    }
+
+    async fn pong(&mut self, payload: Vec<u8>) -> std::result::Result<(), ExchangeError> {
+        self.0.pong(payload).await.map_err(kernel_err)
+    }
+
+    async fn recv(&mut self) -> Option<std::result::Result<WsFrame, ExchangeError>> {
+        Some(match self.0.recv().await? {
+            Ok(WsMessage::Text(t)) => Ok(WsFrame::Text(t)),
+            Ok(WsMessage::Ping(p)) => Ok(WsFrame::Ping(p)),
+            Ok(WsMessage::Close) => Ok(WsFrame::Close),
+            Ok(_) => Ok(WsFrame::Other),
+            Err(e) => Err(kernel_err(e)),
+        })
+    }
+}
+
+// -------------------------------------------------------------------------------------------------- keys
+
+/// An account's keys as the vault offers them: the public API key, and HMACs of the secret.
+pub struct VaultKeys {
+    ctx: Ctx,
+    account: i64,
+    key: String,
+}
+
+impl VaultKeys {
+    /// Reads the account's public API key (needs `secrets:sign:exchange`).
+    pub async fn load(ctx: &Ctx, account: i64) -> Result<VaultKeys> {
+        let key = ctx.vault().exchange_key(account).await?;
+        Ok(VaultKeys {
+            ctx: ctx.clone(),
+            account,
+            key,
+        })
+    }
+}
+
+#[async_trait]
+impl Keys for VaultKeys {
+    fn account(&self) -> i64 {
+        self.account
+    }
+    fn key(&self) -> &str {
+        &self.key
+    }
+    async fn hmac_sha256(&self, msg: &[u8]) -> std::result::Result<[u8; 32], ExchangeError> {
+        self.ctx
+            .vault()
+            .sign_hmac_sha256(&SecretRef::exchange(self.account, "secret"), msg)
+            .await
+            .map_err(kernel_err)
+    }
+    async fn hmac_sha512(&self, msg: &[u8]) -> std::result::Result<Vec<u8>, ExchangeError> {
+        self.ctx
+            .vault()
+            .sign_hmac_sha512(&SecretRef::exchange(self.account, "secret"), msg)
+            .await
+            .map(|s| s.to_vec())
+            .map_err(kernel_err)
+    }
+}
+
+// ------------------------------------------------------------------------------------------- conversions
+
+/// A value of one serde type as another with the same JSON shape.
+pub fn convert<A: serde::Serialize, B: serde::de::DeserializeOwned>(a: &A) -> Result<B> {
+    Ok(serde_json::from_value(serde_json::to_value(a)?)?)
+}
+
+fn view_of(v: sealpilot_exchange::live::AccountView) -> Result<AccountView> {
+    Ok(AccountView {
+        positions: v
+            .positions
+            .iter()
+            .map(convert::<_, ExPosition>)
+            .collect::<Result<_>>()?,
+        stops: v
+            .stops
+            .iter()
+            .map(convert::<_, ExStop>)
+            .collect::<Result<_>>()?,
+        orders: v
+            .orders
+            .iter()
+            .map(convert::<_, ExOrder>)
+            .collect::<Result<_>>()?,
+    })
+}
+
+fn close_of(r: Option<sealpilot_exchange::live::CloseResult>) -> Option<CloseResult> {
+    r.map(|r| CloseResult {
+        pnl: r.pnl,
+        liquidated: r.liquidated,
+    })
+}
+
+fn dir_core(d: sealpilot_kernel::events::Dir) -> sealpilot_core::Dir {
+    match d {
+        sealpilot_kernel::events::Dir::Long => sealpilot_core::Dir::Long,
+        sealpilot_kernel::events::Dir::Short => sealpilot_core::Dir::Short,
+    }
+}
+
+/// A stream event of the library as the kernel's.
+pub fn stream_event(e: Event) -> StreamEvent {
+    match e {
+        Event::Order(o) => StreamEvent::Order(OrderUpdate {
+            ts: o.ts,
+            inst: o.inst,
+            side: o.side,
+            status: o.status,
+            kind: o.kind,
+            px: o.px,
+            qty: o.qty,
+            filled: o.filled,
+            avg: o.avg,
+            reduce_only: o.reduce_only,
+            pnl: o.pnl,
+            liquidation: o.liquidation,
+            id: o.id,
+        }),
+        Event::AlgoChanged => StreamEvent::AlgoChanged,
+        Event::NearLiquidation { inst, mark, liq } => {
+            StreamEvent::NearLiquidation { inst, mark, liq }
+        }
+        Event::RiskLevel(level) => StreamEvent::RiskLevel { level },
+        Event::AccountChanged => StreamEvent::AccountChanged,
+    }
+}
+
+pub fn fills_of(fills: &[sealpilot_core::Fill]) -> Result<Vec<HistFill>> {
+    fills.iter().map(convert).collect()
+}
+
+pub fn income_of(rows: &[(sealpilot_core::Income, String)]) -> Result<Vec<HistIncome>> {
+    rows.iter()
+        .map(|(i, tx)| {
+            Ok(HistIncome {
+                ts: i.ts,
+                kind: convert(&i.kind)?,
+                inst: i.inst.clone(),
+                amount: i.amount,
+                tx_id: tx.clone(),
+            })
+        })
+        .collect()
+}
+
+pub fn trips_of(trips: &[sealpilot_core::Trip]) -> Result<Vec<Value>> {
+    trips.iter().map(|t| Ok(serde_json::to_value(t)?)).collect()
+}
+
+// ----------------------------------------------------------------------------------------------- adapter
+
+/// One exchange's adapter.
+pub struct Adapter {
+    ctx: Ctx,
+    exchange: Exchange,
+    client: Client,
+}
+
+impl Adapter {
+    pub fn new(ctx: Ctx, exchange: Exchange) -> Adapter {
+        let client = Client::with_transport(Arc::new(KernelTransport::new(ctx.clone())));
+        Adapter {
+            ctx,
+            exchange,
+            client,
+        }
+    }
+
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    async fn keys(&self, a: &ExchangeAccount) -> Result<VaultKeys> {
+        if a.exchange != self.exchange.as_str() {
+            return Err(AdapterError::Unsupported(format!(
+                "a {} account on the {} adapter",
+                a.exchange,
+                self.exchange.as_str()
+            ))
+            .into());
+        }
+        VaultKeys::load(&self.ctx, a.id).await
+    }
+
+    fn binance(a: &ExchangeAccount) -> Result<BinanceFutures> {
+        BinanceFutures::from_kind(&a.kind).ok_or_else(|| {
+            AdapterError::Unsupported(format!("Binance account kind {}", a.kind)).into()
+        })
+    }
+
+    fn urls(&self) -> Vec<&'static str> {
+        use sealpilot_exchange::{bybit, gate, hyperliquid, stream};
+        match self.exchange {
+            Exchange::Okx => vec![stream::OKX_PRIVATE, stream::OKX_BUSINESS],
+            Exchange::Bybit => vec![bybit::BYBIT_PRIVATE],
+            Exchange::Gate => vec![gate::GATE_WS],
+            Exchange::Hyperliquid => vec![hyperliquid::HL_WS],
+            Exchange::Binance => vec![""],
+        }
+    }
+}
+
+#[async_trait]
+impl ExchangeAdapter for Adapter {
+    fn exchange(&self) -> &str {
+        self.exchange.as_str()
+    }
+
+    async fn check_key(&self, a: &ExchangeAccount) -> Result<KeyCheck> {
+        let k = self.keys(a).await?;
+        let c = self
+            .client
+            .check_key(self.exchange, &k)
+            .await
+            .map_err(adapter_err)?;
+        Ok(KeyCheck {
+            read_only: c.read_only,
+            problems: c.problems,
+            account_kind: c.account_kind,
+            ip_restricted: c.ip_restricted,
+        })
+    }
+
+    async fn view(&self, a: &ExchangeAccount) -> Result<AccountView> {
+        let k = self.keys(a).await?;
+        let ex = &self.client;
+        let v = match self.exchange {
+            Exchange::Okx => ex.okx_view(&k, a.id).await,
+            Exchange::Bybit => ex.bybit_view(&k, a.id).await,
+            Exchange::Gate => ex.gate_view(&k, a.id).await,
+            Exchange::Hyperliquid => ex.hl_view(k.key(), a.id).await,
+            Exchange::Binance => ex.binance_view(&k, Self::binance(a)?, a.id).await,
+        }
+        .map_err(adapter_err)?;
+        view_of(v)
+    }
+
+    async fn realized_since(&self, a: &ExchangeAccount, start_ms: i64, now_ms: i64) -> Result<f64> {
+        let k = self.keys(a).await?;
+        let ex = &self.client;
+        match self.exchange {
+            Exchange::Okx => ex.okx_realized_since(&k, start_ms).await,
+            Exchange::Bybit => ex.bybit_realized_since(&k, start_ms, now_ms).await,
+            Exchange::Gate => ex.gate_realized_since(&k, start_ms).await,
+            Exchange::Hyperliquid => ex.hl_realized_since(k.key(), start_ms).await,
+            Exchange::Binance => {
+                ex.binance_realized_since(&k, Self::binance(a)?, start_ms, now_ms)
+                    .await
+            }
+        }
+        .map_err(adapter_err)
+    }
+
+    async fn close_result(
+        &self,
+        a: &ExchangeAccount,
+        inst: &str,
+        dir: sealpilot_kernel::events::Dir,
+        opened_ms: i64,
+        now_ms: i64,
+    ) -> Result<Option<CloseResult>> {
+        let k = self.keys(a).await?;
+        let ex = &self.client;
+        let r = match self.exchange {
+            Exchange::Okx => {
+                ex.okx_close_result(&k, inst, dir_core(dir), opened_ms)
+                    .await
+            }
+            Exchange::Bybit => ex.bybit_close_result(&k, inst, opened_ms, now_ms).await,
+            Exchange::Gate => {
+                ex.gate_close_result(&k, inst, dir_core(dir), opened_ms)
+                    .await
+            }
+            Exchange::Hyperliquid => ex.hl_close_result(k.key(), inst, opened_ms).await,
+            Exchange::Binance => {
+                ex.binance_close_result(&k, Self::binance(a)?, inst, opened_ms, now_ms)
+                    .await
+            }
+        }
+        .map_err(adapter_err)?;
+        Ok(close_of(r))
+    }
+
+    async fn equity(&self, a: &ExchangeAccount) -> Result<Option<f64>> {
+        if self.exchange != Exchange::Okx {
+            return Ok(None);
+        }
+        let k = self.keys(a).await?;
+        self.client
+            .okx_equity(&k)
+            .await
+            .map(Some)
+            .map_err(adapter_err)
+    }
+
+    fn streams(&self, a: &ExchangeAccount) -> usize {
+        match self.exchange {
+            Exchange::Binance if BinanceFutures::from_kind(&a.kind).is_none() => 0,
+            _ => self.urls().len(),
+        }
+    }
+
+    async fn stream(
+        &self,
+        a: &ExchangeAccount,
+        index: usize,
+        tx: mpsc::Sender<StreamEvent>,
+    ) -> Result<()> {
+        use sealpilot_exchange::{bybit, gate, hyperliquid, stream};
+        let url = *self
+            .urls()
+            .get(index)
+            .ok_or_else(|| AdapterError::Unsupported(format!("stream {index}")))?;
+        let k = self.keys(a).await?;
+        let (etx, mut erx) = mpsc::channel::<Event>(64);
+        let fwd = tokio::spawn(async move {
+            while let Some(e) = erx.recv().await {
+                if tx.send(stream_event(e)).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let ex = &self.client;
+        let r = match self.exchange {
+            Exchange::Okx => stream::okx(ex, &k, url, &etx).await,
+            Exchange::Bybit => bybit::bybit_stream(ex, url, &k, &etx).await,
+            Exchange::Gate => gate::gate_stream(ex, url, &k, &etx).await,
+            Exchange::Hyperliquid => hyperliquid::hl_stream(ex, url, k.key(), &etx).await,
+            Exchange::Binance => stream::binance(ex, &k, Self::binance(a)?, &etx).await,
+        };
+        drop(etx);
+        let _ = fwd.await;
+        r.map_err(stream_err)
+    }
+
+    async fn history(&self, a: &ExchangeAccount, cursor: &HistoryCursor) -> Result<HistoryBatch> {
+        let k = self.keys(a).await?;
+        history::history(self, a, &k, cursor).await
+    }
+
+    async fn history_file_request(
+        &self,
+        a: &ExchangeAccount,
+        kind: &str,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<String> {
+        let v = Self::binance(a)?;
+        let k = self.keys(a).await?;
+        self.client
+            .binance_async_request(&k, v, kind, start_ms, end_ms)
+            .await
+            .map_err(adapter_err)
+    }
+
+    async fn history_file(
+        &self,
+        a: &ExchangeAccount,
+        kind: &str,
+        download_id: &str,
+    ) -> Result<Option<HistoryBatch>> {
+        let v = Self::binance(a)?;
+        let k = self.keys(a).await?;
+        let Some(url) = self
+            .client
+            .binance_async_url(&k, v, kind, download_id)
+            .await
+            .map_err(adapter_err)?
+        else {
+            return Ok(None);
+        };
+        let bytes = self.client.download(&url).await.map_err(adapter_err)?;
+        self.parse_history_file("download.zip", &bytes).map(Some)
+    }
+
+    async fn candles(
+        &self,
+        venue: &str,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles> {
+        let c = match self.exchange {
+            Exchange::Binance => {
+                self.client
+                    .binance_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                    .await
+            }
+            Exchange::Okx => {
+                self.client
+                    .okx_trade_candles(venue, inst, base, from_ms, to_ms, now_ms)
+                    .await
+            }
+            _ => return Err(AdapterError::Unsupported("candles".into()).into()),
+        }
+        .map_err(adapter_err)?;
+        Ok(Candles {
+            source: c.source,
+            inst: c.inst,
+            bar_ms: c.bar_ms,
+            rows: c.rows,
+        })
+    }
+
+    fn parse_history_file(&self, name: &str, bytes: &[u8]) -> Result<HistoryBatch> {
+        if self.exchange != Exchange::Binance {
+            return Err(AdapterError::Unsupported("history file import".into()).into());
+        }
+        let p = sealpilot_exchange::files::parse_binance_file(name, bytes)
+            .map_err(|e| AdapterError::Refused(e.to_string()))?;
+        Ok(HistoryBatch {
+            fills: fills_of(&p.fills)?,
+            income: income_of(&p.income)?,
+            trips: Vec::new(),
+            source: "fills".into(),
+            income_cursor: None,
+        })
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ plugin
+
+/// An `exchange.*` plugin: provides its adapter.
+pub struct ExchangePlugin {
+    manifest: &'static Manifest,
+    exchange: Exchange,
+}
+
+impl Plugin for ExchangePlugin {
+    fn manifest(&self) -> &'static Manifest {
+        self.manifest
+    }
+
+    fn apply<'a>(&'a self, ctx: Ctx, _config: Value) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let adapter: Arc<dyn ExchangeAdapter> =
+                Arc::new(Adapter::new(ctx.clone(), self.exchange));
+            ctx.provide::<dyn ExchangeAdapter>(self.exchange.as_str(), adapter)
+        })
+    }
+}
+
+/// The plugin for `exchange`, with its manifest (`kernel::manifest!("plugin.toml")` in the plugin crate).
+pub fn plugin(manifest: &'static Manifest, exchange: Exchange) -> Box<dyn Plugin> {
+    Box::new(ExchangePlugin { manifest, exchange })
+}
+
+#[cfg(test)]
+mod tests;

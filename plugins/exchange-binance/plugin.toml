@@ -1,0 +1,20 @@
+id = "exchange.binance"
+name = { zh = "Binance", en = "Binance" }
+description = { zh = "读取币安 U 本位合约与统一账户，只读；历史文件下载。", en = "Reads Binance USDⓈ-M futures and Portfolio Margin accounts, read-only, including history file downloads." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.binance.com", "papi.binance.com", "fapi.binance.com", "fstream.binance.com", "*.amazonaws.com"]
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:binance"]
+
+[client]
+entry = "client/index.tsx"

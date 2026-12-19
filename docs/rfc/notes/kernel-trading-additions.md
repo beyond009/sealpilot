@@ -8,7 +8,7 @@ still parse (new fields are optional and omitted when empty).
 | Kind | Trait | Provided by | Notes |
 |---|---|---|---|
 | `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
-| `history.sync` | `exchange::HistorySync` | `sync.history` | `sync_now(account)` (the monitor awaits it before `trade.closed`), `spawn_sync`, `running`. |
+| `history.sync` | `exchange::HistorySync` | `sync.history` | `sync_now(account)` (the monitor awaits it before `trade.closed`), `spawn_sync`, `running`, and (default methods, added after 716a1a9) `spawn_full_history`, `jobs`, `import`. |
 | `rules` | `rules::RuleEngine` | `rules.core`, `rules.custom` | `rules()` lists what an engine checks; `check(&RuleSet, &LivePass)` is a dry run. Engines emit `rule.broken@1` themselves. `rules::active_engines(&Kernel)` backs the "risk control off" guard. |
 
 Wire types (`kernel::exchange`): `ExchangeAccount`, `KeyCheck`, `ExPosition`, `ExStop`, `ExOrder`,
@@ -47,9 +47,12 @@ so values convert through JSON.
   the plugin is official **and** its id is in `TRADE_WRITERS` (= `["sync.history"]`). `sync.` (and `trial.`,
   `bench.`) are now reserved id prefixes.
 - `KernelConfig::trade_writer: Option<Arc<dyn TradeWriter>>`, implemented by the app over `fills`, `income`,
-  `trips` and the account's sync columns. Methods: `cursor`, `insert_fills` (returns the new ones, so
-  `fill@1` is emitted for new fills only, with real fees), `insert_income`, `fills`, `income`, `trips`,
-  `save_trips(replace)`, `set_income_cursor`, `set_sync_status`. No SQL.
+  `trips`, `history_jobs` and the account's sync columns. Methods: `cursor`, `insert_fills` (returns the new
+  ones, so `fill@1` is emitted for new fills only, with real fees), `insert_income`, `fills`, `income`,
+  `trips` / `save_trips(replace)` (trips as the app's trip JSON, `sealpilot_core::Trip`, so fill facts
+  survive), `set_income_cursor`, `set_sync_status`, and the Binance file jobs `jobs` / `find_job` /
+  `add_job` / `set_job`. No SQL. (`history_jobs` stays in place behind this facade rather than as an adopted
+  table: adopted tables are read-only to plugins.)
 - Plugins call `ctx.trade_writer()` (`TradeWrites`): every call checks `write:trades` and is audited.
 - `testing::test_kernel().trade_writer(..)` and `.egress(..)` (a custom `EgressTransport`, e.g. a recorded
   exchange, behind the real checks).
@@ -68,10 +71,30 @@ New (both need `read:trades`, listed in `TRADE_EVENTS`; not durable):
 Additive fields:
 
 - `trade.opened@1`: `first_seen_ms`.
-- `trade.closed@1`: `history_key` (the synced trip's key; the trip then carries real fee/funding split) and
-  `reported` (the exchange's close result as the monitor got it).
+- `trade.closed@1`: `history_key` (the synced trip's key; the trip then carries real fee/funding split),
+  `reported` (the exchange's close result as the monitor got it) and `seen` (`SeenClose`: the position as the
+  monitor watched it, first and last sighting, largest notional, last mark). The monitor syncs the account
+  before it emits, so the event comes after the sync (up to the sync's time later than before). Rules about the
+  close judge `seen` (what the owner saw); `trip` is what the exchange booked.
 - `rule.broken@1`: `alert_key` (engine's de-duplication key, also the alert store key), `ts`, `detail` (the
   engine's structured message, labels masked).
+
+## Clock
+
+`KernelConfig::clock` (default `system_now_ms`) and `Ctx::now_ms()` / `Kernel::now_ms()`: plugins read the app's
+clock, so the golden tests' fixed clock reaches them.
+
+## Adapter: candles
+
+`ExchangeAdapter::candles(venue, inst, base, from, to, now)` (default: unsupported): public candles for the
+trade chart. Binance answers for its own instruments; OKX answers for any venue from its perpetuals. The app's
+`/api/candles` asks Binance first for Binance trades, then OKX, as before.
+
+## UI slot `accounts.exchange`
+
+Added to UI slots v1 (kernel, `sp-plugin`, `@sealpilot/plugin-client`, RFC §8). The `exchange.*` plugins bring the
+accounts page's key fields (key `fields`), the hint under them (`hint`) and a card's extra buttons (`actions`:
+Binance's history download and file import). Shared code: `plugins/exchange-common/client/kit.tsx`.
 
 ## `RuleSet@1`
 

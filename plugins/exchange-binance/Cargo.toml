@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-binance"
+description = "Built-in plugin exchange.binance: Reads Binance USDⓈ-M futures and Portfolio Margin accounts, read-only, including history file downloads."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

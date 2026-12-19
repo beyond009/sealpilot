@@ -158,6 +158,7 @@ fn live_pass_path_matches_the_monitor() {
                     pnl: -80.0,
                     liquidated: false,
                 }),
+                seen: None,
             };
             let (t, pnl, liq) = closed_trip(&ev);
             let got = on_close(&mut st, &t, pnl, liq, &r, MASK);

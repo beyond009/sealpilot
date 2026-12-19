@@ -4,6 +4,9 @@ import { dateTime } from "../../../web/src/format";
 import { useHostEnv } from "@sealpilot/plugin-client";
 import { SkeletonText } from "@sealpilot/ui";
 
+/** rules.custom's own routes (the app's old /api/custom-rules paths forward to them). */
+export const BASE = "/p/rules.custom";
+
 type Rule = {
   id: number;
   name: string;
@@ -166,11 +169,11 @@ export function CustomRules() {
   const editor = useRef<HTMLDivElement>(null);
 
   const [loaded, setLoaded] = useState(false);
-  const load = useCallback(() => api<Rule[]>("GET", "/custom-rules").then(setRules, (e) => setErr(errorText(e))).finally(() => setLoaded(true)), []);
+  const load = useCallback(() => api<Rule[]>("GET", `${BASE}/rules`).then(setRules, (e) => setErr(errorText(e))).finally(() => setLoaded(true)), []);
   useEffect(() => void load(), [load]);
 
   const spec = async () => {
-    const r = await fetch("/api/custom-rules/spec", { credentials: "same-origin" });
+    const r = await fetch(`/api${BASE}/spec`, { credentials: "same-origin" });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.text();
   };
@@ -223,7 +226,7 @@ export function CustomRules() {
     setNote("");
     setResult(null);
     try {
-      setResult(await api<TestResult>("POST", "/custom-rules/test", { source, days }));
+      setResult(await api<TestResult>("POST", `${BASE}/test`, { source, days }));
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -235,8 +238,8 @@ export function CustomRules() {
     setErr("");
     try {
       const r = editing
-        ? await api<Rule>("PUT", `/custom-rules/${editing.id}`, { source, ...(enable ? { enabled: true } : {}) })
-        : await api<Rule>("POST", "/custom-rules", { source, enabled: enable });
+        ? await api<Rule>("PUT", `${BASE}/rules/${editing.id}`, { source, ...(enable ? { enabled: true } : {}) })
+        : await api<Rule>("POST", `${BASE}/rules`, { source, enabled: enable });
       setEditing(r);
       setNote(T.saved);
       await load();
@@ -248,7 +251,7 @@ export function CustomRules() {
   };
   const toggle = async (r: Rule, on: boolean) => {
     try {
-      await api("PUT", `/custom-rules/${r.id}`, { enabled: on });
+      await api("PUT", `${BASE}/rules/${r.id}`, { enabled: on });
     } catch (e) {
       setErr(errorText(e));
     }
@@ -256,12 +259,12 @@ export function CustomRules() {
   };
   const remove = async (r: Rule) => {
     if (!confirm(T.confirmRemove)) return;
-    await api("DELETE", `/custom-rules/${r.id}`).catch((e) => setErr(errorText(e)));
+    await api("DELETE", `${BASE}/rules/${r.id}`).catch((e) => setErr(errorText(e)));
     if (editing?.id === r.id) reset();
     load();
   };
   const resetState = async (r: Rule) => {
-    await api("PUT", `/custom-rules/${r.id}`, { reset_state: true }).then(
+    await api("PUT", `${BASE}/rules/${r.id}`, { reset_state: true }).then(
       () => setNote(T.stateReset),
       (e) => setErr(errorText(e)),
     );

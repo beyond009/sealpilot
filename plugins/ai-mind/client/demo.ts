@@ -4,13 +4,23 @@ import { demoHealth, HEALTH } from "../../../web/src/demo/data";
 
 let DEMO_CHECKIN: Record<string, unknown> | null = null;
 
+/** Two weeks of made-up check-ins, newest first (a few days skipped), today's on top once saved. */
+function demoRecent() {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const mood = [null, 2, 3, 4, null, 4, 3, 2, 2, null, 3, 4, 5, 4];
+  const sleep = [null, 2, 3, 4, null, 5, 3, 2, 1, null, 3, 4, 4, 4];
+  const stress = [null, 4, 3, 2, null, 2, 3, 4, 5, null, 3, 2, 1, 2];
+  const days = mood.flatMap((m, i) => (m == null ? [] : [{ day: today - i, ts: (today - i) * 86_400_000 + 8 * 3_600_000, mood: m, sleep: sleep[i]!, stress: stress[i]!, tags: [], note: "" }]));
+  return DEMO_CHECKIN ? [DEMO_CHECKIN, ...days] : days;
+}
+
 /** State of mind: three weeks of made-up check-ins and how those days went. */
 function demoMind() {
   const g = (by: string, group: string, days: number, avg: number, tpd: number, brk: number) => ({ by, group, days, avg_net_per_day: avg, trades_per_day: tpd, rule_break_share: brk, enough: days >= 3 });
   return {
     today: DEMO_CHECKIN,
     health_today: HEALTH.on ? demoHealth().days[0] : null,
-    recent: [],
+    recent: demoRecent(),
     insights: {
       checkin_days: 21,
       health_days: 19,

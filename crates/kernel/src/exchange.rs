@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::error::Result;
-use crate::events::{Dir, Side, Trip};
+use crate::events::{Dir, Side};
 use crate::services::Service;
 
 /// An exchange account, as an adapter needs it. Keys are not part of it.
@@ -215,14 +215,27 @@ pub struct HistoryCursor {
 pub struct HistoryBatch {
     pub fills: Vec<HistFill>,
     pub income: Vec<HistIncome>,
-    /// Trips as the exchange reports them (OKX positions history, Gate position closes); they replace stored
-    /// trips with the same key. Empty for fill-based accounts.
-    pub trips: Vec<Trip>,
+    /// Trips as the exchange reports them (OKX positions history, Gate position closes), in the app's trip
+    /// JSON (`sealpilot_core::Trip`, a superset of [`crate::events::Trip`] with fill facts); they replace
+    /// stored trips with the same key. Empty for fill-based accounts.
+    pub trips: Vec<serde_json::Value>,
     /// The trips table source of this account: `okx`, `gate`, or `fills` (rebuilt from every stored fill and
     /// income row).
     pub source: String,
     /// The next `income_cursor`, when it moves.
     pub income_cursor: Option<i64>,
+}
+
+/// Public candles around a trade (market data, no keys), for the trade chart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candles {
+    /// The source exchange (`binance`, `okx`).
+    pub source: String,
+    /// The instrument as the source names it.
+    pub inst: String,
+    pub bar_ms: i64,
+    /// `[open time ms, open, high, low, close, volume]`, oldest first.
+    pub rows: Vec<[f64; 6]>,
 }
 
 /// Why an adapter call failed. Carried inside `anyhow::Error`; find it with `downcast_ref`.
@@ -313,6 +326,21 @@ pub trait ExchangeAdapter: Send + Sync + 'static {
         unsupported("history files")
     }
 
+    /// Public candles of `inst` (`base` coin) around `from_ms..to_ms`, for a trade on `venue`. Binance answers
+    /// for its own instruments; OKX answers for any venue from its perpetuals (the trade chart falls back to it).
+    async fn candles(
+        &self,
+        venue: &str,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles> {
+        let _ = (venue, inst, base, from_ms, to_ms, now_ms);
+        unsupported("candles")
+    }
+
     /// Reads a history file the owner exported from the exchange's website.
     fn parse_history_file(&self, name: &str, bytes: &[u8]) -> Result<HistoryBatch> {
         let _ = (name, bytes);
@@ -334,6 +362,26 @@ pub trait HistorySync: Send + Sync + 'static {
     fn spawn_sync(&self, account: i64) -> bool;
     /// Is a sync (`.0`) or a full history download (`.1`) running for the account?
     fn running(&self, account: i64) -> (bool, bool);
+
+    /// Starts the full history download in the background (Binance futures: yearly history files, walking
+    /// back until a year has no fills) unless one is running. False when one was running.
+    fn spawn_full_history(&self, account: i64) -> Result<bool> {
+        let _ = account;
+        unsupported("history downloads")
+    }
+
+    /// The account's history download jobs, newest first.
+    async fn jobs(&self, account: i64) -> Result<Vec<crate::trade_write::HistoryJob>> {
+        let _ = account;
+        Ok(Vec::new())
+    }
+
+    /// Stores history the owner imported (parsed by the adapter) and rebuilds the account's trips. Returns
+    /// the numbers of new fills and income rows.
+    async fn import(&self, account: i64, batch: HistoryBatch) -> Result<(usize, usize)> {
+        let _ = (account, batch);
+        unsupported("history import")
+    }
 }
 
 impl Service for dyn HistorySync {

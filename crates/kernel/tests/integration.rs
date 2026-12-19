@@ -54,6 +54,7 @@ impl TradeStore for Store {
                 account: a,
                 account_label: l.into(),
                 trip: trip(&format!("k{a}"), 10),
+                adds: None,
             })
             .collect())
     }
@@ -209,6 +210,7 @@ async fn trade_events_need_read_trades_and_follow_the_filter() {
             trip: trip("k", 5),
             history_key: None,
             reported: None,
+            seen: None,
         })
         .await
         .unwrap();
@@ -248,6 +250,7 @@ async fn tapped_events_follow_each_plugins_grants() {
             trip: trip("k", 5),
             history_key: None,
             reported: None,
+            seen: None,
         })
         .await
         .unwrap();

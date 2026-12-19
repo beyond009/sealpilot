@@ -39,6 +39,7 @@ pub const UI_SLOTS: &[&str] = &[
     "alert.action",
     // The trial page's sections (sealpilot.trial renders it; sealpilot.bench fills it). Added for P4.
     "trial.section",
+    "accounts.exchange",
 ];
 
 /// How risky a permission is, as shown to the owner at consent time.

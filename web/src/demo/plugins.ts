@@ -23,8 +23,8 @@ export interface DemoEnv {
   setAi(v: AiView): void;
   rules(): RuleSettings;
   setRules(r: RuleSettings): void;
-  /** A newline-delimited JSON answer (a streamed chat). */
-  ndjson(lines: unknown[]): unknown;
+  /** A newline-delimited JSON answer (a streamed chat); with `gaps`, each line arrives that many ms after the last. */
+  ndjson(lines: unknown[], gaps?: number[]): unknown;
   /** Refuses politely (the demo reaches no service). */
   refuse(msg?: string): never;
 }

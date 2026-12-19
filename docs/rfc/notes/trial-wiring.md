@@ -1,5 +1,11 @@
 # Wiring sealpilot.trial and sealpilot.bench into the monitor
 
+> **Done** (branch `plug-trading`): steps 1–5 and 7 below. The monitor no longer records stop timing or checks
+> the equity floor; it sends the plugins' `equity_floor` `rule.broken@1` after the pass's other alerts, as before;
+> `monitor::send` runs `alert.render@1` (context `{key, ts, rule, account}`) for every alert; the daily report
+> appends every `report-section` in order; `api.rs` emits `account.event@1` `AccountChanged` when an account is
+> added or removed; `trial.rs` and `bench.rs` are gone, and so is `AppState.exchange`. Golden passes unchanged.
+
 Status: the plugins are built in, on by default, and serve the Trial page, `/api/trial*` (an alias of
 `/api/p/sealpilot.trial/trial*`) and the benchmark. Some of the trial's work is still done by `monitor.rs`
 through `crates/sealpilot/src/trial.rs`. This note lists what the monitor must stop doing, and in which order,

@@ -12,8 +12,10 @@
 //! - the system resolver for egress;
 //! - [`stores`]: `TradeStore`, `AccountStore` and `Locale` over the app's tables and the live monitor;
 //! - [`journal_store`]: notes, plans, rules, alerts and the live view (`Ctx::journal`);
-//! - [`AppChannel`]: the app's notification channels as a `notify` service, until the `notify.*` plugins are
-//!   wired in (see `docs/rfc/notes/notify-wiring.md`).
+//! - [`adapters::AppSealOps`] under [`sealpilot_kernel::SealedRows`]: the `notify.*` plugins' adopted rows
+//!   (`channels`, `push_subscriptions`, the `vapid` setting), opened with the app's sealer inside the kernel.
+//!   Every notification (alerts, reports, plugins' `ctx.notify()`) goes out through those plugins
+//!   ([`crate::alert_sink`]).
 //!
 //! [`health`] keeps the iPhone Health page and the Shortcut's old addresses in front of `health.ios-shortcut`.
 //!
@@ -33,16 +35,14 @@ pub mod rules_sink;
 pub mod stores;
 #[cfg(test)]
 pub mod tests_net;
+pub mod trade_writer;
 pub mod wasm;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock, Weak};
 
-use async_trait::async_trait;
 use axum::response::IntoResponse;
-use sealpilot_kernel::{
-    Kernel, KernelConfig, LabelSource, Notification, NotifyChannel, SystemResolver,
-};
+use sealpilot_kernel::{Kernel, KernelConfig, LabelSource, SystemResolver};
 use sqlx::SqlitePool;
 
 use crate::AppState;
@@ -105,6 +105,9 @@ pub struct Plug {
     pub install: install::Installer,
     /// Process plugins (developer mode).
     pub process: process::Processes,
+    /// Tests: where exchange requests go (see `tests_net`).
+    #[cfg(test)]
+    pub exchange_mock: tests_net::ExchangeMock,
 }
 
 /// Starts the kernel on the app database, with the app's backends. Plugins start later, in [`ready`].
@@ -114,23 +117,33 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     labels.refresh(db).await;
     // The model providers, the AI features and the MCP connector (built-ins, registered at link time).
     sealpilot_plugin_ai_all::link();
+    // The exchange adapters and the history sync.
+    sealpilot_plugin_exchange_all::link();
+    std::hint::black_box(sealpilot_plugin_sync_history::plugin as fn() -> _);
     // The trial period and the random-entry benchmark.
     sealpilot_plugin_trial::link();
     sealpilot_plugin_bench::link();
     // The rules engines (rules.core is the default; rules.custom runs the owner's own rules).
     link_rules();
+    // The notification channels (`notify.*`), each serving its kind's rows of the app's tables.
+    sealpilot_plugin_notify_all::link();
     let mut cfg = KernelConfig::new(db.clone());
     cfg.include_builtin = true;
     cfg.auth = Arc::new(crate::auth::SessionCheck { db: db.clone() });
-    cfg.secrets = Arc::new(adapters::SealedSecrets { cell: cell.clone() });
+    cfg.secrets = Arc::new(sealpilot_kernel::SealedRows::new(
+        db.clone(),
+        Arc::new(adapters::AppSealOps { cell: cell.clone() }),
+        Arc::new(adapters::SealedSecrets { cell: cell.clone() }),
+    ));
     cfg.llm_policy = Some(llm::policy(db));
     cfg.journal = Some(Arc::new(journal_store::AppJournal { cell: cell.clone() }));
     cfg.labels = labels.clone();
     cfg.resolver = Arc::new(SystemResolver);
     #[cfg(test)]
-    tests_net::install(&mut cfg);
+    let exchange_mock = tests_net::install(&mut cfg);
     cfg.trades = Some(Arc::new(stores::AppTrades { cell: cell.clone() }));
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
+    cfg.trade_writer = Some(Arc::new(trade_writer::AppTradeWriter { db: db.clone() }));
     cfg.autostart = false;
     // Plugins read the time through the kernel, so they share the app's clock.
     cfg.clock = crate::now_ms;
@@ -143,8 +156,6 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
         sealpilot_kernel::DEFAULT_NAME,
         Arc::new(stores::AppLocale { cell: cell.clone() }),
     )?;
-    kernel
-        .provide::<dyn NotifyChannel>(APP_CHANNEL, Arc::new(AppChannel { cell: cell.clone() }))?;
     for (id, why) in kernel.rejected() {
         tracing::error!(plugin = %id, %why, "plugin refused at start");
     }
@@ -161,6 +172,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
             wasm,
             install,
             process,
+            #[cfg(test)]
+            exchange_mock,
         },
     ))
 }
@@ -185,44 +198,6 @@ pub async fn ready(state: &Arc<AppState>) {
 pub fn strip_labels(v: &mut serde_json::Value, labels: &[String]) {
     sealpilot_kernel::journal::remove_account_fields(v);
     sealpilot_kernel::journal::strip_value(v, labels);
-}
-
-/// The name of the app's own `notify` provider.
-pub const APP_CHANNEL: &str = "app";
-
-/// The app's notification channels (the `channels` table and browser push) as the kernel's `notify` service,
-/// so plugins' `ctx.notify()` reaches the owner. It sends only while it is the only `notify` provider: once
-/// `notify.*` plugins provide channels, they deliver and this one stands aside (and `monitor::deliver` may then
-/// go through the kernel without a loop).
-pub struct AppChannel {
-    pub cell: StateCell,
-}
-
-#[async_trait]
-impl NotifyChannel for AppChannel {
-    async fn send(&self, n: &Notification) -> sealpilot_kernel::Result<()> {
-        let s = self.cell.get()?;
-        let others = s
-            .kernel
-            .services_of::<dyn NotifyChannel>()
-            .iter()
-            .any(|(name, _)| name != APP_CHANNEL);
-        if others {
-            return Ok(());
-        }
-        let title = if n.title.trim().is_empty() {
-            "SealPilot"
-        } else {
-            n.title.as_str()
-        };
-        if crate::monitor::deliver(&s, title, &n.body).await == 0 {
-            return Err(sealpilot_kernel::KernelError::Unavailable(
-                "no channel accepted the message".into(),
-            )
-            .into());
-        }
-        Ok(())
-    }
 }
 
 /// The MCP connector's old address, `/mcp` and `/mcp/<token>`: handed to `mcp.server`'s hook, which checks its

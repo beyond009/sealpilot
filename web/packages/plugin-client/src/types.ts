@@ -20,6 +20,7 @@ export const SLOTS_V1 = [
   "alert.action",
   // Sections of the trial page (sealpilot.trial renders it; sealpilot.bench fills it).
   "trial.section",
+  "accounts.exchange",
 ] as const;
 export type SlotName = (typeof SLOTS_V1)[number];
 

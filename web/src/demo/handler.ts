@@ -2,8 +2,7 @@
 // the made-up history in data.ts. Changes (saving rules, adding a channel) live until the page
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
-import spec from "../../../docs/custom-rules.md?raw";
-import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
+import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
 import { demoFailPrefix, demoSlowMs } from "./knobs";
@@ -38,28 +37,6 @@ let channels: Channel[] = [
   { id: 1, kind: "telegram", label: "My phone (Telegram)", enabled: true },
   { id: 2, kind: "email", label: "Daily report email", enabled: true },
 ];
-let customRules = [
-  {
-    id: 1,
-    name: "No new trades on weekends",
-    source: `// Alert when a position is opened on Saturday or Sunday (local time).\nexport default {\n  name: "No new trades on weekends",\n  description: "Weekend liquidity is thin; I lose more there.",\n  check(ctx) {\n    for (const p of ctx.positions) {\n      const day = new Date(p.openedAt + ctx.tzOffsetMin * 60000).getUTCDay();\n      if (day === 0 || day === 6) ctx.alert(\`\${p.base} opened on a weekend\`, { key: \`weekend:\${p.account}:\${p.symbol}:\${p.openedAt}\` });\n    }\n  },\n};\n`,
-    enabled: true,
-    last_error: null as string | null,
-    last_run_at: NOW - 60_000,
-    failures: 0,
-    updated_at: NOW - 9 * 86_400_000,
-  },
-  {
-    id: 2,
-    name: "Stop moved further away",
-    source: `export default {\n  name: "Stop moved further away",\n  check(ctx) {\n    for (const p of ctx.positions) {\n      const before = ctx.state[p.symbol];\n      if (before !== undefined && p.stopLoss > before) ctx.alert(p.base + ": stop moved away", { key: \`away:\${p.symbol}:\${p.openedAt}\` });\n      ctx.state[p.symbol] = p.stopLoss;\n    }\n  },\n};\n`,
-    enabled: false,
-    last_error: "cannot read property 'toFixed' of null (at check (rule.js:5:31))",
-    last_run_at: NOW - 3 * 86_400_000,
-    failures: 3,
-    updated_at: NOW - 3 * 86_400_000,
-  },
-];
 let ai: AiView = {
   settings: {
     enabled: true,
@@ -82,7 +59,23 @@ let ai: AiView = {
 class Refused extends Error {}
 /** A response sent as newline-delimited JSON (the AI chat's lookups, then its answer). */
 class Ndjson {
-  constructor(public lines: unknown[]) {}
+  constructor(
+    public lines: unknown[],
+    public gaps?: number[],
+  ) {}
+}
+
+/** The lines as a stream, each after its gap (ms), as a model's answer arrives. */
+function pacedBody(lines: unknown[], gaps: number[]): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  let i = 0;
+  return new ReadableStream({
+    async pull(c) {
+      if (i >= lines.length) return c.close();
+      await new Promise((r) => setTimeout(r, gaps[i] ?? 0));
+      c.enqueue(enc.encode(JSON.stringify(lines[i++]) + "\n"));
+    },
+  });
 }
 
 /** What the plugins' demo.ts files may use of this page's made-up state. */
@@ -96,7 +89,7 @@ const env: DemoEnv = {
   setRules: (r) => {
     rules = r;
   },
-  ndjson: (lines) => new Ndjson(lines),
+  ndjson: (lines, gaps) => new Ndjson(lines, gaps),
   refuse: (msg) => {
     throw new Refused(msg ?? demoNote());
   },
@@ -182,6 +175,10 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       return {};
     case "POST /channels/telegram-lookup":
       throw new Refused(demoNote());
+    case "POST /p/notify.telegram/rpc/lookup":
+      throw new Refused(demoNote());
+    case "POST /p/notify.webpush/rpc/key":
+      return { public_key: "BDemoDemoDemo" };
     case "GET /push":
       return [];
     case "GET /push/key":
@@ -189,32 +186,6 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       throw new Refused(demoNote());
     case "PUT /settings/tz":
       return rules;
-    case "GET /custom-rules":
-      return customRules;
-    case "GET /custom-rules/spec":
-      return spec;
-    case "POST /custom-rules/test":
-      return {
-        name: "No new trades on weekends",
-        description: "Weekend liquidity is thin; I lose more there.",
-        now: [],
-        now_logs: [],
-        now_error: null,
-        days: 90,
-        runs: 2160,
-        trades: 118,
-        total_alerts: 14,
-        alerts: [
-          { ts: NOW - 6 * 86_400_000, text: "ETH opened on a weekend", key: "a" },
-          { ts: NOW - 13 * 86_400_000, text: "SOL opened on a weekend", key: "b" },
-          { ts: NOW - 20 * 86_400_000, text: "BTC opened on a weekend", key: "c" },
-        ],
-      };
-    case "POST /custom-rules": {
-      const r = { ...customRules[0], id: customRules.length + 10, name: String(b.name ?? "New rule"), source: String(b.source ?? ""), enabled: false, last_error: null, failures: 0, updated_at: Date.now() };
-      customRules = [...customRules, r];
-      return r;
-    }
     case "GET /kernel/llm":
       return ai;
     case "PUT /kernel/llm":
@@ -239,20 +210,16 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
   }
   if (key === `GET /accounts/${HISTORY_ACCOUNT}/history-jobs`) return historyJobs();
   if (/^POST \/accounts\/\d+\/sync$/.test(key)) return {};
+  // The notify.* channel plugins' rpc (the Channels page may call them directly).
+  if (/^POST \/p\/notify\.[a-z]+\/rpc\/test$/.test(key)) return { ok: true };
+  if (/^POST \/p\/notify\.[a-z]+\/rpc\/channels$/.test(key)) {
+    const kind = key.split(".")[1].split("/")[0];
+    return channels.filter((c) => c.kind === kind).map((c) => ({ ...c, live: c.enabled, status: null }));
+  }
   // Writes on one item: accept the ones that only change this page, refuse the rest politely.
   if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {
     const id = Number(path.split("/")[2]);
     channels = method === "DELETE" ? channels.filter((c) => c.id !== id) : channels.map((c) => (c.id === id ? { ...c, ...(b as Partial<Channel>) } : c));
-    return {};
-  }
-  if (/^PUT \/custom-rules\/\d+$/.test(key)) {
-    const id = Number(path.split("/")[2]);
-    customRules = customRules.map((r) => (r.id === id ? { ...r, ...(b as object), updated_at: Date.now() } : r));
-    return customRules.find((r) => r.id === id);
-  }
-  if (/^DELETE \/custom-rules\/\d+$/.test(key)) {
-    const id = Number(path.split("/")[2]);
-    customRules = customRules.filter((r) => r.id !== id);
     return {};
   }
   if (method !== "GET") throw new Refused(demoNote());
@@ -297,9 +264,11 @@ export function installDemo() {
         body = undefined;
       }
     }
-    // A short delay, so loading states show as they would against a server; ?slow=1 adds 800 ms (and
-    // ?slow=<ms> any other amount), to see and screenshot them; ?fail=<path prefix> fails those requests.
-    await new Promise((r) => setTimeout(r, 120 + demoSlowMs()));
+    // A short delay, so loading states show as they would against a server; calls that wait on a model take
+    // longer. ?slow=1 adds 800 ms (?slow=<ms> any other amount) to see and screenshot loading states;
+    // ?fail=<path prefix> fails those requests.
+    const slow = /^\/api\/(kernel\/llm\/(test|models)|p\/ai\.coach\/(suggest|apply)|p\/ai\.precedent\/preview|p\/ai\.mind\/checkin)$/.test(url.pathname);
+    await new Promise((r) => setTimeout(r, (slow ? 900 : 120) + demoSlowMs()));
     const fail = demoFailPrefix();
     if (fail && url.pathname.slice(4).startsWith(fail)) {
       return new Response(JSON.stringify({ error: "demo: failed on purpose (?fail=)" }), { status: 503, headers: { "content-type": "application/json" } });
@@ -307,6 +276,7 @@ export function installDemo() {
     try {
       const data = await route(method, url.pathname.slice(4), url.searchParams, body);
       if (data instanceof Ndjson) {
+        if (data.gaps) return new Response(pacedBody(data.lines, data.gaps), { status: 200, headers: { "content-type": "application/x-ndjson" } });
         return new Response(data.lines.map((l) => JSON.stringify(l)).join("\n") + "\n", { status: 200, headers: { "content-type": "application/x-ndjson" } });
       }
       const text = typeof data === "string" ? data : JSON.stringify(data ?? {});

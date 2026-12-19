@@ -70,7 +70,7 @@ function SecSkel({ children, title = 140 }: { children: ReactNode; title?: numbe
 export function LiveSkeleton() {
   const t = useT();
   return (
-    <Loading as="section" className="log" label={t("ldLive")}>
+    <Loading className="skel-stack" label={t("ldLive")}>
       <FindingSkel />
       <FactsSkel n={2} />
       <SecSkel>

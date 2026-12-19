@@ -11,6 +11,7 @@ import "./customrules.css";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 import { Plugins } from "./Plugins";
+import { useEngineState } from "./ruleEngines";
 import { PluginsProvider, usePlugins } from "./plugins/host";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
 import { BusyLabel, RouteProgress, ToastProvider } from "@sealpilot/ui";
@@ -362,11 +363,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 const isRulesPage = (c: Contribution) => c.key === "rules" && c.pluginId.startsWith("rules.");
 
 /** #rules: the rules engine's page (rules.core by default), then the plugins' settings cards (rules.custom's
- * custom rules, iPhone Health). With no engine on, the page says so. */
+ * custom rules, iPhone Health). With no engine on, or only the custom rules (rules.core off), the page says so. */
 function Rules() {
   const t = useT();
   const { loaded, failed } = usePlugins();
   const pages = useSlotList("nav.page").filter(isRulesPage);
+  const engines = useEngineState();
   if (!loaded) return <RulesSkeleton />;
   const broken = [...failed.keys()].find((id) => id.startsWith("rules."));
   return (
@@ -375,6 +377,20 @@ function Rules() {
         <Slot name="nav.page" filter={(c) => c === pages[0]} />
       ) : broken ? (
         <PluginPageFallback plugin={broken} empty={null} />
+      ) : engines === null ? (
+        <RulesSkeleton />
+      ) : engines === "custom_only" ? (
+        <>
+          <h2>{t("rulesTitle")}</h2>
+          <div className="card no-engine core-off" role="alert">
+            <p>
+              <b>{t("coreOffTitle")}</b> {t("coreOffRules")}
+            </p>
+            <a className="link" href="#plugins">
+              {t("coreOffFix")}
+            </a>
+          </div>
+        </>
       ) : (
         <>
           <h2>{t("rulesTitle")}</h2>
