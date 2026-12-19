@@ -165,6 +165,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("cannot read the rules"))?;
     let accs = accounts(state).await?;
     let names: BTreeMap<i64, String> = accs.iter().map(|a| (a.id, a.label.clone())).collect();
+    state.plug.labels.refresh(&state.db).await;
     let now = now_ms();
     let day = day_start(now, rules.tz_offset_min);
     let reads =
@@ -190,6 +191,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         }
     }
     let mut ls = load_state(state).await;
+    let prev_day = ls.day;
     // Forget trips of removed accounts.
     ls.trips.retain(|_, t| names.contains_key(&t.account));
     ls.pending.retain(|t| names.contains_key(&t.account));
@@ -199,6 +201,15 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         .map(|t| (t.key.clone(), t.opened_ms))
         .collect();
     let (mut alerts, closed) = evaluate(&mut ls, &snap, &rules, &names);
+    if prev_day != 0 && ls.day != prev_day {
+        crate::plug::emit::day_closed(
+            state,
+            prev_day,
+            rules.tz_offset_min,
+            rules.tz_name.as_deref(),
+        )
+        .await;
+    }
     // "前车之鉴": positions that opened since the last check, judged against the history in the background.
     let open_now: Vec<LiveTrip> = ls
         .trips
@@ -211,6 +222,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         .filter(|t| !known.contains(&(t.key.clone(), t.opened_ms)))
         .cloned()
         .collect();
+    crate::plug::emit::opened(state, &opened).await;
     crate::ai::precedent::on_open(state.clone(), opened, open_now, rules.clone());
     // Plan and note prompts go out after the rule alerts. A position first seen long after it was
     // opened (a fresh install, a new account) gets no plan prompt.
@@ -241,6 +253,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         };
         match close_result(state, a, &t).await {
             Some(r) => {
+                crate::plug::emit::closed(state, &t, Some(&r)).await;
                 if rules.note_prompts {
                     prompts.push(crate::journal::close_prompt(
                         &t,
@@ -261,6 +274,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
                 resync.push(a.id);
             }
             None if now - t.closed_ms.unwrap_or(now) > RESULT_WAIT_MS => {
+                crate::plug::emit::closed(state, &t, None).await;
                 if rules.note_prompts {
                     prompts.push(crate::journal::close_prompt(
                         &t,
@@ -295,6 +309,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         failed,
         streams,
     });
+    crate::plug::emit::rules(state, &alerts, &names).await;
     send(state, &rules, alerts).await;
     for p in prompts {
         deliver(state, "SealPilot", &p).await;
@@ -573,6 +588,9 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
     let rules = crate::api::load_rules(state).await.unwrap_or_default();
     let now = now_ms();
     let mut alerts = Vec::new();
+    if let Event::Order(o) = &e {
+        crate::plug::emit::fill(state, account, o).await;
+    }
     match &e {
         Event::Order(o) if o.liquidation && matches!(o.status.as_str(), "filled" | "partial") => {
             if rules.enabled.liquidation {
@@ -663,6 +681,12 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
             fresh.push(a);
         }
     }
+    crate::plug::emit::rules(
+        state,
+        &fresh,
+        &BTreeMap::from([(account, label.to_string())]),
+    )
+    .await;
     send(state, &rules, fresh).await;
     state.monitor.kick.notify_one();
 }

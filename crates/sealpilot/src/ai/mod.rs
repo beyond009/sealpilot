@@ -95,6 +95,9 @@ pub enum Feature {
     Precedent,
     Mind,
     Test,
+    /// Requests from plugins through the kernel's LLM gateway (needs only the master switch; each plugin asks
+    /// for `llm:use` in its manifest).
+    Plugins,
 }
 
 impl Feature {
@@ -109,6 +112,7 @@ impl Feature {
             Feature::Precedent => "precedent",
             Feature::Mind => "mind",
             Feature::Test => "test",
+            Feature::Plugins => "plugins",
         }
     }
 }
@@ -125,7 +129,7 @@ impl AiSettings {
                 Feature::RuleCoach => self.features.rule_coach,
                 Feature::Precedent => self.features.precedent,
                 Feature::Mind => self.features.mind,
-                Feature::Test => true,
+                Feature::Test | Feature::Plugins => true,
             }
     }
 
@@ -245,7 +249,7 @@ async fn stored_key(s: &AppState) -> Option<StoredKey> {
 }
 
 /// The key to use with `base_url`: the stored one only if it was entered for the same address.
-async fn key_for(s: &AppState, base_url: &str) -> Result<String, String> {
+pub(crate) async fn key_for(s: &AppState, base_url: &str) -> Result<String, String> {
     let Some(k) = stored_key(s).await else {
         return Err("no API key saved: enter the key in AI settings".into());
     };

@@ -10,6 +10,8 @@ fn main() {
         )
         .expect("write placeholder");
     }
+    // Browser bundles of built-in plugins (`web/dist/plugins/<id>/client.js`), embedded separately.
+    std::fs::create_dir_all(dist.join("plugins")).expect("create web/dist/plugins");
     println!("cargo:rerun-if-changed=../../web/dist");
     println!("cargo:rerun-if-changed=migrations");
 }
