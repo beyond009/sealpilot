@@ -67,7 +67,7 @@ export function Markdown({ text }: { text: string }) {
 
 function inline(s: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g;
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w]))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = 0;

@@ -368,6 +368,7 @@ label.check.big input, .feature label.check input { margin-top: 3px; }
 .inline-label input { width: 90px; }
 .ai-usage { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
 .chat { gap: 14px; }
+.chat-empty > p { margin: 0 0 14px; }
 .chat-empty .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chat-empty .chips button { font-weight: 500; height: auto; min-height: 34px; padding: 6px 12px; white-space: normal; text-align: left; }
 .chat-log { display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow-y: auto; padding-right: 4px; }
