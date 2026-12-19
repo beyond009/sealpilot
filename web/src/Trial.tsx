@@ -343,7 +343,7 @@ export function Trial({ accounts }: { accounts: Account[] }) {
   if (!data) return err ? <p className="error">{err}</p> : null;
   if (viewing) {
     return (
-      <div className="trial">
+      <div className="trial log">
         <button className="link trial-back" onClick={() => setViewing(null)}>
           ← {T.back}
         </button>
@@ -358,7 +358,7 @@ export function Trial({ accounts }: { accounts: Account[] }) {
     load();
   };
   return (
-    <div className="trial">
+    <div className="trial log">
       {err && <p className="error">{err}</p>}
       {data.active ? (
         <>
@@ -472,7 +472,7 @@ function Card({ T, full, accounts }: { T: T; full: Full; accounts: Account[] }) 
           </p>
         </div>
       )}
-      <div className="card table-card">
+      <div className="card table-card scroll-x">
         <table className="trial-metrics">
           <thead>
             <tr>

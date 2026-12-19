@@ -1,7 +1,7 @@
 /* Trial period scorecard. Scoped under .trial. */
 .trial { display: flex; flex-direction: column; gap: 18px; }
 .trial-back { align-self: flex-start; }
-.trial-metrics .trial-group td { padding-top: 16px; padding-bottom: 6px; font-size: 12px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-bottom: 0; }
+.trial-metrics .trial-group td { padding-top: 16px; padding-bottom: 6px; font-size: 13px; font-weight: 650; color: var(--muted); border-bottom: 0; }
 .trial-metrics tr.missed td:first-child { font-weight: 600; }
 .trial-note { margin: 8px 10px 4px; }
 .trial-verdict p { margin: 0; font-size: 15px; }
