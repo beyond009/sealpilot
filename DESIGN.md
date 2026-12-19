@@ -26,7 +26,7 @@ This file describes the system as it is. The plugin architecture is specified in
   file in `data/`. `docker compose up` is the whole install. Backup = copy `data/` **and** the master key (kept
   outside `data/`, see [Key storage](#key-storage)).
 - **Read-only by construction.** A key is checked for read-only permissions when it is added, and refused if it can
-  trade, transfer or withdraw. The exchange clients implement read endpoints only (plus Binance's listen key, which
+  trade, transfer or withdraw; it is checked again on every start and once a day ([Key re-check](#key-re-check)). The exchange clients implement read endpoints only (plus Binance's listen key, which
   grants no trading), and the kernel has no order API and no permission that could grant one.
 - **Rules you choose.** Every rule can be switched off and every threshold changed; nothing is on by surprise.
 - **A small core, everything else a plugin.** Features are plugins that can be turned on and off without a restart,
@@ -110,12 +110,14 @@ page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">`
 
 ### Data (SQLite)
 
-App tables (`crates/sealpilot/migrations`, 0001–0016, frozen as the kernel's baseline):
+App tables (`crates/sealpilot/migrations`; 0001–0016 are frozen as the kernel's baseline, later ones are additive):
 
 - `settings` – key/value: rule settings, timezone, report time, the live monitor's state (`live_state`), the VAPID
   key, plugin installer settings.
 - `users` – one admin account (argon2 password hash); sessions in `sessions`.
-- `accounts` – exchange, label, account kind, sealed key material, IP restriction seen at the check, sync status.
+- `accounts` – exchange, label, account kind, sealed key material, IP restriction seen at the check, sync status,
+  and (0017) the last key re-check: `key_state`, `key_checked_at`, `key_problems`, `key_error`/`key_error_at`,
+  `key_alerted`.
 - `fills` – every fill from history sync; unique per (account, exchange trade id).
 - `income` – funding, fees, liquidation fees, transfers.
 - `trips` – round trips rebuilt from fills (open → flat), with result, fees, funding, hold time, rule tags.
@@ -140,6 +142,29 @@ which is created with mode 600 on first start; a key file readable by other user
 file alone does not reveal keys. Plugins never receive a secret: the kernel signs exchange requests and places
 tokens into outgoing requests itself. The account form records whether the exchange reports the key as IP-restricted;
 users are told to bind each key to the server's IP.
+
+### Key re-check
+
+A key accepted as read-only can be widened on the exchange later, or revoked. `crates/sealpilot/src/keycheck.rs`
+runs the adapter's `check_key` (the same check as when the account was added) on every account:
+
+- **When:** once the kernel has settled after start (plus a minute, so the monitor's first pass goes first), then
+  every 24 h ± 1 h of jitter; and on demand from the account card's "Re-check key" button
+  (`POST /api/accounts/{id}/key-check`).
+- **Rate limits:** one check at a time across all accounts, at least 3 s apart (the manual check waits its turn).
+- **`unsafe`:** the exchange says the key is no longer read-only (it can trade, transfer or withdraw). SealPilot keeps
+  only reading with it, which is all its clients can do, and alerts the owner on every notification channel in the
+  alert language: "Key gained trading permission: create a new read-only key" / "API Key 获得了交易权限：请新建只读
+  Key". The Accounts and Live pages show a red banner for the account until a new check finds it read-only.
+- **`invalid`:** the exchange rejects the key (revoked, deleted, bad signature). Alerted once; shown on the card.
+- **No answer** (network, HTTP 429/418/5xx, the exchanges' rate-limit and clock-skew codes, a blocked location, a
+  timeout) is not a failure: the state stays as it was, the error kind is shown on the card, and the periodic run
+  retries those accounts after 30 s, 2 min, 10 min and 30 min, then waits for the next run. No alert.
+- **Alerts:** only on a change to `unsafe` or `invalid` (`key_alerted` remembers what was sent, so a restart or an
+  unchanged state never alerts twice); back to `ok` clears it, so a later change alerts again.
+- **API:** `GET /api/accounts` adds `key_check { state, checked_at, problems, error, error_at }` once a re-check has
+  run (absent before, so the golden snapshots are unchanged). No key material is stored, logged or returned:
+  errors are kept as their kind, and `problems` are the exchange's words about permissions.
 
 ### Rules
 
@@ -215,10 +240,6 @@ P5–P7 and most of P4).
 
 Next:
 
-- [ ] **TODO: re-check every stored key's permissions on start.** Today a key is checked only when it is added; a
-      key whose permissions are widened on the exchange later is not noticed. On start (and periodically), run the
-      same `check_key` on every account and stop syncing, with an alert, any account whose key is no longer
-      read-only.
 - [ ] Deliver alerts through the `notify.*` plugins ([notify-wiring](docs/rfc/notes/notify-wiring.md)).
 - [ ] Run the live monitor's rule checks through `live.pass@1` and the rules engines
       ([rules-wiring](docs/rfc/notes/rules-wiring.md)).

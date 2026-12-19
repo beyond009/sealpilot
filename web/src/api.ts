@@ -34,6 +34,22 @@ export type Account = {
   trades: number;
   syncing: boolean;
   history_running: boolean;
+  /** The last re-check of the key's permissions; absent until one has run (the key was read-only when added). */
+  key_check?: KeyCheck | null;
+};
+
+/** ok: still read-only; unsafe: the key can now trade or withdraw; invalid: the exchange rejects it. */
+export type KeyState = "ok" | "unsafe" | "invalid";
+
+export type KeyCheck = {
+  state: KeyState;
+  /** When the exchange last answered a check. */
+  checked_at: number | null;
+  /** The exchange's reasons (permissions), for unsafe and invalid. */
+  problems: string[];
+  /** The last check that got no answer: network, rate_limited, server_error, clock, restricted, timeout, … */
+  error: string | null;
+  error_at: number | null;
 };
 
 export type RuleSettings = {

@@ -9,6 +9,7 @@ import { api, errorText, type Account } from "./api";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
 import { usePlugins } from "./plugins/host";
+import { KeyGlyph, UnsafeKeyBanners, keyState } from "./KeyCheck";
 
 const SLOT = "accounts.exchange";
 /** The exchange a plugin's contribution is for: exchange.okx → okx. */
@@ -87,6 +88,7 @@ export function Accounts() {
     <section>
       <h2>{t("accountsTitle")}</h2>
       <p className="muted">{t("accountsIntro")}</p>
+      <UnsafeKeyBanners accounts={list} />
       {list.length === 0 ? (
         <div className="empty">{t("noAccounts")}</div>
       ) : (
@@ -129,6 +131,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const t = useT();
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [checking, setChecking] = useState(false);
   const binance = a.account_kind === "binance_pm" || a.account_kind === "binance_um";
   const run = async (f: () => Promise<unknown>) => {
     setErr("");
@@ -141,18 +144,46 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
     reload();
   };
   const sync = () => run(() => api("POST", `/accounts/${a.id}/sync`));
+  const recheck = async () => {
+    setChecking(true);
+    await run(async () => {
+      const r = await api<{ outcome: { outcome: string; state?: string } }>("POST", `/accounts/${a.id}/key-check`);
+      if (r.outcome.outcome === "checked" && r.outcome.state === "ok") setMsg(t("keyOkNow"));
+    });
+    setChecking(false);
+  };
+  const key = keyState(a);
+  const kc = a.key_check;
   const syncable = binance || ["okx", "bybit", "gate", "hyperliquid"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
-    <li className="acct-card">
+    <li className={`acct-card key-${key}`}>
       <div className="acct-head">
         <ExLogo ex={a.exchange} />
         <div className="acct-title">
           <strong>{a.label}</strong>
           <span className="muted small">{t(`kind_${a.account_kind}`)}</span>
         </div>
+        {key !== "ok" && (
+          <span className="pill pill-failed key-pill">
+            <KeyGlyph />
+            {t(`keyState_${key}`)}
+          </span>
+        )}
         {(status === "syncing" || status === "failed") && <span className={`pill pill-${status}`}>{status === "syncing" ? t("syncing") : t("syncError")}</span>}
       </div>
+      {key !== "ok" && (
+        <div className={`key-note key-note-${key}`}>
+          {key === "invalid" && <p>{t("keyInvalidText")}</p>}
+          {kc && kc.problems.length > 0 && (
+            <ul>
+              {kc.problems.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="acct-stats">
         <span>
           <b>{a.trades}</b> {t("tradesCount", { n: "" }).trim()}
@@ -163,6 +194,8 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
         {a.ip_restricted === false && <span className="pill pill-warn">{t("ipNotBound")}</span>}
         {a.ip_restricted === true && <span className="pill pill-muted">{t("ipBound")}</span>}
       </div>
+      <p className="muted small key-checked">{kc?.checked_at ? t("keyCheckedAt", { t: dateTime(kc.checked_at) }) : t("keyCheckedAdded")}</p>
+      {kc?.error && kc.error_at && <p className="muted small">{t("keyNoAnswer", { e: t(`keyErr_${kc.error}`), t: dateTime(kc.error_at) })}</p>}
       {a.sync_error && <p className="error small">{a.sync_error}</p>}
       {err && <p className="error small">{err}</p>}
       {msg && <p className="ok small">{msg}</p>}
@@ -172,6 +205,10 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
             {a.syncing ? t("syncing") : t("syncNow")}
           </button>
         )}
+        <button className="secondary" onClick={recheck} disabled={checking} aria-busy={checking}>
+          {checking && <span className="spinner" aria-hidden="true" />}
+          {checking ? t("keyRechecking") : t("keyRecheck")}
+        </button>
         <Slot name={SLOT} props={{ account: a, run, setMsg }} filter={(c) => c.key === "actions" && exOf(c) === a.exchange} />
         <span className="spacer" />
         <button className="link danger" onClick={remove}>

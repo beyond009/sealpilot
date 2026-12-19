@@ -214,6 +214,14 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     channels = method === "DELETE" ? channels.filter((c) => c.id !== id) : channels.map((c) => (c.id === id ? { ...c, ...(b as Partial<Channel>) } : c));
     return {};
   }
+  // Re-check a key: the demo's exchanges answer as the stored state, after a moment.
+  if (/^POST \/accounts\/\d+\/key-check$/.test(key)) {
+    const a = ACCOUNTS.find((x) => x.id === Number(path.split("/")[2]));
+    if (!a?.key_check) throw new Refused(demoNote());
+    await new Promise((r) => setTimeout(r, 900));
+    a.key_check = { ...a.key_check, checked_at: Date.now() };
+    return { outcome: { outcome: "checked", state: a.key_check.state, problems: a.key_check.problems }, key_check: a.key_check };
+  }
   if (method !== "GET") throw new Refused(demoNote());
   console.warn("demo: no mock for", key);
   return {};

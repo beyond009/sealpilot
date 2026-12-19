@@ -8,6 +8,7 @@ mod crypto;
 mod custom_rules;
 mod history_api;
 mod journal;
+mod keycheck;
 mod monitor;
 mod plug;
 mod push;
@@ -43,6 +44,8 @@ pub struct AppState {
     pub setup_token: Mutex<Option<String>>,
     pub login_failures: Mutex<Vec<Instant>>,
     pub monitor: monitor::Monitor,
+    /// Key re-checks: one at a time, spaced out.
+    pub keycheck: keycheck::Checker,
     /// The plugin kernel (RFC 0001), on the same database.
     pub kernel: Arc<sealpilot_kernel::Kernel>,
     pub plug: plug::Plug,
@@ -138,6 +141,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/channels/telegram-lookup", post(api::telegram_lookup))
         .route("/channels/{id}/test", post(api::test_channel))
         .route("/accounts/{id}/sync", post(history_api::sync_now))
+        .route("/accounts/{id}/key-check", post(api::key_check_now))
         .route(
             "/accounts/{id}/history-download",
             post(history_api::start_history_download),
@@ -274,6 +278,8 @@ async fn main() -> anyhow::Result<()> {
     // Stores and delivers the rules engines' `rule.broken@1`.
     plug::rules_sink::spawn(state.clone());
     tokio::spawn(monitor::run(state.clone()));
+    // Re-checks every key's permissions once the kernel settles, then every 24 h.
+    tokio::spawn(keycheck::run(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -318,6 +324,7 @@ async fn build_state(
         setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
         monitor: Default::default(),
+        keycheck: Default::default(),
         kernel,
         plug,
     }))
@@ -393,6 +400,7 @@ async fn shutdown() {
 #[cfg(test)]
 mod tests {
     mod exchange;
+    mod keycheck;
     mod plugins;
 
     use super::*;

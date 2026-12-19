@@ -22,9 +22,16 @@ const DAY = 24 * H;
 export const NOW = Date.UTC(2026, 11, 18, 9, 30);
 const START = Date.UTC(2025, 2, 3);
 
+/** `?keycheck=unsafe` (for screenshots): the Binance key gained trading permission at the last daily re-check. */
+const UNSAFE_KEY = typeof location !== "undefined" && new URLSearchParams(location.search).get("keycheck") === "unsafe";
+
 export const ACCOUNTS: Account[] = [
-  { id: 1, exchange: "okx", label: "OKX main", account_kind: "okx", ip_restricted: true, created_at: START, last_sync_at: NOW - 12 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false },
-  { id: 2, exchange: "binance", label: "Binance futures", account_kind: "binance_um", ip_restricted: true, created_at: START, last_sync_at: NOW - 9 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false },
+  { id: 1, exchange: "okx", label: "OKX main", account_kind: "okx", ip_restricted: true, created_at: START, last_sync_at: NOW - 12 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
+  { id: 2, exchange: "binance", label: "Binance futures", account_kind: "binance_um", ip_restricted: true, created_at: START, last_sync_at: NOW - 9 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: UNSAFE_KEY
+      ? { state: "unsafe", checked_at: NOW - 5 * H, problems: ["the key can trade futures (enableFutures)"], error: null, error_at: null }
+      : { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
 ];
 
 // Daily price paths per coin (a random walk with drift), so entries and exits look plausible.
