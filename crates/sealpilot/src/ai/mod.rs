@@ -4,6 +4,7 @@
 //! feature needs (instruments, times, prices, sizes, results, rule tags). Never sent: exchange keys, account
 //! labels, channel settings, the model key itself (except to the configured service, in a header).
 
+pub(crate) mod coach;
 pub(crate) mod features;
 pub(crate) mod tools;
 
@@ -54,6 +55,8 @@ pub struct Features {
     pub daily_note: bool,
     pub weekly_review: bool,
     pub alert_advice: bool,
+    /// Suggest rule settings from the history, on request.
+    pub rule_coach: bool,
 }
 
 impl Default for AiSettings {
@@ -81,6 +84,7 @@ pub enum Feature {
     DailyNote,
     WeeklyReview,
     AlertAdvice,
+    RuleCoach,
     Test,
 }
 
@@ -92,6 +96,7 @@ impl Feature {
             Feature::DailyNote => "daily_note",
             Feature::WeeklyReview => "weekly_review",
             Feature::AlertAdvice => "alert_advice",
+            Feature::RuleCoach => "rule_coach",
             Feature::Test => "test",
         }
     }
@@ -106,6 +111,7 @@ impl AiSettings {
                 Feature::DailyNote => self.features.daily_note,
                 Feature::WeeklyReview => self.features.weekly_review,
                 Feature::AlertAdvice => self.features.alert_advice,
+                Feature::RuleCoach => self.features.rule_coach,
                 Feature::Test => true,
             }
     }

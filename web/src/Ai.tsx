@@ -22,7 +22,7 @@ export const PRESETS: Preset[] = [
   { id: "custom", name: "", protocol: "openai", base_url: "", model: "" },
 ];
 
-const FEATURES: (keyof AiFeatures)[] = ["ask", "trade_review", "daily_note", "weekly_review", "alert_advice"];
+const FEATURES: (keyof AiFeatures)[] = ["ask", "rule_coach", "trade_review", "daily_note", "weekly_review", "alert_advice"];
 
 export function useAiView() {
   const [view, setView] = useState<AiView | null>(null);
@@ -35,7 +35,7 @@ export function useAiView() {
 export function AiPage() {
   const t = useT();
   const [view, setView] = useAiView();
-  const [tab, setTab] = useState<"ask" | "settings" | null>(null);
+  const [tab, setTab] = useState<"ask" | "rules" | "settings" | null>(null);
   useEffect(() => {
     if (view && tab === null) setTab(view.settings.enabled && view.settings.features.ask ? "ask" : "settings");
   }, [view, tab]);
@@ -51,12 +51,26 @@ export function AiPage() {
           <button className={tab === "ask" ? "on" : ""} onClick={() => setTab("ask")}>
             {t("aiTabAsk")}
           </button>
+          <button className={tab === "rules" ? "on" : ""} onClick={() => setTab("rules")}>
+            {t("aiTabRules")}
+          </button>
           <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>
             {t("aiTabSettings")}
           </button>
         </div>
       </div>
-      {tab === "ask" ? (
+      {tab === "rules" ? (
+        view.settings.enabled && view.settings.features.rule_coach ? (
+          <RuleCoach />
+        ) : (
+          <div className="card">
+            <p className="muted">{t("aiCoachOff")}</p>
+            <button className="secondary" onClick={() => setTab("settings")}>
+              {t("aiOpenSettings")}
+            </button>
+          </div>
+        )
+      ) : tab === "ask" ? (
         view.settings.enabled && view.settings.features.ask ? (
           <Chat />
         ) : (
@@ -250,6 +264,151 @@ function Chat() {
         </div>
       </form>
       <p className="muted small">{t("aiDisclaimer")}</p>
+    </div>
+  );
+}
+
+// ---------- rule coach ----------
+
+type CoachChange = { field: string; from: unknown; to: unknown; reason: string };
+type Proposal = { summary: string; changes: CoachChange[]; rejected: { field: string; why: string }[]; trades: number; model: string; created_at: number };
+// The trial scorecard is recomputed when these change.
+const TRIAL_FIELDS = ["max_loss_usd", "max_hold_hours", "daily_loss_limit_usd", "cooldown_after_win_min"];
+
+function useFieldLabel() {
+  const t = useT();
+  return (f: string) => (f.startsWith("enabled.") ? t(`r_${f.slice(8)}`) : f === "watchlist" ? t("aiCoachWatchlist") : t(`f_${f}`));
+}
+
+function showValue(v: unknown, t: ReturnType<typeof useT>): string {
+  if (typeof v === "boolean") return v ? t("aiCoachOn") : t("aiCoachOff2");
+  if (Array.isArray(v)) return v.length ? v.join(", ") : "—";
+  return String(v);
+}
+
+function RuleCoach() {
+  const t = useT();
+  const lang = useLang();
+  const label = useFieldLabel();
+  const [p, setP] = useState<Proposal | null>(null);
+  const [pick, setPick] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState("");
+  const [say, setSay] = useState("");
+  const [trial, setTrial] = useState(false);
+  useEffect(() => {
+    api<{ active: unknown }>("GET", "/trial").then((r) => setTrial(!!r.active), () => {});
+  }, []);
+  const run = async (instruction = "") => {
+    setBusy("suggest");
+    setErr("");
+    setDone("");
+    try {
+      const r = await api<Proposal>("POST", "/ai/rules/suggest", { lang, instruction, previous: instruction && p ? { summary: p.summary, changes: p.changes } : undefined });
+      setP(r);
+      setPick(Object.fromEntries(r.changes.map((c) => [c.field, true])));
+      setSay("");
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  const chosen = p?.changes.filter((c) => pick[c.field]) ?? [];
+  const apply = async () => {
+    setBusy("apply");
+    setErr("");
+    try {
+      // Start from the rules as saved now, so nothing else on the rules page changes.
+      const cur = await api<Record<string, unknown>>("GET", "/settings/rules");
+      const next: Record<string, unknown> = { ...cur, enabled: { ...(cur.enabled as object) } };
+      for (const c of chosen) {
+        if (c.field.startsWith("enabled.")) (next.enabled as Record<string, unknown>)[c.field.slice(8)] = c.to;
+        else next[c.field] = c.to;
+      }
+      await api("PUT", "/settings/rules", next);
+      setDone(t("aiCoachApplied", { n: chosen.length }));
+      setP(null);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  const touchesTrial = trial && chosen.some((c) => TRIAL_FIELDS.includes(c.field));
+  return (
+    <div className="card coach">
+      {!p && (
+        <div className="coach-start">
+          <p>{t("aiCoachIntro")}</p>
+          <ul className="muted small">
+            <li>{t("aiCoachHow1")}</li>
+            <li>{t("aiCoachHow2")}</li>
+            <li>{t("aiCoachHow3")}</li>
+          </ul>
+          <div className="inline">
+            <button onClick={() => run()} disabled={!!busy}>
+              {busy === "suggest" ? t("aiCoachWorking") : t("aiCoachStart")}
+            </button>
+          </div>
+        </div>
+      )}
+      {p && (
+        <>
+          {p.summary && <p className="coach-summary">{p.summary}</p>}
+          {p.changes.length === 0 ? (
+            <p className="muted">{t("aiCoachNoChange")}</p>
+          ) : (
+            <ul className="coach-list">
+              {p.changes.map((c) => (
+                <li key={c.field}>
+                  <label className="check">
+                    <input type="checkbox" checked={!!pick[c.field]} onChange={(e) => setPick({ ...pick, [c.field]: e.target.checked })} />
+                    <span>
+                      <strong>{label(c.field)}</strong>
+                      <span className="coach-delta">
+                        <span className="muted">{showValue(c.from, t)}</span> → <b className="fig">{showValue(c.to, t)}</b>
+                      </span>
+                      <span className="muted small block">{c.reason}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          {touchesTrial && <p className="warn small">{t("aiCoachTrial")}</p>}
+          <p className="muted small">{t("aiCoachBasis", { n: p.trades, m: p.model })}</p>
+          <div className="inline">
+            <button onClick={apply} disabled={!!busy || chosen.length === 0}>
+              {busy === "apply" ? t("checking") : t("aiCoachApply", { n: chosen.length })}
+            </button>
+            <button type="button" className="link" onClick={() => setP(null)} disabled={!!busy}>
+              {t("aiCoachDiscard")}
+            </button>
+          </div>
+          <form
+            className="coach-refine"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (say.trim()) run(say.trim());
+            }}
+          >
+            <input value={say} onChange={(e) => setSay(e.target.value)} placeholder={t("aiCoachRefine")} maxLength={1000} />
+            <button className="secondary" disabled={!!busy || !say.trim()}>
+              {busy === "suggest" ? t("aiCoachWorking") : t("aiCoachRevise")}
+            </button>
+          </form>
+        </>
+      )}
+      {done && (
+        <p className="ok">
+          {done}{" "}
+          <a href="#rules">{t("aiCoachSeeRules")}</a>
+        </p>
+      )}
+      {err && <p className="error">{err}</p>}
+      <p className="muted small">{t("aiCoachNote")}</p>
     </div>
   );
 }
@@ -548,7 +707,7 @@ function FeatureCard({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => 
                     disabled={!connected || busy === f}
                     onChange={(e) => {
                       // Turning one on while AI was off starts from a clean slate, so no old switch comes back with it.
-                      const base = s.enabled ? s.features : { ask: false, trade_review: false, daily_note: false, weekly_review: false, alert_advice: false };
+                      const base = s.enabled ? s.features : { ask: false, rule_coach: false, trade_review: false, daily_note: false, weekly_review: false, alert_advice: false };
                       save({ ...s, features: { ...base, [f]: e.target.checked } }, f);
                     }}
                   />

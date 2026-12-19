@@ -161,6 +161,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ai/models", post(ai::models))
         .route("/ai/ask", post(ai::ask))
         .route("/ai/ask/stream", post(ai::ask_stream))
+        .route("/ai/rules/suggest", post(ai::coach::suggest))
         .route("/ai/review", get(ai::review_get).post(ai::review_post))
         .route("/ai/weekly", post(ai::weekly))
         .route("/mcp", get(mcp::get_settings).put(mcp::put_settings))
