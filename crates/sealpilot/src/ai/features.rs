@@ -5,8 +5,11 @@ use super::{ai_error, lang_line, ready, Feature, Run};
 use crate::api::load_rules;
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};
+use axum::body::Body;
 use axum::extract::{Query, State};
+use axum::http::header;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use sealpilot_ai::{Role, Turn};
 use sealpilot_core::live::{day_start, Alert};
@@ -16,6 +19,7 @@ use sealpilot_core::{RuleSettings, Trip};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use tokio::sync::mpsc;
 
 const DAY: i64 = 86_400_000;
 
@@ -124,20 +128,24 @@ pub struct AskBody {
     lang: String,
 }
 
-pub async fn ask(
-    _: Authed,
-    State(s): State<Arc<AppState>>,
-    Json(b): Json<AskBody>,
-) -> Result<Json<Value>, ApiError> {
-    let (set, cfg) = ready(&s, Feature::Ask).await.map_err(off)?;
+/// Everything a chat turn needs, checked before any model request.
+struct Prepared {
+    set: super::AiSettings,
+    cfg: sealpilot_ai::Config,
+    system: String,
+    data: Data,
+}
+
+async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
+    let (set, cfg) = ready(s, Feature::Ask).await.map_err(off)?;
     if b.messages.is_empty() || b.messages.last().map(|m| m.role) != Some(Role::User) {
         return Err(off("the last message must be a question".into()));
     }
     if b.messages.len() > 40 || b.messages.iter().any(|m| m.content.chars().count() > 8000) {
         return Err(off("the conversation is too long: start a new one".into()));
     }
-    let rules = load_rules(&s).await?;
-    let data = Data::load(&s, rules.clone()).await.map_err(internal)?;
+    let rules = load_rules(s).await?;
+    let data = Data::load(s, rules.clone()).await.map_err(internal)?;
     let tz = data.tz;
     let first = data.trips.iter().map(|(_, t)| t.closed_ms).min();
     let last = data.trips.iter().map(|(_, t)| t.closed_ms).max();
@@ -155,28 +163,105 @@ pub async fn ask(
         n = data.trips.len(),
         first = first.map(|t| local_time(t, tz)).unwrap_or_else(|| "-".into()),
         last = last.map(|t| local_time(t, tz)).unwrap_or_else(|| "-".into()),
-        accounts = accounts_json(&s).await,
+        accounts = accounts_json(s).await,
         rules = rules_json(&rules),
         glossary = RULE_GLOSSARY,
         lang = lang_line(lang_of(&b.lang)),
     );
-    let run = Run::new(&s, &set, Feature::Ask).await;
-    let runner = Runner { s: &s, data: &data };
+    Ok(Prepared {
+        set,
+        cfg,
+        system,
+        data,
+    })
+}
+
+/// Passes tool calls through, telling the browser what is being looked up.
+struct Progress<'a> {
+    inner: &'a Runner<'a>,
+    tx: Option<&'a mpsc::UnboundedSender<Value>>,
+}
+
+#[async_trait::async_trait]
+impl sealpilot_ai::Tools for Progress<'_> {
+    async fn run(&self, call: &sealpilot_ai::Call) -> Result<String, String> {
+        if let Some(tx) = self.tx {
+            let _ = tx.send(json!({"type": "tool", "name": call.name, "args": call.args}));
+        }
+        sealpilot_ai::Tools::run(self.inner, call).await
+    }
+}
+
+async fn run_ask(
+    s: &AppState,
+    p: &Prepared,
+    messages: &[Turn],
+    tx: Option<&mpsc::UnboundedSender<Value>>,
+) -> Result<sealpilot_ai::Answer, sealpilot_ai::AiError> {
+    let run = Run::new(s, &p.set, Feature::Ask).await;
+    let runner = Runner { s, data: &p.data };
+    let progress = Progress { inner: &runner, tx };
     let r = sealpilot_ai::ask(
         &s.push_http,
-        &cfg,
-        &system,
-        &b.messages,
+        &p.cfg,
+        &p.system,
+        messages,
         &tools::definitions(),
-        &runner,
+        &progress,
         10,
-        &|| run.gate(),
+        // A closed page stops the run before the next model request.
+        &|| {
+            if tx.is_some_and(|t| t.is_closed()) {
+                return Err("stopped".into());
+            }
+            run.gate()
+        },
         &|u| run.meter(u),
     )
     .await;
     run.finish().await;
-    let ans = r.map_err(ai_error)?;
+    r
+}
+
+pub async fn ask(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<AskBody>,
+) -> Result<Json<Value>, ApiError> {
+    let p = prepare(&s, &b).await?;
+    let ans = run_ask(&s, &p, &b.messages, None).await.map_err(ai_error)?;
     Ok(Json(json!(ans)))
+}
+
+/// The same as `ask`, as newline-delimited JSON: `tool` events while it works, then `answer` or `error`.
+pub async fn ask_stream(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(b): Json<AskBody>,
+) -> Result<Response, ApiError> {
+    let p = prepare(&s, &b).await?;
+    let (tx, rx) = mpsc::unbounded_channel::<Value>();
+    tokio::spawn(async move {
+        let last = match run_ask(&s, &p, &b.messages, Some(&tx)).await {
+            Ok(a) => json!({"type": "answer", "answer": a}),
+            Err(e) => json!({"type": "error", "error": e.to_string()}),
+        };
+        let _ = tx.send(last);
+    });
+    let lines = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv()
+            .await
+            .map(|v| (Ok::<_, std::convert::Infallible>(format!("{v}\n")), rx))
+    });
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CACHE_CONTROL, "no-cache"),
+            (header::HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
+        Body::from_stream(lines),
+    )
+        .into_response())
 }
 
 // ---------- trade review ----------

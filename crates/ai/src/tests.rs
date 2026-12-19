@@ -290,3 +290,13 @@ async fn model_lists() {
         "data wins when both are present"
     );
 }
+
+#[test]
+fn prompt_caching_only_on_anthropic() {
+    assert!(crate::anthropic::caches("https://api.anthropic.com"));
+    assert!(crate::anthropic::caches("https://API.anthropic.com/v1"));
+    assert!(!crate::anthropic::caches(
+        "https://api.moonshot.cn/anthropic"
+    ));
+    assert!(!crate::anthropic::caches("http://127.0.0.1:9/"));
+}

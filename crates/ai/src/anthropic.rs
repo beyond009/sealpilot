@@ -6,6 +6,17 @@ use serde_json::{json, Value};
 /// Used when the settings leave the output cap at 0; the protocol requires one.
 const DEFAULT_MAX_TOKENS: u32 = 8192;
 
+/// Whether `base_url` is Anthropic's own API, which supports automatic prompt caching.
+pub(crate) fn caches(base_url: &str) -> bool {
+    reqwest::Url::parse(base_url.trim())
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.eq_ignore_ascii_case("api.anthropic.com"))
+        })
+        .unwrap_or(false)
+}
+
 pub(crate) struct Conv {
     system: String,
     messages: Vec<Value>,
@@ -51,6 +62,11 @@ impl Conv {
         });
         if !self.tools.is_empty() {
             body["tools"] = Value::Array(self.tools.clone());
+        }
+        // The system prompt and tools repeat on every step and every question: cache them.
+        // Only Anthropic's own API is sent this; other vendors' compatible endpoints may reject it.
+        if caches(&cfg.base_url) {
+            body["cache_control"] = json!({"type": "ephemeral"});
         }
         let mut headers = vec![("anthropic-version", "2023-06-01".to_string())];
         if !cfg.api_key.is_empty() {

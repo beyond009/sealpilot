@@ -7,7 +7,9 @@
 pub(crate) mod features;
 pub(crate) mod tools;
 
-pub use features::{alert_advice, ask, report_note, review_get, review_post, weekly, weekly_due};
+pub use features::{
+    alert_advice, ask, ask_stream, report_note, review_get, review_post, weekly, weekly_due,
+};
 pub use tools::trade_fills;
 
 use crate::auth::Authed;

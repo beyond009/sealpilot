@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorText, type AiAnswer, type AiFeatures, type AiNote, type AiProtocol, type AiSettings, type AiView, type ChatTurn, type FillView } from "./api";
+import { api, ApiError, errorText, type AiAnswer, type AiFeatures, type AiNote, type AiProtocol, type AiSettings, type AiView, type ChatTurn, type FillView } from "./api";
 import { dateTime, money, price } from "./format";
 import { useLang, useT } from "./i18n";
 import { Markdown } from "./md";
@@ -81,6 +81,52 @@ export function AiPage() {
 
 const CHAT_KEY = "sealpilot.chat";
 
+type Lookup = { name: string; args: Record<string, unknown> };
+
+/** Ask with live progress: each lookup is reported as it starts. Falls back to the plain endpoint where there is no stream. */
+async function askStream(body: unknown, signal: AbortSignal, onLookup: (l: Lookup) => void): Promise<AiAnswer> {
+  const res = await fetch("/api/ai/ask/stream", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (res.status === 404 || res.status === 405) return api<AiAnswer>("POST", "/ai/ask", body);
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, d.error ?? `HTTP ${res.status}`, d.details);
+  }
+  if (!(res.headers.get("content-type") ?? "").includes("ndjson") || !res.body) return res.json();
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === "tool") onLookup({ name: ev.name, args: ev.args ?? {} });
+      else if (ev.type === "answer") return ev.answer as AiAnswer;
+      else if (ev.type === "error") throw new ApiError(502, ev.error);
+    }
+  }
+  throw new ApiError(502, "the answer was cut off: try again");
+}
+
+function useLookupText() {
+  const t = useT();
+  return (l: Lookup) => {
+    const base = t(`aiTool_${l.name}`);
+    const g = typeof l.args.group_by === "string" ? l.args.group_by : "";
+    return g ? `${base} · ${t("aiBy", { g: t(`aiGroup_${g}`) })}` : base;
+  };
+}
+
 function Chat() {
   const t = useT();
   const lang = useLang();
@@ -94,11 +140,15 @@ function Chat() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [lookups, setLookups] = useState<Lookup[]>([]);
+  const abort = useRef<AbortController | null>(null);
+  const lookupText = useLookupText();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     sessionStorage.setItem(CHAT_KEY, JSON.stringify(turns));
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [turns, busy]);
+  }, [turns, busy, lookups]);
+  useEffect(() => () => abort.current?.abort(), []);
   const send = async (q: string) => {
     q = q.trim();
     if (!q || busy) return;
@@ -107,18 +157,21 @@ function Chat() {
     setInput("");
     setErr("");
     setBusy(true);
+    setLookups([]);
+    const ctl = new AbortController();
+    abort.current = ctl;
     try {
-      const a = await api<AiAnswer>("POST", "/ai/ask", {
-        messages: next.map(({ role, content }) => ({ role, content })),
-        lang,
-      });
+      const a = await askStream({ messages: next.map(({ role, content }) => ({ role, content })), lang }, ctl.signal, (l) =>
+        setLookups((x) => [...x, l]),
+      );
       setTurns([...next, { role: "assistant", content: a.text || t("aiEmpty"), meta: a }]);
     } catch (e) {
-      setErr(errorText(e));
+      if (!ctl.signal.aborted) setErr(errorText(e));
       // Keep the question in the box so it can be sent again.
       setTurns(turns);
       setInput(q);
     } finally {
+      abort.current = null;
       setBusy(false);
     }
   };
@@ -149,7 +202,21 @@ function Chat() {
               )}
             </div>
           ))}
-          {busy && <div className="msg assistant muted">{t("aiThinking")}</div>}
+          {busy && (
+            <div className="msg assistant muted">
+              <p>{t("aiThinking")}</p>
+              {lookups.length > 0 && (
+                <ul className="lookups small">
+                  {lookups.map((l, i) => (
+                    <li key={i}>{lookupText(l)}</li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" className="link" onClick={() => abort.current?.abort()}>
+                {t("aiStop")}
+              </button>
+            </div>
+          )}
           <div ref={end} />
         </div>
       )}

@@ -152,6 +152,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ai/test", post(ai::test))
         .route("/ai/models", post(ai::models))
         .route("/ai/ask", post(ai::ask))
+        .route("/ai/ask/stream", post(ai::ask_stream))
         .route("/ai/review", get(ai::review_get).post(ai::review_post))
         .route("/ai/weekly", post(ai::weekly))
         .route("/mcp", get(mcp::get_settings).put(mcp::put_settings))
@@ -865,6 +866,42 @@ mod tests {
         }
         let (_, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
         assert_eq!(v["usage"]["today_requests"], 2);
+
+        // The streaming form reports each lookup, then the answer.
+        seen.lock().unwrap().clear();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/ai/ask/stream")
+                    .header("content-type", "application/json")
+                    .header("cookie", &c)
+                    .body(Body::from(
+                        json!({"messages": [{"role": "user", "content": "How do my BTC longs do?"}]})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "application/x-ndjson");
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let events: Vec<Value> = String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0]["type"], "tool");
+        assert_eq!(events[0]["name"], "trade_stats");
+        assert_eq!(events[0]["args"]["group_by"], "direction");
+        assert_eq!(events[1]["type"], "answer");
+        assert_eq!(events[1]["answer"]["text"], "BTC longs lost 40.");
+        assert_eq!(seen.lock().unwrap().len(), 2);
 
         // Trade review is a separate switch.
         let (st, _, _) = call(
