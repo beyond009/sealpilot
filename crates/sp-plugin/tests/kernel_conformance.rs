@@ -147,6 +147,10 @@ fn clean_manifests_parse_in_the_kernel() {
     }
     assert!(texts.len() >= 3, "expected the example plugins");
     for text in &texts {
+        // Process plugins (plugins-examples/python-stats) are never listed: the kernel must take them, lint not.
+        if kernel::Manifest::parse(text).is_ok_and(|m| m.kind == kernel::PluginKind::Process) {
+            continue;
+        }
         let m = manifest::parse(text).unwrap();
         let d = m.validate(text, Profile::default());
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}\n{text}");

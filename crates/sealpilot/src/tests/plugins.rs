@@ -691,3 +691,5 @@ async fn page_csp_allows_the_plugin_sandbox_only() {
         .unwrap();
     assert!(res.headers().get("content-security-policy").is_some());
 }
+
+mod install;

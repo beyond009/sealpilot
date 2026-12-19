@@ -11,9 +11,12 @@
 //! egress checks (DNS answers must be public addresses, redirects are not followed), the vault, the LLM
 //! gateway's privacy filter, notification limits and event rules all apply exactly as for built-ins.
 //!
-//! Signed `.spx` packages from the market are not handled here yet: [`install_package`] is the seam. It must
-//! verify the signature and digest, unpack into `<data dir>/plugins/installed/<id>/`, and then register the
-//! plugin through [`register_dir`] with trust `Reviewed`.
+//! Signed `.spx` packages are verified and unpacked by [`super::install`], which registers them here through
+//! [`register_package`] (trust from the signer) and records them as [`Source::Package`]: they stay loaded when
+//! developer mode is turned off, and only their `client/` files are served.
+//!
+//! Before the component is loaded, `apply` runs the plugin's `[storage]` migrations under its table namespace
+//! (`ctx.db().migrate`), and refuses to start a plugin [`super::install`] has blocked (revoked).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,8 +29,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use sealpilot_kernel::events::LlmMessage;
 use sealpilot_kernel::{
-    BoxFuture, Ctx, EgressRequest, HookLimits, Kernel, KernelError, Manifest, Notification,
-    NotifyLevel, Plugin, PluginKind, Result, SecretRef, TradeQuery, Trust,
+    BoxFuture, Ctx, EgressRequest, HookLimits, Kernel, KernelError, Manifest, Migration,
+    Notification, NotifyLevel, Plugin, PluginKind, Result, SecretRef, TradeQuery, Trust,
 };
 use sealpilot_wasm_host::{
     bindings::sealpilot::plugin::types::{Dir as WDir, PosSide, Side as WSide},
@@ -62,21 +65,47 @@ pub async fn set_dev_mode(s: &AppState, on: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Where a WASM plugin came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The developer directory (unsigned, developer mode only).
+    Dev,
+    /// A verified `.spx` package (`<data dir>/plugins/installed/<id>/<version>/`).
+    Package,
+}
+
 /// One loaded WASM plugin.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub id: String,
     pub dir: PathBuf,
     pub trust: Trust,
-    /// The directory holds `client.js`.
-    pub client: bool,
+    pub source: Source,
+    /// The browser bundle, relative to `dir` (`client.js` in the developer directory, `client/index.js` in a
+    /// package), when the plugin has one.
+    pub client: Option<String>,
+}
+
+impl Loaded {
+    /// Whether `file` (relative to `dir`) may be served to the browser.
+    pub fn serves(&self, file: &str) -> bool {
+        if file.ends_with(".wasm") || file.ends_with(".toml") {
+            return false;
+        }
+        match self.source {
+            Source::Dev => true,
+            // Only the browser part, never the package, its signature or the migrations.
+            Source::Package => file.starts_with("client/"),
+        }
+    }
 }
 
 /// The WASM host and the plugins loaded into it.
 pub struct DevPlugins {
     pub dir: PathBuf,
     host: OnceLock<Arc<WasmHost>>,
-    ctxs: Arc<Mutex<HashMap<String, Ctx>>>,
+    /// The running plugins' contexts, by id: WASM and process plugins.
+    pub(crate) ctxs: Arc<Mutex<HashMap<String, Ctx>>>,
     loaded: Mutex<Vec<Loaded>>,
 }
 
@@ -143,11 +172,19 @@ impl DevPlugins {
         Ok(out)
     }
 
-    /// Unregisters every developer-mode plugin (their saved state and data stay).
+    /// Forgets a loaded plugin (after the kernel unregistered it) and drops it from the host.
+    pub fn forget(&self, id: &str) {
+        lock(&self.loaded).retain(|l| l.id != id);
+        if let Some(h) = self.host.get() {
+            h.unload(id);
+        }
+    }
+
+    /// Unregisters every developer-directory plugin (their saved state and data stay). Installed packages stay.
     pub async fn unload_all(&self, kernel: &Kernel) {
         let dev: Vec<Loaded> = {
             let mut l = lock(&self.loaded);
-            let (dev, keep) = l.drain(..).partition(|x| x.trust == Trust::Developer);
+            let (dev, keep) = l.drain(..).partition(|x| x.source == Source::Dev);
             *l = keep;
             dev
         };
@@ -162,13 +199,7 @@ impl DevPlugins {
     }
 }
 
-/// Signed package install (`.spx`): not implemented in this phase. See the module docs for the contract.
-#[allow(dead_code)] // The seam for the market install path.
-pub async fn install_package(_s: &AppState, _package: &[u8]) -> anyhow::Result<String> {
-    anyhow::bail!("installing signed packages is not available yet")
-}
-
-/// Registers the plugin in `dir` (`plugin.toml` and one `.wasm`).
+/// Registers the developer-directory plugin in `dir` (`plugin.toml` and one `.wasm`).
 pub async fn register_dir(s: &AppState, dir: &Path, trust: Trust) -> anyhow::Result<String> {
     let mut wasm: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -178,16 +209,15 @@ pub async fn register_dir(s: &AppState, dir: &Path, trust: Trust) -> anyhow::Res
     let [component] = wasm.as_slice() else {
         anyhow::bail!("expected exactly one .wasm file in {}", dir.display());
     };
-    let id = register(s, component, &dir.join("plugin.toml"), dir, trust).await?;
-    Ok(id)
+    register_files(s, component, &dir.join("plugin.toml"), dir, trust).await
 }
 
 async fn register_file(s: &AppState, wasm: &Path, manifest: &Path) -> anyhow::Result<String> {
     let dir = wasm.parent().unwrap_or(Path::new(".")).to_path_buf();
-    register(s, wasm, manifest, &dir, Trust::Developer).await
+    register_files(s, wasm, manifest, &dir, Trust::Developer).await
 }
 
-async fn register(
+async fn register_files(
     s: &AppState,
     wasm: &Path,
     manifest: &Path,
@@ -197,6 +227,104 @@ async fn register(
     let src = std::fs::read_to_string(manifest)
         .map_err(|e| anyhow::anyhow!("{}: {e}", manifest.display()))?;
     let m = Manifest::parse(&src)?;
+    let migrations = match &m.migrations {
+        Some(rel) if dir.join(rel).is_dir() => Migration::load_dir(&dir.join(rel))?,
+        _ => Vec::new(),
+    };
+    let client = (m.client_entry.is_some() && dir.join("client.js").is_file())
+        .then(|| "client.js".to_string());
+    let bytes = std::fs::read(wasm)?;
+    register(
+        s,
+        Parts {
+            manifest: m,
+            wasm: bytes,
+            migrations,
+            dir: dir.to_path_buf(),
+            trust,
+            source: Source::Dev,
+            client,
+        },
+    )
+    .await
+}
+
+/// Registers a verified package from its files (`plugin.toml`, `plugin.wasm`, migrations, `client/`), unpacked
+/// in `dir`. The bytes registered are the verified ones, not re-read from disk.
+pub async fn register_package(
+    s: &AppState,
+    files: &sp_plugin::spx::Files,
+    dir: &Path,
+    trust: Trust,
+) -> anyhow::Result<String> {
+    let text = files
+        .get(sp_plugin::spx::PLUGIN_TOML)
+        .ok_or_else(|| anyhow::anyhow!("plugin.toml is missing"))?;
+    let m = Manifest::parse(std::str::from_utf8(text)?)?;
+    let wasm = files
+        .get(sp_plugin::spx::PLUGIN_WASM)
+        .ok_or_else(|| anyhow::anyhow!("plugin.wasm is missing"))?
+        .clone();
+    let mut migrations = Vec::new();
+    if let Some(rel) = &m.migrations {
+        let prefix = format!("{}/", rel.trim_end_matches('/'));
+        for (path, sql) in files.range(prefix.clone()..) {
+            let Some(file) = path.strip_prefix(&prefix) else {
+                break;
+            };
+            let Some(stem) = file.strip_suffix(".sql") else {
+                continue;
+            };
+            let (num, name) = stem.split_once('_').unwrap_or((stem, ""));
+            let version: i64 = num
+                .parse()
+                .map_err(|_| anyhow::anyhow!("migration file {file}: expected NNNN_name.sql"))?;
+            migrations.push(Migration::new(
+                version,
+                name,
+                String::from_utf8(sql.clone())?,
+            ));
+        }
+        migrations.sort_by_key(|m| m.version);
+    }
+    let client = (m.client_entry.is_some() && files.contains_key(sp_plugin::spx::CLIENT_ENTRY))
+        .then(|| sp_plugin::spx::CLIENT_ENTRY.to_string());
+    register(
+        s,
+        Parts {
+            manifest: m,
+            wasm,
+            migrations,
+            dir: dir.to_path_buf(),
+            trust,
+            source: Source::Package,
+            client,
+        },
+    )
+    .await
+}
+
+/// Everything [`register`] needs.
+struct Parts {
+    manifest: Manifest,
+    wasm: Vec<u8>,
+    migrations: Vec<Migration>,
+    dir: PathBuf,
+    trust: Trust,
+    source: Source,
+    client: Option<String>,
+}
+
+async fn register(s: &AppState, p: Parts) -> anyhow::Result<String> {
+    let Parts {
+        manifest: m,
+        wasm: bytes,
+        migrations,
+        dir,
+        trust,
+        source,
+        client,
+    } = p;
     if m.kind != PluginKind::Wasm {
         anyhow::bail!("{}: kind must be \"wasm\"", m.id);
     }
@@ -205,7 +333,6 @@ async fn register(
     if plugins.find(&m.id).is_some() || s.kernel.manifest(&m.id).is_some() {
         anyhow::bail!("{}: a plugin with this id is already loaded", m.id);
     }
-    let bytes = std::fs::read(wasm)?;
     let report = sealpilot_wasm_host::inspect(&bytes)?;
     let world = match &m.world {
         Some(w) => World::ALL
@@ -231,15 +358,18 @@ async fn register(
         world,
         host,
         ctxs: plugins.ctxs.clone(),
+        migrations: Arc::new(migrations),
+        blocked: s.plug.install.blocked.clone(),
     };
     s.kernel.register(Box::new(plugin), trust).await?;
     lock(&plugins.loaded).push(Loaded {
         id: id.clone(),
-        dir: dir.to_path_buf(),
+        dir,
         trust,
-        client: dir.join("client.js").is_file() && manifest.client_entry.is_some(),
+        source,
+        client: client.filter(|_| manifest.client_entry.is_some()),
     });
-    tracing::info!(plugin = %id, trust = ?trust, "WASM plugin registered");
+    tracing::info!(plugin = %id, trust = ?trust, source = ?source, "WASM plugin registered");
     Ok(id)
 }
 
@@ -250,10 +380,13 @@ pub struct WasmPlugin {
     world: World,
     host: Arc<WasmHost>,
     ctxs: Arc<Mutex<HashMap<String, Ctx>>>,
+    migrations: Arc<Vec<Migration>>,
+    /// Plugin ids that must not start (revoked packages).
+    blocked: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
 }
 
 /// The manifest's grants in the WASM host's grammar. Anything it cannot express is left out (fewer rights).
-fn wasm_grants(m: &Manifest) -> WGrants {
+pub(crate) fn wasm_grants(m: &Manifest) -> WGrants {
     let perms: Vec<String> = m
         .grants
         .iter()
@@ -366,6 +499,21 @@ impl Plugin for WasmPlugin {
     fn apply<'a>(&'a self, ctx: Ctx, config: Value) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let id = self.manifest.id.clone();
+            if self
+                .blocked
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(&id)
+            {
+                return Err(KernelError::Conflict(format!(
+                    "{id} was revoked by the marketplace and cannot run"
+                ))
+                .into());
+            }
+            // The plugin's own tables first, under its namespace; a failing migration stops the start.
+            if !self.migrations.is_empty() {
+                ctx.db().migrate(&self.migrations).await?;
+            }
             let spec = PluginSpec::new(&id)
                 .grants(wasm_grants(self.manifest))
                 .config(config.to_string())
@@ -495,12 +643,18 @@ async fn rpc(host: &WasmHost, id: &str, world: World, method: &str, args: Value)
     }
 }
 
-/// The host imports, served by each plugin's kernel `Ctx`.
+/// The host imports, served by each plugin's kernel `Ctx`. Process plugins use it too (`super::process`).
 pub struct KernelHostApi {
     ctxs: Arc<Mutex<HashMap<String, Ctx>>>,
 }
 
-fn to_plugin_error(e: anyhow::Error) -> PluginError {
+impl KernelHostApi {
+    pub fn new(ctxs: Arc<Mutex<HashMap<String, Ctx>>>) -> KernelHostApi {
+        KernelHostApi { ctxs }
+    }
+}
+
+pub(crate) fn to_plugin_error(e: anyhow::Error) -> PluginError {
     match KernelError::of(&e) {
         Some(KernelError::PermissionDenied { permission, .. }) => {
             PluginError::Denied(permission.clone())
