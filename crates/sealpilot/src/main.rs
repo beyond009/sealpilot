@@ -151,6 +151,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/push/{id}/test", post(push::test))
         .route("/trade/fills", get(history_api::trade_fills))
         .route("/trade/notes", get(journal::list).put(journal::put))
+        .route("/trade/observed-stops", get(journal::observed_stops))
         .route(
             "/journal/tags",
             get(journal::get_tags).put(journal::put_tags),
@@ -1223,6 +1224,26 @@ mod tests {
         .await;
         let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
         assert_eq!(v.as_array().unwrap().len(), 1);
+        // The stop the monitor saw on a watched position.
+        sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (2, 'okx', 'y', 'okx', '', 0)")
+            .execute(&state.db).await.unwrap();
+        let mut lt: sealpilot_core::live::LiveTrip = serde_json::from_value(json!({
+            "key": "k", "account": 2, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "first_seen": 1,
+            "opened_ms": 1, "entry": 100.0, "mark": 100.0, "qty": 1.0, "upl": 0.0, "notional": 100.0, "last_qty": 1.0,
+            "last_upl": 0.0, "max_qty": 1.0, "max_notional": 100.0, "stop_frac": 1.0, "stop_loss": 5.0, "closed_ms": 9
+        })).unwrap();
+        lt.first_stop = Some(95.0);
+        trial::record_cover(&state, &[lt]).await;
+        let (_, v, _) = call(
+            &app,
+            "GET",
+            "/api/trade/observed-stops",
+            json!({}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v[0]["stop_px"], 95.0);
+        assert_eq!(v[0]["dir"], "long");
         // Deleting the account deletes its notes.
         sqlx::query("DELETE FROM accounts WHERE id = 1")
             .execute(&state.db)

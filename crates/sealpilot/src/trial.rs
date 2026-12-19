@@ -116,7 +116,7 @@ async fn stop_cover(s: &AppState) -> Option<StopCover> {
 /// Keep what the monitor saw of the closed positions' stops.
 pub(crate) async fn record_cover(s: &AppState, closed: &[LiveTrip]) {
     for t in closed {
-        let r = sqlx::query("INSERT OR IGNORE INTO trip_stop_cover (account_id, inst, base, dir, opened_ms, first_seen, first_full_ms, closed_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        let r = sqlx::query("INSERT OR IGNORE INTO trip_stop_cover (account_id, inst, base, dir, opened_ms, first_seen, first_full_ms, closed_ms, first_stop_px) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(t.account)
             .bind(&t.inst)
             .bind(&t.base)
@@ -125,6 +125,7 @@ pub(crate) async fn record_cover(s: &AppState, closed: &[LiveTrip]) {
             .bind(t.first_seen)
             .bind(t.first_full_ms)
             .bind(t.closed_ms.unwrap_or_else(now_ms))
+            .bind(t.first_stop)
             .execute(&s.db)
             .await;
         if let Err(e) = r {

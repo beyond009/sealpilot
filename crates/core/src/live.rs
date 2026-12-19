@@ -91,6 +91,10 @@ pub struct LiveTrip {
     /// When stops first covered the whole position (None: not yet). Kept for the trial scorecard.
     #[serde(default)]
     pub first_full_ms: Option<i64>,
+    /// The first stop price seen on the loss side of the entry (the furthest, if several): the
+    /// trade's planned stop unless the user writes another in its notes.
+    #[serde(default)]
+    pub first_stop: Option<f64>,
 }
 
 impl LiveTrip {
@@ -289,6 +293,21 @@ impl Emitter<'_> {
     }
 }
 
+/// Of the stops on the loss side of the entry, the trigger furthest from it.
+pub fn first_loss_stop(dir: Dir, entry: f64, stops: &[&Stop]) -> Option<f64> {
+    let loss_side = stops.iter().map(|s| s.trigger).filter(|&x| {
+        x > 0.0
+            && match dir {
+                Dir::Long => x < entry,
+                Dir::Short => x > entry,
+            }
+    });
+    match dir {
+        Dir::Long => loss_side.reduce(f64::min),
+        Dir::Short => loss_side.reduce(f64::max),
+    }
+}
+
 /// Share of the position covered by stops, and the loss if every stop fills at its trigger.
 pub fn stop_view(dir: Dir, entry: f64, qty: f64, stops: &[&Stop]) -> (f64, f64) {
     let mut frac = 0.0;
@@ -354,6 +373,7 @@ pub fn evaluate(
                 stop_loss: 0.0,
                 closed_ms: None,
                 first_full_ms: None,
+                first_stop: None,
             }
         });
         if let Some(o) = p.opened_ms {
@@ -365,6 +385,7 @@ pub fn evaluate(
                 t.last_qty = p.qty;
                 t.max_notional = p.notional;
                 t.first_full_ms = None;
+                t.first_stop = None;
             }
         }
         t.entry = p.entry;
@@ -416,6 +437,13 @@ pub fn evaluate(
         t.stop_loss = loss;
         if frac >= 0.99 && t.first_full_ms.is_none() {
             t.first_full_ms = Some(now);
+        }
+        if t.first_stop.is_none() {
+            t.first_stop = first_loss_stop(
+                t.dir,
+                t.entry,
+                by_trip.get(k).map(Vec::as_slice).unwrap_or(&[]),
+            );
         }
         total_risk += loss;
         let age = now - t.opened_ms;
@@ -1213,6 +1241,46 @@ mod tests {
         assert!(a.is_empty(), "not before the reminder interval");
         let (a, _) = evaluate(&mut st, &snap(T0 + 67 * MINUTE, p, vec![]), &r, &names());
         assert_eq!(rules(&a), ["no_stop"]);
+    }
+
+    #[test]
+    fn first_loss_side_stop_is_kept_until_close() {
+        let r = RuleSettings::default();
+        let mut st = LiveState::default();
+        let inst = "BTC-USDT-SWAP";
+        let p = vec![pos(1, inst, Dir::Long, 1.0, 0.0, Some(T0))];
+        evaluate(&mut st, &snap(T0 + MINUTE, p.clone(), vec![]), &r, &names());
+        // A stop above the entry (locking profit) is not a planned stop; the furthest loss-side one is.
+        let stops = vec![
+            stop(1, inst, Dir::Long, 101.0, 0.3),
+            stop(1, inst, Dir::Long, 97.0, 0.3),
+            stop(1, inst, Dir::Long, 95.0, 0.4),
+        ];
+        evaluate(
+            &mut st,
+            &snap(T0 + 2 * MINUTE, p.clone(), stops),
+            &r,
+            &names(),
+        );
+        // Moving the stop later does not change it.
+        let moved = vec![stop(1, inst, Dir::Long, 99.0, 1.0)];
+        evaluate(&mut st, &snap(T0 + 3 * MINUTE, p, moved), &r, &names());
+        let (_, closed) = evaluate(
+            &mut st,
+            &snap(T0 + 4 * MINUTE, vec![], vec![]),
+            &r,
+            &names(),
+        );
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].first_stop, Some(95.0));
+    }
+
+    #[test]
+    fn short_stop_is_above_the_entry() {
+        let a = stop(1, "X", Dir::Short, 103.0, 1.0);
+        let b = stop(1, "X", Dir::Short, 98.0, 1.0);
+        assert_eq!(first_loss_stop(Dir::Short, 100.0, &[&a, &b]), Some(103.0));
+        assert_eq!(first_loss_stop(Dir::Short, 100.0, &[&b]), None);
     }
 
     #[test]

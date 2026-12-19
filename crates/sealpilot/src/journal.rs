@@ -149,6 +149,39 @@ pub async fn put(
     Ok(Json(Some(saved)))
 }
 
+#[derive(Debug, Serialize)]
+pub struct ObservedStop {
+    pub account_id: i64,
+    pub base: String,
+    pub dir: String,
+    /// Open time as the exchange reported it on the live position (the trade's may differ a little).
+    pub opened_ms: i64,
+    pub stop_px: f64,
+}
+
+/// The first loss-side stop the monitor saw on each position it watched.
+pub async fn observed_stops(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<Vec<ObservedStop>>, ApiError> {
+    let rows: Vec<(i64, String, String, i64, f64)> = sqlx::query_as(
+        "SELECT account_id, base, dir, opened_ms, first_stop_px FROM trip_stop_cover WHERE first_stop_px IS NOT NULL",
+    )
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(account_id, base, dir, opened_ms, stop_px)| ObservedStop {
+                account_id,
+                base,
+                dir,
+                opened_ms,
+                stop_px,
+            })
+            .collect(),
+    ))
+}
+
 async fn load_tags(s: &AppState) -> Result<TagSettings, ApiError> {
     let v: Option<String> =
         sqlx::query_scalar("SELECT value FROM settings WHERE key = 'journal_tags'")
