@@ -1,0 +1,106 @@
+/* @sealpilot/ui components. Plain CSS on the tokens in tokens.css; every class is prefixed sp-
+   so the sheet can sit next to the app's own styles without clashes. Plugin frames get this
+   sheet injected by the host. */
+
+/* A plugin frame's document (set by the sandbox runtime). */
+.sp-frame { margin: 0; background: transparent; color: var(--text); font: var(--font-size)/var(--line-height) var(--font-sans);
+  -webkit-font-smoothing: antialiased; }
+.sp-frame *, .sp-frame *::before, .sp-frame *::after { box-sizing: border-box; }
+
+/* Card */
+.sp-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px;
+  display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); color: var(--text); min-width: 0; }
+.sp-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sp-card-title { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.015em; }
+.sp-card-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.sp-card-actions { display: flex; align-items: center; gap: 6px; }
+.sp-card.sp-flush { padding: 6px 8px; }
+
+/* Button */
+.sp-btn { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 18px;
+  font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; border: 0; border-radius: var(--radius-sm); color: #fff;
+  background: var(--accent); transition: filter 0.12s, background-color 0.12s, color 0.12s, box-shadow 0.12s; }
+.sp-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.sp-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.sp-btn:disabled { opacity: 0.55; cursor: default; }
+.sp-btn.sp-secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
+.sp-btn.sp-secondary:hover:not(:disabled) { filter: none; border-color: color-mix(in srgb, var(--muted) 40%, var(--line)); }
+.sp-btn.sp-danger { background: var(--danger); }
+.sp-btn.sp-link { background: none; color: var(--accent); height: auto; padding: 4px 8px; font-weight: 550; }
+.sp-btn.sp-link:hover:not(:disabled) { filter: none; text-decoration: underline; text-underline-offset: 3px; }
+.sp-btn.sp-small { height: 30px; padding: 0 12px; font-size: 13px; }
+
+/* Chip */
+.sp-chip { display: inline-block; font-size: 12px; font-weight: 500; padding: 2px 9px; border-radius: 999px; background: var(--card-2);
+  border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.sp-chip.sp-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.sp-chip.sp-ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); }
+.sp-chip.sp-pos { color: var(--pos); border-color: color-mix(in srgb, var(--pos) 40%, transparent); background: color-mix(in srgb, var(--pos) 10%, transparent); }
+.sp-chip.sp-neg { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 40%, transparent); background: color-mix(in srgb, var(--neg) 10%, transparent); }
+.sp-chip.sp-flag { color: var(--flag-ink); border-color: transparent; background: var(--flag); font-weight: 600; }
+
+/* Stat */
+.sp-stat { min-width: 0; }
+.sp-stat-label { font-size: 12.5px; font-weight: 550; color: var(--muted); }
+.sp-stat-value { margin-top: 6px; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-stat-sub { margin-top: 4px; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.sp-stat.sp-pos .sp-stat-value { color: var(--pos); }
+.sp-stat.sp-neg .sp-stat-value { color: var(--neg); }
+.sp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+
+/* Table */
+.sp-table-wrap { overflow-x: auto; }
+.sp-table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sp-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 9px 10px; border-bottom: 1px solid var(--line);
+  vertical-align: bottom; white-space: nowrap; }
+.sp-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sp-table tr:last-child td { border-bottom: 0; }
+.sp-table tbody tr:hover td { background: color-mix(in srgb, var(--card-2) 70%, transparent); }
+.sp-table .sp-r { text-align: right; }
+
+/* Empty */
+.sp-empty { padding: 40px 20px; text-align: center; color: var(--muted); background: var(--card); border: 1px dashed var(--line); border-radius: var(--radius); }
+.sp-empty-title { margin: 0 0 4px; font-size: 15px; font-weight: 650; color: var(--text); }
+
+/* Field */
+.sp-field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 550; color: var(--muted); }
+.sp-field-hint { font-weight: 450; color: var(--faint); }
+.sp-field-error { font-weight: 550; color: var(--danger); }
+.sp-input { font: inherit; font-size: 14px; color: var(--text); background: var(--input-bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  height: 38px; padding: 0 12px; transition: border-color 0.12s, box-shadow 0.12s; }
+.sp-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.sp-input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* Text helpers */
+.sp-muted { color: var(--muted); }
+.sp-small { font-size: 12.5px; }
+.sp-pos { color: var(--pos); }
+.sp-neg { color: var(--neg); }
+
+/* ---------- Host pieces (rendered by @sealpilot/plugin-client's host, never inside a frame) ---------- */
+.sp-plugin-failed { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 13px; color: var(--muted);
+  background: var(--card); border: 1px dashed color-mix(in srgb, var(--danger) 45%, var(--line)); border-radius: var(--radius); }
+.sp-plugin-failed b { color: var(--text); font-weight: 600; }
+.sp-plugin-frame { display: block; width: 100%; border: 0; background: transparent; }
+.sp-plugin-loading { height: 48px; border-radius: var(--radius); background: color-mix(in srgb, var(--card-2) 60%, transparent); }
+
+.sp-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px;
+  background: color-mix(in srgb, #000 40%, transparent); }
+.sp-dialog { width: min(460px, 100%); max-height: calc(100vh - 40px); overflow: auto; background: var(--card); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.28); font: var(--font-size)/var(--line-height) var(--font-sans); }
+.sp-dialog-from { font-size: 12px; color: var(--faint); }
+.sp-dialog-from b { color: var(--muted); font-weight: 600; }
+.sp-dialog h2 { margin: 0; font-size: 18px; letter-spacing: -0.015em; }
+.sp-dialog p { margin: 0; }
+.sp-dialog-host { font-size: 20px; font-weight: 700; word-break: break-all; }
+.sp-dialog-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.sp-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+.sp-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 1001; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.sp-toast { padding: 10px 14px; border-radius: var(--radius-sm); background: var(--card); color: var(--text); border: 1px solid var(--line);
+  border-left: 3px solid var(--accent); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13.5px; }
+.sp-toast.sp-ok { border-left-color: var(--ok); }
+.sp-toast.sp-warn { border-left-color: var(--warn); }
+.sp-toast.sp-error { border-left-color: var(--danger); }
+.sp-toast-from { display: block; font-size: 11.5px; color: var(--faint); }

@@ -1,0 +1,74 @@
+/* @sealpilot/ui design tokens. The values are the ones in web/src/styles.css; keep the two in step.
+   Names are shared with the app's stylesheets and with plugin frames: keep them stable.
+   Theme: follows the system unless the root carries data-theme="light" or data-theme="dark"
+   (plugin frames always get an explicit data-theme pushed by the host). */
+:root {
+  color-scheme: light dark;
+  --bg: #eef2f1;
+  --side: #e5ebea;
+  --card: #f8faf9;
+  --card-2: #e6eceb;
+  --text: #0e1b24;
+  --muted: #4e6170;
+  --faint: #7d8e99;
+  --line: #cfd9da;
+  --accent: #1f6fb8;
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+  --danger: #c0392f;
+  --ok: #1f7a4d;
+  --warn: #9a6a00;
+  --pos: #1f6fb8;
+  --neg: #c9423a;
+  --series-1: var(--pos);
+  --flag: #e8c547;
+  --flag-ink: #0e1b24;
+  --input-bg: var(--card);
+  --radius: 10px;
+  --radius-sm: 7px;
+  --shadow: none;
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
+  --cond: 72%;
+  --font-sans: "Archivo Variable", "Archivo", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-size: 15px;
+  --line-height: 1.55;
+}
+:root[data-theme="light"] { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1b24;
+    --side: #0a151c;
+    --card: #15262f;
+    --card-2: #1b303a;
+    --text: #dce6e8;
+    --muted: #8fa3ad;
+    --faint: #62798a;
+    --line: #22394a;
+    --accent: #5ea3e6;
+    --danger: #ec6a60;
+    --ok: #5cc98d;
+    --warn: #e3b341;
+    --pos: #4f9ae4;
+    --neg: #e8605a;
+    --flag-ink: #0a151c;
+    --input-bg: #0d141d;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1b24;
+  --side: #0a151c;
+  --card: #15262f;
+  --card-2: #1b303a;
+  --text: #dce6e8;
+  --muted: #8fa3ad;
+  --faint: #62798a;
+  --line: #22394a;
+  --accent: #5ea3e6;
+  --danger: #ec6a60;
+  --ok: #5cc98d;
+  --warn: #e3b341;
+  --pos: #4f9ae4;
+  --neg: #e8605a;
+  --flag-ink: #0a151c;
+  --input-bg: #0d141d;
+}
