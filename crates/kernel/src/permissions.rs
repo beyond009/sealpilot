@@ -18,9 +18,10 @@ pub const READ_OBJECTS: &[&str] = &[
     "rules",
     "accounts",
     "accounts.labels",
+    "alerts",
 ];
 /// Objects that `write:` may name.
-pub const WRITE_OBJECTS: &[&str] = &["rules", "notes", "plans"];
+pub const WRITE_OBJECTS: &[&str] = &["rules", "notes", "plans", "alerts"];
 /// UI slots v1 (RFC §8).
 pub const UI_SLOTS: &[&str] = &[
     "nav.page",

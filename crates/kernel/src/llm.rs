@@ -12,6 +12,10 @@ use serde_json::Value;
 use crate::ctx::{lock, Ctx};
 use crate::error::{KernelError, Result};
 use crate::events::{LlmMessage, LlmRequest};
+use crate::llm_route::{
+    FilteredTools, KernelLlmHttp, LlmAnswer, LlmChat, LlmFailure, LlmFeature, LlmMeter, LlmToolDef,
+    LlmTools, Meter, NoLlmTools,
+};
 use crate::permissions::Permission;
 
 /// A model's reply.
@@ -272,13 +276,43 @@ impl LlmGateway {
         self.prepare(messages, tools).await
     }
 
+    /// One request, no tool rounds. With the app's [`LlmPolicy`](crate::LlmPolicy) it goes to the configured
+    /// provider; otherwise to the [`LlmBackend`].
     pub async fn complete(
         &self,
         messages: Vec<LlmMessage>,
         tools: Vec<Value>,
     ) -> Result<LlmResponse> {
-        let req = self.prepare(messages, tools).await?;
         let k = self.ctx.kernel()?;
+        if k.llm_policy.is_some() {
+            let defs = tools
+                .iter()
+                .filter_map(|t| {
+                    Some(LlmToolDef {
+                        name: t.get("name")?.as_str()?.to_string(),
+                        description: t
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        schema: t.get("parameters").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect();
+            let chat = LlmChat {
+                messages,
+                tools: defs,
+                max_steps: 1,
+            };
+            let (ans, model) = self.chat_inner(chat, &NoLlmTools).await?;
+            return Ok(LlmResponse {
+                text: ans.text,
+                model: Some(model),
+                tool_calls: vec![],
+                usage: Some(serde_json::json!(ans.usage)),
+            });
+        }
+        let req = self.prepare(messages, tools).await?;
         let backend = k
             .llm
             .clone()
@@ -294,14 +328,147 @@ impl LlmGateway {
         messages: Vec<LlmMessage>,
         tools: Vec<Value>,
     ) -> Result<BoxStream<'static, Result<String>>> {
-        let req = self.prepare(messages, tools).await?;
         let k = self.ctx.kernel()?;
+        if k.llm_policy.is_some() {
+            let r = self.complete(messages, tools).await?;
+            return Ok(Box::pin(futures_util::stream::iter([Ok(r.text)])));
+        }
+        let req = self.prepare(messages, tools).await?;
         let backend = k
             .llm
             .clone()
             .ok_or_else(|| KernelError::Unavailable("no model is configured".into()))?;
         self.ctx.allow("llm:use");
         backend.stream(&req).await
+    }
+
+    /// A chat with tools through the configured provider: `llm:use`, the hourly limit, the waterfall and the
+    /// privacy filter (last) on the request; labels and secrets filtered out of every tool result; the
+    /// owner's daily limit and usage accounting. Errors carry an [`LlmFailure`] when the model or the
+    /// settings are the reason.
+    pub async fn chat(&self, chat: LlmChat, tools: &dyn LlmTools) -> Result<LlmAnswer> {
+        self.chat_inner(chat, tools).await.map(|(a, _)| a)
+    }
+
+    async fn chat_inner(&self, chat: LlmChat, tools: &dyn LlmTools) -> Result<(LlmAnswer, String)> {
+        self.ctx.require(&Permission::LlmUse)?;
+        let k = self.ctx.kernel()?;
+        let policy = k
+            .llm_policy
+            .clone()
+            .ok_or_else(|| KernelError::Unavailable("no model is configured".into()))?;
+        let route = policy
+            .route(self.ctx.id())
+            .await
+            .map_err(LlmFailure::NotReady)?;
+        let defs: Vec<Value> = chat
+            .tools
+            .iter()
+            .map(|t| serde_json::json!({"name": t.name, "description": t.description, "parameters": t.schema}))
+            .collect();
+        let req = self.prepare(chat.messages, defs).await?;
+        let filtered = LlmChat {
+            messages: req.messages,
+            tools: req
+                .tools
+                .into_iter()
+                .zip(chat.tools)
+                .map(|(v, t)| LlmToolDef {
+                    name: t.name,
+                    description: v
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    schema: v.get("parameters").cloned().unwrap_or(t.schema),
+                })
+                .collect(),
+            max_steps: chat.max_steps.max(1),
+        };
+        let (provider, plugin) = k.llm_provider(&route.provider).ok_or_else(|| {
+            LlmFailure::NotReady(format!(
+                "the model provider plugin llm.{} is off: turn it on in Plugins",
+                route.provider
+            ))
+        })?;
+        let http = KernelLlmHttp::new(k.clone(), plugin, &route.conn)?;
+        let meter = Meter::new(route.daily_left);
+        let runner = FilteredTools {
+            inner: tools,
+            labels: k.labels.labels(),
+        };
+        let stopper = StopCheck {
+            meter: &meter,
+            tools: &runner,
+        };
+        self.ctx.allow("llm:use");
+        let r = provider
+            .chat(&route.conn, &filtered, &runner, &stopper, &http)
+            .await;
+        let used = meter.take();
+        if !used.is_empty() {
+            policy.record(self.ctx.id(), &route.conn.model, &used).await;
+        }
+        r.map(|a| (a, route.conn.model.clone()))
+    }
+
+    /// Whether this plugin's feature can run now, and with which model; `Err` says why not.
+    pub async fn ready(&self) -> std::result::Result<String, String> {
+        if !self.ctx.grants().has(&Permission::LlmUse) {
+            return Err("this plugin may not use the model".into());
+        }
+        let k = self.ctx.kernel().map_err(|e| e.to_string())?;
+        let policy = k
+            .llm_policy
+            .clone()
+            .ok_or_else(|| "no model is configured".to_string())?;
+        let route = policy.route(self.ctx.id()).await?;
+        if k.llm_provider(&route.provider).is_none() {
+            return Err(format!(
+                "the model provider plugin llm.{} is off: turn it on in Plugins",
+                route.provider
+            ));
+        }
+        Ok(route.conn.model)
+    }
+
+    /// This plugin's feature switch and settings in the owner's AI settings.
+    pub async fn feature(&self) -> Result<LlmFeature> {
+        self.ctx.require(&Permission::LlmUse)?;
+        let k = self.ctx.kernel()?;
+        Ok(match &k.llm_policy {
+            Some(p) => p.feature(self.ctx.id()).await,
+            None => LlmFeature::default(),
+        })
+    }
+
+    /// Turns this plugin's feature on or off (the owner did, in the plugin's settings section).
+    pub async fn set_feature(&self, on: bool, settings: Value) -> Result<LlmFeature> {
+        self.ctx.require(&Permission::LlmUse)?;
+        let k = self.ctx.kernel()?;
+        let p = k
+            .llm_policy
+            .clone()
+            .ok_or_else(|| KernelError::Unavailable("no model is configured".into()))?;
+        p.set_feature(self.ctx.id(), on, settings).await
+    }
+}
+
+/// The daily limit, then the tool runner's stop check (a closed page), before each request.
+struct StopCheck<'a> {
+    meter: &'a Meter,
+    tools: &'a FilteredTools<'a>,
+}
+
+impl LlmMeter for StopCheck<'_> {
+    fn gate(&self) -> std::result::Result<(), String> {
+        if self.tools.stopped() {
+            return Err("stopped".into());
+        }
+        self.meter.gate()
+    }
+    fn record(&self, usage: crate::llm_route::LlmUsage) {
+        self.meter.record(usage)
     }
 }
 

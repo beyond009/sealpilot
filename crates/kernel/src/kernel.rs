@@ -129,6 +129,11 @@ pub struct KernelConfig {
     pub trades: Option<Arc<dyn TradeStore>>,
     /// The app's accounts; plugins read them through `Ctx::accounts`.
     pub accounts: Option<Arc<dyn AccountStore>>,
+    /// The owner's AI settings: which `llm` provider and connection serve each plugin. With it,
+    /// `Ctx::llm` goes to the `llm.*` provider plugins instead of `llm`.
+    pub llm_policy: Option<Arc<dyn crate::llm_route::LlmPolicy>>,
+    /// Notes, plans, rules, alerts and the live view; plugins read them through `Ctx::journal`.
+    pub journal: Option<Arc<dyn crate::journal::JournalStore>>,
 }
 
 impl KernelConfig {
@@ -149,6 +154,8 @@ impl KernelConfig {
             autostart: true,
             trades: None,
             accounts: None,
+            llm_policy: None,
+            journal: None,
         }
     }
 }
@@ -237,6 +244,8 @@ pub struct Kernel {
     pub(crate) auth: Arc<dyn AuthCheck>,
     pub(crate) trades: Option<Arc<dyn TradeStore>>,
     pub(crate) accounts: Option<Arc<dyn AccountStore>>,
+    pub(crate) llm_policy: Option<Arc<dyn crate::llm_route::LlmPolicy>>,
+    pub(crate) journal: Option<Arc<dyn crate::journal::JournalStore>>,
     reconcile: Arc<Notify>,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
@@ -279,6 +288,8 @@ impl Kernel {
             auth: cfg.auth,
             trades: cfg.trades,
             accounts: cfg.accounts,
+            llm_policy: cfg.llm_policy,
+            journal: cfg.journal,
             reconcile: Arc::new(Notify::new()),
             tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),
@@ -850,6 +861,11 @@ impl Kernel {
             self.reconcile_locked().await;
         }
         removed
+    }
+
+    /// Every provider of a service, by name (the app's and the plugins').
+    pub fn services_of<S: ?Sized + Service>(&self) -> Vec<(String, Arc<S>)> {
+        self.services.all::<S>()
     }
 
     /// The default provider of a service, for the app.

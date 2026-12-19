@@ -442,6 +442,8 @@ pub struct TestKernelBuilder {
     memory: bool,
     trades: Option<Arc<dyn crate::stores::TradeStore>>,
     accounts: Option<Arc<dyn crate::stores::AccountStore>>,
+    llm_policy: Option<Arc<dyn crate::llm_route::LlmPolicy>>,
+    journal: Option<Arc<dyn crate::journal::JournalStore>>,
 }
 
 /// Starts building a test kernel: no built-ins, everyone signed in, short timeouts, autostart on.
@@ -461,6 +463,8 @@ pub fn test_kernel() -> TestKernelBuilder {
         sealer: None,
         trades: None,
         accounts: None,
+        llm_policy: None,
+        journal: None,
     }
 }
 
@@ -499,6 +503,16 @@ impl TestKernelBuilder {
     /// The app's account store, read by plugins through `Ctx::accounts`.
     pub fn accounts(mut self, a: Arc<dyn crate::stores::AccountStore>) -> Self {
         self.accounts = Some(a);
+        self
+    }
+    /// The owner's AI settings; with it, `ctx.llm()` goes to `llm` provider services.
+    pub fn llm_policy(mut self, p: Arc<dyn crate::llm_route::LlmPolicy>) -> Self {
+        self.llm_policy = Some(p);
+        self
+    }
+    /// The app's journal store, read through `Ctx::journal`.
+    pub fn journal(mut self, j: Arc<dyn crate::journal::JournalStore>) -> Self {
+        self.journal = Some(j);
         self
     }
     /// Use an in-memory database instead of a temp file.
@@ -542,6 +556,8 @@ impl TestKernelBuilder {
         cfg.autostart = self.autostart;
         cfg.trades = self.trades;
         cfg.accounts = self.accounts;
+        cfg.llm_policy = self.llm_policy;
+        cfg.journal = self.journal;
         let kernel = Kernel::start(cfg).await?;
         Ok(TestKernel {
             kernel,

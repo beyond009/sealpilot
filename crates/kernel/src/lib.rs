@@ -16,8 +16,11 @@ mod egress;
 mod error;
 pub mod events;
 mod http;
+pub mod journal;
 mod kernel;
+mod legacy;
 mod llm;
+pub mod llm_route;
 mod manifest;
 mod notify;
 mod permissions;
@@ -42,12 +45,22 @@ pub use egress::{
 };
 pub use error::{KernelError, Result};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
+pub use journal::{
+    AlertQuery, AlertRecord, Journal, JournalStore, LiveView, LiveViewPosition, NoteRecord,
+    StopRecord, StopSource,
+};
 pub use kernel::{
     validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent,
 };
+pub use legacy::LegacySetting;
 pub use llm::{
     privacy_filter, scan_secrets, strip_labels, LabelSource, LlmBackend, LlmGateway, LlmResponse,
     StaticLabels, LABEL_MASK,
+};
+pub use llm_route::{
+    llm_origin, provider_for, LlmAnswer, LlmChat, LlmConnection, LlmFailure, LlmFeature, LlmHttp,
+    LlmHttpRequest, LlmHttpResponse, LlmKey, LlmKeyAt, LlmMeter, LlmPolicy, LlmProvider, LlmRoute,
+    LlmToolDef, LlmTools, LlmUsage, NoLlmTools,
 };
 pub use manifest::{
     table_prefix, valid_adopted_table, valid_rpc_method, validate_id, EventDecls, EventRef, Inject,
@@ -61,9 +74,9 @@ pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInf
 pub use smtp::{SmtpClient, SmtpRequest, Sourced};
 pub use storage::{check_sql, check_sql_in, Kv, Migration, Namespace, PluginDb, SqlMode};
 pub use stores::{
-    trade_scope, AccountInfo, AccountStore, Accounts, FillQuery, FillRecord, HealthDayRecord,
-    HealthSend, HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord,
-    MAX_ROWS, TRADE_EVENTS,
+    trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore, DailyNote,
+    FillQuery, FillRecord, HealthDayRecord, HealthSend, HealthStore, LivePosition, Locale,
+    TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS, TRADE_EVENTS,
 };
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
