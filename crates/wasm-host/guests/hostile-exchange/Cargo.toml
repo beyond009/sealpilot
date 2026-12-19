@@ -1,0 +1,13 @@
+[package]
+name = "hostile-exchange"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+sealpilot-plugin = { workspace = true }
