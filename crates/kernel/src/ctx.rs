@@ -754,6 +754,15 @@ impl Ctx {
         )
     }
 
+    /// The time now, ms since the epoch, from the app's clock (`KernelConfig::clock`). Plugins read the time here
+    /// rather than from the system, so the app (or a test) decides what "now" is.
+    pub fn now_ms(&self) -> i64 {
+        match self.kernel.upgrade() {
+            Some(k) => (k.clock)(),
+            None => crate::kernel::system_clock(),
+        }
+    }
+
     /// The plugin's audit trail.
     pub fn audit(&self) -> Audit {
         Audit::new(self.clone())

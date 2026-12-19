@@ -95,6 +95,11 @@ updates. There is no telemetry.
 Open an issue, or for anything sensitive use GitHub's private vulnerability
 reporting on this repository. See [docs/security.md](docs/security.md).
 
+### Maintainers
+
+Setting up this repository from the template, the signing key and the
+published index: [docs/go-live.md](docs/go-live.md).
+
 ## 中文
 
 [SealPilot](https://github.com/beyond009/sealpilot)（自托管加密货币交易日志）的

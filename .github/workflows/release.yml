@@ -7,6 +7,9 @@ on:
 
 jobs:
   linux-x86_64:
+    permissions:
+      contents: write # for the GitHub Release on tags
+      actions: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +25,20 @@ jobs:
           cp target/release/sealpilot out/
           strip out/sealpilot
           (cd out && sha256sum sealpilot > sealpilot.sha256)
+          echo "$GITHUB_SHA" > out/COMMIT
+      # scripts/deploy.sh has the server download this artifact and checks
+      # sealpilot.sha256 and COMMIT inside it.
       - uses: actions/upload-artifact@v4
         with:
           name: sealpilot-linux-x86_64
           path: out/
           retention-days: 30
+      - name: GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp out/sealpilot sealpilot-linux-x86_64
+          sed 's/  sealpilot$/  sealpilot-linux-x86_64/' out/sealpilot.sha256 > sealpilot-linux-x86_64.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            sealpilot-linux-x86_64 sealpilot-linux-x86_64.sha256

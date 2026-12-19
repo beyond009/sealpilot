@@ -593,10 +593,36 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 /* Accounts: card actions a little smaller, so Remove stays on the row. */
 .acct-actions button.secondary, .acct-actions .secondary-like { height: 32px; padding: 0 12px; font-size: 13px; }
 .acct-actions button.link.danger { padding: 4px 6px; font-size: 13px; }
-/* Trial reads like the other log pages. */
-.trial .table-card { overflow-x: auto; }
-
 /* No rules engine is on (Live banner, Rules page). */
 .card.no-engine { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
 .card.no-engine p { margin: 0 0 8px; }
 .banner.no-engine b { margin-right: 4px; }
+
+/* ---- Phone widths (390px and less) ---- */
+@media (max-width: 640px) {
+  /* The top bar: brand and the language/sign-out buttons on one line, the pages under them as an icon row
+     that wraps instead of running off the screen. Names stay for screen readers. */
+  .side { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
+  .side nav { order: 3; flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 2px; }
+  .side .nav-group { display: contents; }
+  .side .nav-group::before { display: none; }
+  .side nav button.nav-item { justify-content: center; padding: 0; gap: 0; }
+  .side nav button.nav-item span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* Segmented tabs wrap onto a second line rather than widening the page. */
+  .seg { flex-wrap: wrap; max-width: 100%; }
+  .ai-head .seg button { flex: 1 1 auto; }
+  /* Tables marked .reflow: one block per row, its first cells as the heading and the rest as label and value. */
+  table.reflow, table.reflow tbody { display: block; }
+  table.reflow thead { display: none; }
+  table.reflow tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; padding: 12px 2px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+  table.reflow td { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; padding: 0; border: 0; white-space: normal; }
+  table.reflow td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  table.reflow td.reflow-head:first-child { display: block; font-weight: 600; }
+  table.reflow td.reflow-head + td.reflow-head { display: block; text-align: right; }
+  table.reflow tr.detail-row { display: block; padding: 0; }
+  table.reflow tr.detail-row > td { display: block; }
+}
+
+/* Quiet footer under the Plugins page: third-party licences. */
+.app-foot { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--faint); }
+.app-foot a { color: var(--muted); }

@@ -641,7 +641,6 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
     });
     let mut seen = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    // Until acme.stats's trade.closed (rules.core's browser part hears the trades first).
     while !seen.contains("[account] c") {
         let frame = tokio::time::timeout_at(deadline, body.frame())
             .await
@@ -658,15 +657,18 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
         "no browser plugin listens to it: {seen}"
     );
     assert!(!seen.contains("MY-PRIVATE-LABEL"), "{seen}");
-    // Account 2 is outside acme.stats's grant. (rules.core's browser part may hear it: rules.core listens to
-    // trade.closed@1 with an unfiltered read:trades.)
-    for frame in seen.lines().filter(|l| l.contains("OTHER-ACCOUNT")) {
-        assert!(
-            !frame.contains("acme.stats"),
-            "outside acme.stats's grant: {frame}"
-        );
+    // acme.stats's grant covers account 1 only: the account-2 event may reach plugins that read every
+    // account (rules.core's page), never acme.stats.
+    let frames: Vec<&str> = seen.lines().filter(|l| l.starts_with("data:")).collect();
+    for f in frames.iter().filter(|f| f.contains("OTHER-ACCOUNT")) {
+        assert!(!f.contains("acme.stats"), "outside acme.stats's grant: {f}");
     }
-    assert!(seen.contains("\"to\":[\"acme.stats\""), "{seen}");
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.contains("[account] c") && f.contains("\"acme.stats\"")),
+        "{seen}"
+    );
     assert!(seen.contains("[account] c"), "{seen}");
 
     // Developer mode off: the plugins are gone.

@@ -11,6 +11,9 @@ pub(crate) static SETTINGS_ROWS: &[(&str, &str)] = &[
     ("mcp.server", "mcp"),
     // The local day the weekly review last went out.
     ("ai.weekly", "last_weekly_day"),
+    // When a rule limit the trial scorecard reads last changed. The app writes it when the rules are saved;
+    // `sealpilot.trial` only reads it.
+    ("sealpilot.trial", "rule_thresholds_changed_at"),
     // The owner's own tags and the preset tags they hid.
     ("journal.notes", "journal_tags"),
 ];

@@ -3999,11 +3999,13 @@ dependencies = [
  "sealpilot-kernel",
  "sealpilot-notify",
  "sealpilot-plugin-ai-all",
+ "sealpilot-plugin-bench",
  "sealpilot-plugin-health-ios-shortcut",
  "sealpilot-plugin-journal-notes",
  "sealpilot-plugin-journal-plans",
  "sealpilot-plugin-rules-core",
  "sealpilot-plugin-rules-custom",
+ "sealpilot-plugin-trial",
  "sealpilot-wasm-host",
  "semver",
  "serde",
@@ -4300,6 +4302,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealpilot-plugin-bench"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "schemars",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [
@@ -4547,6 +4566,26 @@ dependencies = [
  "rquickjs",
  "sealpilot-kernel",
  "sealpilot-rules",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-trial"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "sealpilot-plugin-bench",
  "serde",
  "serde_json",
  "sqlx",

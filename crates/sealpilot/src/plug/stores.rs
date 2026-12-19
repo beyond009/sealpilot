@@ -112,6 +112,40 @@ impl TradeStore for AppTrades {
         Ok(out)
     }
 
+    /// The stored trip JSON (with the app's own fields such as `facts`), oldest open first, as
+    /// `sync::load_all_trips` reads it. Instrument and direction filters apply in memory.
+    async fn trips_json(&self, q: &TradeQuery) -> Result<Vec<(i64, serde_json::Value)>> {
+        let s = self.cell.get()?;
+        let mut b = QueryBuilder::new("SELECT account_id, data FROM trips");
+        filters(&mut b, q, "closed_ms");
+        b.push(" ORDER BY opened_ms");
+        let rows: Vec<(i64, String)> = b.build_query_as().fetch_all(&s.db).await?;
+        let mut out = Vec::new();
+        for (account, data) in rows {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&data) else {
+                continue;
+            };
+            let Ok(trip) = serde_json::from_value::<Trip>(v.clone()) else {
+                continue;
+            };
+            if q.matches(
+                account,
+                &trip.inst,
+                &trip.base,
+                Some(trip.dir),
+                trip.closed_ms,
+            ) {
+                out.push((account, v));
+            }
+        }
+        // The newest `cap` (by open time), as the kernel's wrapper keeps them.
+        let cap = q.cap();
+        if out.len() > cap {
+            out.drain(..out.len() - cap);
+        }
+        Ok(out)
+    }
+
     async fn fills(&self, q: &FillQuery) -> Result<Vec<FillRecord>> {
         let s = self.cell.get()?;
         let names = labels(&s.db).await?;

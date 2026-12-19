@@ -26,6 +26,8 @@ sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortc
 sealpilot-plugin-journal-notes = { path = "../../plugins/journal-notes" }
 sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
+sealpilot-plugin-trial = { path = "../../plugins/trial" }
+sealpilot-plugin-bench = { path = "../../plugins/bench" }
 sealpilot-plugin-rules-core = { path = "../../plugins/rules-core" }
 sealpilot-plugin-rules-custom = { path = "../../plugins/rules-custom" }
 async-trait.workspace = true

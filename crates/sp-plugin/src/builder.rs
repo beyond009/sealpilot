@@ -206,29 +206,54 @@ fn componentize(module: &[u8], out: &Path, wasm_tools: &str) -> Result<()> {
 
 /// Build `client/` with npm when it has a package.json: `npm ci --ignore-scripts`
 /// then `npm run build`, which must write `client/dist/index.js`.
+///
+/// Without `client/package-lock.json` (a fresh `sp-plugin new --client`),
+/// `npm install --ignore-scripts` runs first and creates it; the lockfile must
+/// then be committed, because the marketplace builds the bundle with `npm ci`.
 pub fn build_client(dir: &Path) -> Result<()> {
     let client = dir.join("client");
     if !client.join("package.json").is_file() {
         return Ok(());
     }
-    ensure!(
-        client.join("package-lock.json").is_file(),
-        "client/package-lock.json is required for a reproducible bundle"
-    );
-    run(
-        Command::new("npm")
-            .current_dir(&client)
-            .args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
-            .env("SOURCE_DATE_EPOCH", "0"),
-        "npm ci",
-    )?;
-    run(
-        Command::new("npm")
-            .current_dir(&client)
-            .args(["run", "build"])
-            .env("SOURCE_DATE_EPOCH", "0"),
-        "npm run build",
-    )?;
+    let npm = |args: &[&str], what: &str| {
+        run(
+            Command::new("npm")
+                .current_dir(&client)
+                .args(args)
+                .env("SOURCE_DATE_EPOCH", "0"),
+            what,
+        )
+        .map_err(|e| {
+            if e.chain().any(|c| {
+                c.downcast_ref::<std::io::Error>()
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+            }) {
+                anyhow!("npm not found: install Node.js and npm, or pass --skip-client")
+            } else {
+                e
+            }
+        })
+    };
+    if client.join("package-lock.json").is_file() {
+        npm(
+            &["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+            "npm ci",
+        )?;
+    } else {
+        eprintln!(
+            "client/package-lock.json not found: running `npm install` to create it.\n\
+             Commit client/package-lock.json: the marketplace builds the bundle with `npm ci`."
+        );
+        npm(
+            &["install", "--ignore-scripts", "--no-audit", "--no-fund"],
+            "npm install",
+        )?;
+        ensure!(
+            client.join("package-lock.json").is_file(),
+            "npm install did not write client/package-lock.json"
+        );
+    }
+    npm(&["run", "build"], "npm run build")?;
     ensure!(
         client.join("dist").join("index.js").is_file(),
         "npm run build did not write client/dist/index.js"

@@ -1,13 +1,13 @@
 # Kernel additions for the `notify.*` plugins (P2)
 
-Every change this branch makes to `crates/kernel`, measured against `plugins` after the app integration was
-merged. All of them add to what is there. No existing public signature changed. The merged `[storage] adopt`
+What `crates/kernel` gained so that notification channels could become plugins (RFC 0001, phase P2). All of it
+was added on top of the existing kernel: no existing public signature changed. The merged `[storage] adopt`
 and ownership map (`kernel_table_owner`) are reused, and row-level ownership is layered on top of them.
 
 ## Why the kernel had to grow
 
 Channel secrets are a bot token in a URL path, a whole webhook URL, a JSON body field, a bearer key, an SMTP
-password, and a VAPID signing key. Before this branch the kernel could only attach a secret as a header, and
+password, and a VAPID signing key. Before these additions the kernel could only attach a secret as a header, and
 plugins could only reach secrets under `exchange/` and `llm/`. Without kernel help, a channel plugin would have
 to read its secrets itself. Then nothing would stop it logging them, sending them to another host, or reading
 another kind's rows. So the kernel now does it:
@@ -56,7 +56,7 @@ another kind's rows. So the kernel now does it:
 - A secret URL cannot be pointed at another host. `Url` and `PathSegment` are placed before the `net` check, so
   the final host must be on the manifest's list.
 
-## Known limits, and how they were closed (branch plug-harden)
+## Known limits, and how they were closed
 
 - *Was:* the catalog of adoptable tables listed each kind's public and secret fields in kernel code, so a new
   channel kind needed a kernel change. *Now:* the kernel keeps only the table rules (`channels` by `kind`,

@@ -149,7 +149,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         {v.trips.length === 0 ? (
           <p className="muted">{t("noPositions")}</p>
         ) : (
-          <table>
+          <table className="reflow">
             <thead>
               <tr>
                 <th>{t("inst")}</th>
@@ -173,19 +173,19 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                 return (
                   <Fragment key={p.key}>
                   <tr id={`plan-${pid}`}>
-                    <td className="nowrap">
+                    <td className="nowrap reflow-head">
                       {p.base} <span className="muted small">{label(p.account)}</span>
                     </td>
-                    <td><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
-                    <td className="r">{money(p.notional).replace("+", "")}</td>
-                    <td className="r">{price(p.entry)}</td>
-                    <td className="r">{price(p.mark)}</td>
-                    <td className={`r strong ${tone(p.upl)}`}>{money(p.upl)}</td>
-                    <td className="r">{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
-                    <td className="r">{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
-                    <td className="r nowrap">{holdText(now - p.opened_ms, lang)}</td>
+                    <td className="reflow-head"><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
+                    <td className="r" data-label={t("size")}>{money(p.notional).replace("+", "")}</td>
+                    <td className="r" data-label={t("entry")}>{price(p.entry)}</td>
+                    <td className="r" data-label={t("mark")}>{price(p.mark)}</td>
+                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}>{money(p.upl)}</td>
+                    <td className="r" data-label={t("stopCover")}>{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
+                    <td className="r" data-label={t("lossAtStop")}>{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
+                    <td className="r nowrap" data-label={t("hold")}>{holdText(now - p.opened_ms, lang)}</td>
                     {journal.plansOn && (
-                    <td className="nowrap">
+                    <td className="nowrap" data-label={t("planCol")}>
                       <button type="button" className={hasPlan ? "link" : "link plan-missing"} aria-expanded={planOpen === pid} onClick={() => setPlanOpen(planOpen === pid ? null : pid)}>
                         {hasPlan ? t("planEdit") : t("planWrite")}
                       </button>
@@ -214,7 +214,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         {v.orders.length === 0 ? (
           <p className="muted">{t("noOrders")}</p>
         ) : (
-          <table>
+          <table className="reflow">
             <thead>
               <tr>
                 <th>{t("inst")}</th>
@@ -227,16 +227,16 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
             <tbody>
               {v.orders.map((o) => (
                 <tr key={`${o.account}-${o.id}`}>
-                  <td className="nowrap">
+                  <td className="nowrap reflow-head">
                     {o.inst} <span className="muted small">{label(o.account)}</span>
                   </td>
-                  <td className="nowrap">
+                  <td className="nowrap reflow-head">
                     {o.side}
                     {o.reduce_only && <span className="muted small"> · {t("reduceOnly")}</span>}
                   </td>
-                  <td>{o.kind}</td>
-                  <td className="r">{o.px ? price(o.px, 6) : "—"}</td>
-                  <td className="r">{o.qty}</td>
+                  <td data-label={t("type")}>{o.kind}</td>
+                  <td className="r" data-label={t("price")}>{o.px ? price(o.px, 6) : "—"}</td>
+                  <td className="r" data-label={t("qty")}>{o.qty}</td>
                 </tr>
               ))}
             </tbody>
