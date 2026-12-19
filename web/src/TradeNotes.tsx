@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { errorText } from "./api";
+import { errorText, type TripRow } from "./api";
+import { money, price } from "./format";
 import { useT } from "./i18n";
-import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, isPreset, noteId, type Journal } from "./journal";
+import { MAX_NOTE_LENGTH, MAX_TAG_LENGTH, MAX_TAGS_PER_TRADE, PRESET_TAGS, formatR, isPreset, noteId, riskOf, type Journal } from "./journal";
 import "./journal.css";
 
 export function useTagLabel() {
@@ -10,11 +11,16 @@ export function useTagLabel() {
 }
 
 /** The writing part of an open trade: followed the plan or not, tags, and a free note. */
-export function TradeNotes({ journal, account, tradeKey }: { journal: Journal; account: number; tradeKey: string }) {
+export function TradeNotes({ journal, trip }: { journal: Journal; trip: TripRow }) {
+  const account = trip.account_id;
+  const tradeKey = trip.key;
   const t = useT();
   const label = useTagLabel();
   const id = noteId(account, tradeKey);
-  const note = journal.notes.get(id) ?? { account_id: account, key: tradeKey, note: "", tags: [], plan: null };
+  const note = journal.notes.get(id) ?? { account_id: account, key: tradeKey, note: "", tags: [], plan: null, stop: null };
+  // The box keeps what is typed; the note gets a stop only when it reads as a price above zero.
+  const [stopText, setStopText] = useState(note.stop ? String(note.stop) : "");
+  const risk = riskOf(trip, note.stop);
   const state = journal.saveState[id] ?? "idle";
   const [text, setText] = useState("");
   const [managing, setManaging] = useState(false);
@@ -64,6 +70,36 @@ export function TradeNotes({ journal, account, tradeKey }: { journal: Journal; a
         </button>
       </div>
       {managing && <TagManager journal={journal} />}
+      <div className="stop-field">
+        <label className="stop-label">
+          <span>{t("notesStop")}</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            placeholder={t("notesStopPlaceholder", { px: price(trip.entry_px) })}
+            value={stopText}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setStopText(raw);
+              const v = Number(raw);
+              change((n) => ({ ...n, stop: raw.trim() && v > 0 ? v : null }));
+            }}
+          />
+        </label>
+        <span className="stop-result">
+          {!risk ? (
+            t("notesStopHint")
+          ) : risk.wrongSide ? (
+            <span className="warn">{t(trip.dir === "long" ? "notesStopWrongLong" : "notesStopWrongShort")}</span>
+          ) : (
+            <>
+              {t("notesStopRisk", { risk: money(-risk.risk) })} <b className="fig">{risk.r === null ? "—" : formatR(risk.r)}</b>
+            </>
+          )}
+        </span>
+      </div>
       <textarea
         aria-label={t("notesTitle")}
         value={note.note}

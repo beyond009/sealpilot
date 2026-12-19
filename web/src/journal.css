@@ -26,3 +26,9 @@
 .trip-tags { display: block; color: var(--muted); font-size: 12px; max-width: 16em; white-space: normal; line-height: 1.4; }
 .note-mark { color: var(--muted); font-size: 12px; margin-left: 4px; }
 .plan-line { color: var(--muted); font-size: 14px; }
+.stop-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13.5px; color: var(--muted); }
+.stop-label { flex-direction: row; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 450; }
+.stop-label input { height: 30px; width: 170px; font-size: 13.5px; }
+.stop-result .fig { color: var(--text); font-weight: 600; }
+.stop-result .warn { color: var(--danger); }
+td .r-sub { font-weight: 450; }

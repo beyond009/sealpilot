@@ -3,7 +3,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 
-export type TripNote = { account_id: number; key: string; note: string; tags: string[]; plan: boolean | null; updated_at?: number };
+export type TripNote = { account_id: number; key: string; note: string; tags: string[]; plan: boolean | null; stop?: number | null; updated_at?: number };
+
+/**
+ * What the planned stop risked, and the trade's result in R (net ÷ that risk). The risk is the
+ * largest size held times the distance from the average entry to the stop. A stop on the wrong side
+ * of the entry gives `wrongSide` and no R.
+ */
+export function riskOf(trip: { dir: "long" | "short"; entry_px: number; notional: number; net: number }, stop: number | null | undefined) {
+  if (!stop || !(stop > 0) || !(trip.entry_px > 0)) return null;
+  const wrongSide = trip.dir === "long" ? stop >= trip.entry_px : stop <= trip.entry_px;
+  if (wrongSide) return { wrongSide, risk: 0, r: null };
+  const risk = (trip.notional * Math.abs(trip.entry_px - stop)) / trip.entry_px;
+  return { wrongSide, risk, r: risk > 0 ? trip.net / risk : null };
+}
+export const formatR = (r: number) => `${r > 0 ? "+" : r < 0 ? "−" : ""}${Math.abs(r).toFixed(2)}R`;
 export type TagSettings = { tags: string[]; hidden_presets: string[] };
 
 /** Preset tags (named in i18n as tag_<id>); the user can hide any and add their own. */
@@ -59,10 +73,10 @@ export function useJournal() {
     (account: number, key: string, update: (n: TripNote) => TripNote) => {
       const id = noteId(account, key);
       setNotes((prev) => {
-        const before = prev.get(id) ?? { account_id: account, key, note: "", tags: [], plan: null };
+        const before = prev.get(id) ?? { account_id: account, key, note: "", tags: [], plan: null, stop: null };
         const after = update(before);
         const next = new Map(prev);
-        if (isReviewed(after)) next.set(id, after);
+        if (isReviewed(after) || after.stop) next.set(id, after);
         else next.delete(id);
         const old = pending.current.get(id);
         if (old) clearTimeout(old.timer);

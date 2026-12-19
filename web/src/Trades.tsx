@@ -6,7 +6,7 @@ import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { TradeDetail, useAiView } from "./Ai";
-import { isReviewed, noteId, useJournal } from "./journal";
+import { formatR, isReviewed, noteId, riskOf, useJournal } from "./journal";
 import { TradeNotes, useTagLabel } from "./TradeNotes";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
@@ -85,6 +85,8 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     const xs = shown.filter((r) => journal.notes.get(noteId(r.account_id, r.key))?.plan === v);
     return { n: xs.length, net: xs.reduce((s, r) => s + r.net, 0) };
   };
+  const withR = shown.map((r) => riskOf(r, journal.notes.get(noteId(r.account_id, r.key))?.stop)?.r).filter((x): x is number => x != null);
+  const sumR = withR.reduce((s, x) => s + x, 0);
   const planYes = byPlan(true);
   const planNo = byPlan(false);
   const usedTags = [...new Set([...journal.shownTags, ...[...journal.notes.values()].flatMap((n) => n.tags)])];
@@ -104,6 +106,15 @@ export function Trades({ accounts }: { accounts: Account[] }) {
               ynet: <b className="fig">{money(planYes.net)}</b>,
               nn: <b className="fig">{String(planNo.n)}</b>,
               nnet: <b className="fig">{money(planNo.net)}</b>,
+            })}
+          </p>
+        )}
+        {withR.length > 0 && (
+          <p className="plan-line">
+            {rich(t("notesRLine"), {
+              n: <b className="fig">{String(withR.length)}</b>,
+              sum: <b className="fig">{formatR(sumR)}</b>,
+              avg: <b className="fig">{formatR(sumR / withR.length)}</b>,
             })}
           </p>
         )}
@@ -194,7 +205,13 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                   {money(r.fee)}
                   <span className="sub">{money(r.funding)}</span>
                 </td>
-                <td className={`r strong ${tone(r.net)}`}>{money(r.net)}</td>
+                <td className={`r strong ${tone(r.net)}`}>
+                  {money(r.net)}
+                  {(() => {
+                    const x = riskOf(r, n?.stop)?.r;
+                    return x == null ? null : <span className="sub r-sub">{formatR(x)}</span>;
+                  })()}
+                </td>
                 <td className="rules-cell">
                   {r.liquidated && <RuleFlag strong>{t("liquidated")}</RuleFlag>}
                   {r.rules
@@ -216,7 +233,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                           <Suspense fallback={<p className="muted small">…</p>}>
                             <TradeChart trip={r} marks={marks} />
                           </Suspense>
-                          <TradeNotes journal={journal} account={r.account_id} tradeKey={r.key} />
+                          <TradeNotes journal={journal} trip={r} />
                         </>
                       )}
                     />
