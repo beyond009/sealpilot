@@ -708,3 +708,8 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .acct-actions button.link.danger { padding: 4px 6px; font-size: 13px; }
 /* Trial reads like the other log pages. */
 .trial .table-card { overflow-x: auto; }
+
+/* No rules engine is on (Live banner, Rules page). */
+.card.no-engine { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
+.card.no-engine p { margin: 0 0 8px; }
+.banner.no-engine b { margin-right: 4px; }

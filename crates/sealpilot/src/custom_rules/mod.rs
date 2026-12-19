@@ -186,6 +186,12 @@ struct LiveResult {
     out: Result<engine::RunOut, String>,
 }
 
+/// Keeps the monitor's last snapshot for the replay test's "current account" mode (the monitor calls this once
+/// `rules.custom` runs the rules; see docs/rfc/notes/rules-wiring.md).
+pub fn remember(snap: &Snapshot) {
+    *LAST.lock().expect("last snapshot") = Some(snap.clone());
+}
+
 /// Run the enabled rules on this check. Called by the monitor after the built-in rules; returns the
 /// alerts to send and records their keys in `ls.sent`.
 pub async fn run_live(
@@ -194,7 +200,7 @@ pub async fn run_live(
     ls: &mut LiveState,
     rules: &RuleSettings,
 ) -> Vec<Alert> {
-    *LAST.lock().expect("last snapshot") = Some(snap.clone());
+    remember(snap);
     let rows: Vec<RuleRow> = match sqlx::query_as(
         "SELECT id, name, source, state, failures FROM custom_rules WHERE enabled = 1 ORDER BY id",
     )

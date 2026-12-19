@@ -524,6 +524,8 @@ export function pluginRoute(method: string, path: string, q: URLSearchParams, b:
     const r = rpc && demo.feature && method === "POST" ? featureRpc(demo, rpc[1], b, env) : undefined;
     return r !== undefined ? r : demo.route?.(`${method} ${own[2]}`, q, b, env);
   }
+  // The running rules engines (the server's rules::active_engines).
+  if (key === "GET /rules/engines") return { active: plugins.filter((p) => p.enabled && p.id.startsWith("rules.")).map((p) => p.id) };
   if (key === "GET /kernel/plugins")
     return { plugins: devMode ? plugins : plugins.filter((p) => p.trust !== "developer"), services: [{ kind: "health", name: "ios-shortcut", provider: "health.ios-shortcut" }], dev_mode: devMode, rejected: [] };
   if (key === "GET /kernel/client-plugins")

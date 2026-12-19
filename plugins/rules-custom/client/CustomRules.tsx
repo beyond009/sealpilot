@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText } from "./api";
-import { dateTime } from "./format";
-import { useLang } from "./i18n";
-import "./customrules.css";
+import { api, errorText } from "../../../web/src/api";
+import { dateTime } from "../../../web/src/format";
+import { useHostEnv } from "@sealpilot/plugin-client";
 
 type Rule = {
   id: number;
@@ -151,7 +150,7 @@ const PROMPT = {
 };
 
 export function CustomRules() {
-  const lang = useLang();
+  const lang = (useHostEnv().lang as "en" | "zh");
   const T = TEXT[lang];
   const f = (s: string, v: Record<string, string | number>) => Object.entries(v).reduce((a, [k, x]) => a.split(`{${k}}`).join(String(x)), s);
   const [rules, setRules] = useState<Rule[]>([]);
