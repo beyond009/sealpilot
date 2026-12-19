@@ -10,9 +10,9 @@ changed as below. Nothing in `monitor.rs` was edited on this branch. Everything 
 | Pure engine | `plugins/rules-core/engine` (`sealpilot-rules`) | `check_pass`, `on_close`, `on_stream`, `tag_rules`, `RuleSettings`, `Message` (+ `key()`, `params()`, `from_parts`, `set_account`), `render`, `rule_name`, `severity`. `sealpilot-core` re-exports all of it, so today's paths are unchanged. |
 | Data plane | `sealpilot_core::live::{track, advance, Tracked}` | `evaluate` = `track` → `check_pass` → `advance`. `track` updates the trips and stop cover and keeps `last_qty`/`last_upl` from the previous pass; `advance` moves them on. |
 | `rules.core` | `plugins/rules-core` | Listens to `live.pass@1`, `trade.closed@1` and `account.event@1`, emits `rule.broken@1` (masked account names, `alert_key`, `ts`, `detail` = Message JSON, `msg_key`, `params`). Its memory (sent keys, last win, daily stop) is in its KV. Provides `rules:core`. |
-| `rules.custom` | `plugins/rules-custom` | Runs the enabled JavaScript rules on `live.pass@1` (table `custom_rules`, adopted), emits `rule.broken@1` (`custom`). Provides `rules:custom`. |
+| `rules.custom` | `plugins/rules-custom` | Runs the enabled JavaScript rules on `live.pass@1` (table `custom_rules`, adopted), emits `rule.broken@1` (`custom`). Provides `rules:custom`. Owns creating, editing and testing the rules (`/api/p/rules.custom/{rules,rules/{id},test,spec}`; the app's `/api/custom-rules` paths forward there). Its trades carry the add counts (`TripRecord.adds`, filled by the app's `TradeStore`). |
 | App helpers | `crates/sealpilot/src/plug/rules_sink.rs` | `pass_of`, `live_pass`, `stream_event`, `account_event`, `alert_of`, `store_and_send`, `spawn`. |
-| Guard | `GET /api/rules/engines` | `rules::active_engines`; the Live page shows a "no rules engine" banner when it is empty. |
+| Guard | `GET /api/rules/engines` | `rules::active_engines`; the Live and Rules pages warn when it is empty ("no rules engine") and when only `rules.custom` is on ("the built-in rules are off"). |
 
 The golden harness proves the monitor path (`cargo test -p sealpilot golden`, unchanged except for
 `after/alerts.json`, which gained the additive `msg_key`/`params` of the alert list). `rules-core`'s test
@@ -59,9 +59,10 @@ ls.closed.retain(|c| closed_ms - c.closed_ms < 8 * DAY);
 
 ### 3. `check()`: custom rules and rule events
 
-- **Stop calling** `crate::custom_rules::run_live(...)`. `rules.custom` runs them on `live.pass@1`. (`run_live`
-  also kept the last snapshot for the custom-rule replay test's "current account" mode: call
-  `custom_rules::remember(&snap)` or keep only the `LAST` line of it.)
+- **Stop calling** `crate::custom_rules::run_live(...)`. `rules.custom` runs them on `live.pass@1`. Nothing else
+  is needed for the replay test: it is `rules.custom`'s route now (`/api/p/rules.custom/test`, the old
+  `/api/custom-rules/*` paths forward to the plugin), and its "current account" mode uses the last `live.pass@1`
+  the plugin heard (until the first one, the monitor's last view). `custom_rules::remember` is gone.
 - **Stop calling** `crate::plug::emit::rules(state, &alerts, &names)`: the engines emit `rule.broken@1` themselves.
 - `send(state, &rules, alerts)` stays for what is left in `alerts`: the trial's `equity_floor` (owned by the trial
   session) and nothing else.

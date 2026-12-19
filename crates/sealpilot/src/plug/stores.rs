@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use sealpilot_kernel::events::{Dir, Side, Trip};
 use sealpilot_kernel::{
-    AccountInfo, AccountStore, FillQuery, FillRecord, LivePosition, Locale, Result, TradeQuery,
-    TradeStore, TripRecord,
+    AccountInfo, AccountStore, AddCounts, FillQuery, FillRecord, LivePosition, Locale, Result,
+    TradeQuery, TradeStore, TripRecord,
 };
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
@@ -57,6 +57,19 @@ fn base_of(inst: &str) -> String {
         .to_string()
 }
 
+/// The add counts of a stored trip (the app's `Trip.facts`, from its fills); None without fills.
+fn adds_of(data: &str) -> Option<AddCounts> {
+    #[derive(serde::Deserialize)]
+    struct Stored {
+        facts: Option<sealpilot_core::trips::FillFacts>,
+    }
+    let f = serde_json::from_str::<Stored>(data).ok()?.facts?;
+    Some(AddCounts {
+        adds: f.adds,
+        adds_to_loser: f.adds_loser,
+    })
+}
+
 #[async_trait]
 impl TradeStore for AppTrades {
     async fn trips(&self, q: &TradeQuery) -> Result<Vec<TripRecord>> {
@@ -76,6 +89,7 @@ impl TradeStore for AppTrades {
             let Ok(trip) = serde_json::from_str::<Trip>(&data) else {
                 continue;
             };
+            let adds = adds_of(&data);
             if !q.matches(
                 account,
                 &trip.inst,
@@ -89,6 +103,7 @@ impl TradeStore for AppTrades {
                 account,
                 account_label: names.get(&account).cloned().unwrap_or_default(),
                 trip,
+                adds,
             });
             if out.len() >= cap {
                 break;
@@ -264,4 +279,24 @@ pub fn offset_label(min: i32) -> String {
     let sign = if min < 0 { '-' } else { '+' };
     let m = min.abs();
     format!("UTC{sign}{:02}:{:02}", m / 60, m % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_counts_come_from_the_trips_fills() {
+        let with = r#"{"key":"k","facts":{"fills":4,"orders":4,"taker_share":0.5,"adds":3,"adds_loser":2}}"#;
+        assert_eq!(
+            adds_of(with),
+            Some(AddCounts {
+                adds: 3,
+                adds_to_loser: 2
+            })
+        );
+        assert_eq!(adds_of(r#"{"key":"k","facts":null}"#), None);
+        assert_eq!(adds_of(r#"{"key":"k"}"#), None);
+        assert_eq!(adds_of("not json"), None);
+    }
 }

@@ -125,7 +125,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/settings/tz", axum::routing::put(api::put_browser_zone))
         .route(
             "/custom-rules",
-            get(custom_rules::list).post(custom_rules::create),
+            get(custom_rules::rules_alias).post(custom_rules::rules_alias),
         )
         .route("/trial", get(trial::get).post(trial::create))
         .route(
@@ -133,11 +133,12 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(trial::get_one).put(trial::update).delete(trial::remove),
         )
         .route("/trial/{id}/end", post(trial::end))
-        .route("/custom-rules/spec", get(custom_rules::spec))
-        .route("/custom-rules/test", post(custom_rules::test))
+        // rules.custom's old addresses.
+        .route("/custom-rules/spec", get(custom_rules::spec_alias))
+        .route("/custom-rules/test", post(custom_rules::test_alias))
         .route(
             "/custom-rules/{id}",
-            axum::routing::put(custom_rules::update).delete(custom_rules::remove),
+            axum::routing::put(custom_rules::rule_alias).delete(custom_rules::rule_alias),
         )
         .route("/channels", get(api::list_channels).post(api::add_channel))
         .route(
