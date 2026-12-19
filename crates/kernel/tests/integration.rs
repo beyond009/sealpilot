@@ -246,6 +246,8 @@ async fn tapped_events_follow_each_plugins_grants() {
             account: a,
             key: format!("k{a}"),
             trip: trip("k", 5),
+            history_key: None,
+            reported: None,
         })
         .await
         .unwrap();

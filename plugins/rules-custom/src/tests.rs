@@ -1,8 +1,6 @@
 use super::*;
 use sealpilot_kernel::events::{Dir, LiveTrip};
-use sealpilot_kernel::journal::{
-    AlertQuery, AlertRecord, JournalStore, LiveView, NoteRecord, StopRecord,
-};
+use sealpilot_kernel::journal::{AlertQuery, AlertRecord, JournalStore, LiveView, StopRecord};
 use sealpilot_kernel::stores::{
     AccountInfo, AccountStore, FillQuery, FillRecord, LivePosition, TradeStore, TripRecord,
 };
@@ -15,9 +13,6 @@ struct Stores;
 
 #[async_trait]
 impl JournalStore for Stores {
-    async fn notes(&self) -> Result<Vec<NoteRecord>> {
-        Ok(Vec::new())
-    }
     async fn stops(&self) -> Result<Vec<StopRecord>> {
         Ok(Vec::new())
     }
