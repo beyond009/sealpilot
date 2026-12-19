@@ -1,0 +1,18 @@
+id = "acme.stats"
+name = { zh = "交易统计", en = "Trade statistics" }
+description = { zh = "胜率、盈亏比、回撤等统计，并提供 HTTP 接口。", en = "Win rate, profit factor, drawdown and more, also served over HTTP." }
+version = "0.1.0"
+api = "1"
+kind = "wasm"
+world = "analyzer"
+default = "off"
+license = "MIT"
+repository = "https://github.com/example/acme-stats"
+
+[permissions]
+read = ["trades"]
+routes = ["api"]
+
+[events]
+listen = ["trade.closed@1"]
+emit = []

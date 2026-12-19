@@ -1,0 +1,622 @@
+/// SealPilot WASM plugin interface (RFC 0001, section 10).
+///
+/// A plugin is a WebAssembly component that targets one of the five plugin
+/// worlds at the bottom of this file: `analyzer`, `channel`,
+/// `exchange-adapter`, `rule-engine` or `ai-tool`. The host links no WASI at
+/// all: the interfaces below are the plugin's whole view of the outside world.
+///
+/// Rules every plugin can rely on:
+///
+/// - Every call runs in a fresh instance. The host calls `lifecycle.init` with
+///   the plugin's configuration first, then the requested export. Nothing in
+///   linear memory survives between calls; use `kv` for state.
+/// - Every host import is checked against the permissions the owner granted
+///   (RFC 0001, section 5). Calling an import without its permission is a
+///   manifest violation: the call traps and counts as a plugin failure.
+/// - Runtime problems (a missing key, a refused address, an upstream error)
+///   come back as `error` values and do not trap.
+/// - A call has a wall-clock deadline (2 s by default) and a memory cap
+///   (64 MiB by default). Return values and HTTP bodies have size caps.
+/// - There is no order-placing API, and there never will be.
+///
+/// Versioning: the package follows semver. Additive changes bump the minor
+/// version; the host refuses components built against an unknown version.
+package sealpilot:plugin@0.1.0;
+
+/// Data types shared by every interface.
+interface types {
+    /// An error crossing the plugin boundary, in either direction.
+    ///
+    /// The string is a human-readable message. It is logged and may be shown
+    /// to the owner, so it must not contain secrets.
+    variant error {
+        /// The operation is not allowed for this plugin or this input, for
+        /// example an egress address that resolves to a private network.
+        denied(string),
+        /// The input was malformed: bad JSON, a bad URL, an unknown field.
+        invalid(string),
+        /// The thing asked for does not exist.
+        not-found(string),
+        /// A size, count or rate limit was hit.
+        limit(string),
+        /// An upstream service (exchange, model provider, HTTP server) failed
+        /// or is unreachable. Retrying later may help.
+        unavailable(string),
+        /// Anything else.
+        internal(string),
+    }
+
+    /// Order side of a fill.
+    enum side {
+        buy,
+        sell,
+    }
+
+    /// Position side reported by the exchange: `both` in one-way mode,
+    /// `long` or `short` in hedge mode.
+    enum pos-side {
+        both,
+        long,
+        short,
+    }
+
+    /// Direction of a round trip or a position.
+    enum dir {
+        long,
+        short,
+    }
+
+    /// One execution reported by an exchange.
+    record fill {
+        /// Account id as the kernel knows it. Labels are replaced by opaque
+        /// ids unless the plugin holds `read:accounts.labels`.
+        account: string,
+        /// Instrument, for example `BTC-USDT-SWAP`.
+        inst: string,
+        /// Execution time, Unix milliseconds.
+        ts-ms: s64,
+        side: side,
+        pos-side: pos-side,
+        /// Execution price.
+        px: f64,
+        /// Base-asset quantity.
+        qty: f64,
+        /// Signed fee in USD; a cost is negative.
+        fee: f64,
+        /// Realized PnL reported by the exchange for this fill, USD.
+        realized: f64,
+        /// True when the fill provided liquidity.
+        maker: bool,
+        /// Exchange trade id.
+        trade-id: string,
+        /// Exchange order id.
+        order-id: string,
+    }
+
+    /// A closed round trip: a position from flat back to flat.
+    record trade {
+        /// Account id (see `fill.account`).
+        account: string,
+        /// Stable id of the trip inside its account.
+        key: string,
+        /// Instrument.
+        inst: string,
+        /// Base asset, for example `BTC`.
+        base: string,
+        dir: dir,
+        /// Open time, Unix milliseconds (an estimate when `carried`).
+        opened-ms: s64,
+        /// Close time, Unix milliseconds.
+        closed-ms: s64,
+        /// Average entry price.
+        entry-px: f64,
+        /// Average exit price.
+        exit-px: f64,
+        /// Largest size held, base asset.
+        max-qty: f64,
+        /// `max-qty` times the entry price, USD.
+        notional: f64,
+        /// PnL before fees and funding, USD.
+        gross: f64,
+        /// Fees including liquidation fees, USD; a cost is negative.
+        fee: f64,
+        /// Funding paid or received, USD.
+        funding: f64,
+        /// `gross + fee + funding`, USD.
+        net: f64,
+        /// The trip ended in a liquidation.
+        liquidated: bool,
+        /// The trip opened before the data starts; entry figures are estimates.
+        carried: bool,
+        /// Leverage when known.
+        leverage: option<f64>,
+    }
+
+    /// An open position.
+    record position {
+        /// Account id (see `fill.account`).
+        account: string,
+        inst: string,
+        base: string,
+        dir: dir,
+        /// Size, base asset, always positive.
+        qty: f64,
+        /// Average entry price.
+        avg-px: f64,
+        /// Unrealized PnL, USD.
+        upl: f64,
+        /// Leverage when known.
+        leverage: option<f64>,
+        /// Open time, Unix milliseconds, when known.
+        opened-ms: option<s64>,
+    }
+
+    /// An event delivered to `lifecycle.on-event` (RFC 0001, section 6).
+    record event-envelope {
+        /// Event type without the version, for example `trade.closed`.
+        name: string,
+        /// Event schema version, for example `1` for `trade.closed@1`.
+        version: u32,
+        /// Position in the durable event log; absent for transient events.
+        seq: option<u64>,
+        /// When the event was emitted, Unix milliseconds.
+        ts-ms: s64,
+        /// The event payload as JSON. Its shape is fixed by `name@version`.
+        payload: string,
+    }
+
+    /// HTTP header list. Names are compared case-insensitively.
+    type headers = list<tuple<string, string>>;
+
+    /// HTTP request method.
+    enum method {
+        get,
+        head,
+        post,
+        put,
+        patch,
+        delete,
+    }
+
+    /// An HTTP request.
+    ///
+    /// For `http.fetch` the `url` is absolute and must be `https`. For
+    /// `routes.handle` it is the path and query below the plugin's mount
+    /// point, for example `/stats?days=30`.
+    record http-request {
+        method: method,
+        url: string,
+        headers: headers,
+        body: list<u8>,
+    }
+
+    /// An HTTP response.
+    record http-response {
+        status: u16,
+        headers: headers,
+        body: list<u8>,
+    }
+
+    /// How urgent a notification is.
+    enum severity {
+        info,
+        warn,
+        critical,
+    }
+
+    /// A message for the owner.
+    record notification {
+        /// One line, plain text.
+        title: string,
+        /// Plain text; channels may render simple Markdown.
+        body: string,
+        severity: severity,
+        /// Optional link into the SealPilot UI or elsewhere.
+        link: option<string>,
+        /// Optional grouping key; channels may collapse messages that share it.
+        tag: option<string>,
+    }
+}
+
+/// Logging into the kernel log. Always allowed.
+interface log {
+    /// Log level.
+    enum level {
+        trace,
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    /// Writes one line to the kernel log, tagged with the plugin id.
+    ///
+    /// Messages over 4 KiB are truncated. Lines past the per-call budget
+    /// (256 by default) are dropped.
+    write: func(level: level, message: string);
+}
+
+/// Host-supplied time. There is no WASI clock. Always allowed.
+interface clock {
+    /// Wall-clock time, Unix milliseconds.
+    now-ms: func() -> s64;
+}
+
+/// Read access to the trade data plane. Needs `read:trades`.
+interface trades {
+    use types.{trade, fill, dir, error};
+
+    /// Selects trades or fills. Empty or absent fields do not filter.
+    record filter {
+        /// Restrict to these account ids. When the grant is
+        /// `read:trades{accounts=[..]}`, asking for any other account is
+        /// denied, and an empty list means every granted account.
+        accounts: list<string>,
+        /// Exact instrument.
+        inst: option<string>,
+        /// Base asset.
+        base: option<string>,
+        /// Trade direction; ignored by `fills`.
+        dir: option<dir>,
+        /// Inclusive lower bound, Unix milliseconds (close time for trades,
+        /// execution time for fills).
+        from-ms: option<s64>,
+        /// Exclusive upper bound, Unix milliseconds.
+        to-ms: option<s64>,
+        /// At most this many rows. The host caps it at 10 000.
+        limit: option<u32>,
+    }
+
+    /// Closed round trips that match `filter`, newest first.
+    query: func(filter: filter) -> result<list<trade>, error>;
+
+    /// Fills that match `filter`, newest first.
+    fills: func(filter: filter) -> result<list<fill>, error>;
+}
+
+/// A small key-value store private to the plugin. Always allowed; the kernel
+/// namespaces keys by plugin id.
+interface kv {
+    use types.{error};
+
+    /// Returns the value under `key`, if any.
+    get: func(key: string) -> result<option<list<u8>>, error>;
+
+    /// Stores `value` under `key`. Keys are at most 256 bytes and values at
+    /// most 64 KiB by default.
+    set: func(key: string, value: list<u8>) -> result<_, error>;
+
+    /// Removes `key`. Removing a missing key is not an error.
+    remove: func(key: string) -> result<_, error>;
+
+    /// Lists keys that start with `prefix`, sorted.
+    list-keys: func(prefix: string) -> result<list<string>, error>;
+}
+
+/// Outbound HTTPS. Needs `net:<host>` for the request's host.
+interface http {
+    use types.{http-request, http-response, error};
+
+    /// Sends one request and returns the whole response.
+    ///
+    /// - Only `https` URLs to granted hosts are allowed; a URL to any other
+    ///   host traps the call as a permission violation.
+    /// - The kernel refuses private, loopback and link-local addresses after
+    ///   DNS resolution and returns `error.denied`.
+    /// - Redirects are not followed.
+    /// - Request and response bodies are capped (1 MiB by default); a larger
+    ///   response returns `error.limit`.
+    fetch: func(request: http-request) -> result<http-response, error>;
+}
+
+/// Signing with secrets the plugin never sees. Needs `secrets:sign:<scope>`.
+interface vault {
+    use types.{error};
+
+    /// What to sign, and how.
+    variant sign-input {
+        /// HMAC-SHA256 over these bytes; returns the 32-byte MAC.
+        hmac-sha256(list<u8>),
+        /// Ed25519 signature over these bytes; returns 64 bytes.
+        ed25519(list<u8>),
+        /// EIP-712 typed data, as the JSON document defined by EIP-712;
+        /// returns the 65-byte `r || s || v` signature.
+        eip712(string),
+    }
+
+    /// A handle to one secret held by the kernel's vault.
+    ///
+    /// The handle is only valid for the current call.
+    resource secret {
+        /// Opens a handle by reference. References have the form
+        /// `<scope>:<name>`, for example `exchange:<account-id>`; opening one
+        /// needs `secrets:sign:<scope>`.
+        open: static func(reference: string) -> result<secret, error>;
+
+        /// The reference this handle was opened with.
+        reference: func() -> string;
+
+        /// Signs `input` with the secret.
+        sign: func(input: sign-input) -> result<list<u8>, error>;
+    }
+}
+
+/// Model requests through the kernel's LLM gateway. Needs `llm:use`.
+///
+/// The gateway's privacy filter always runs: account labels are stripped and
+/// secrets are scanned out before a request leaves the machine.
+interface llm {
+    use types.{error};
+
+    /// Who wrote a message.
+    enum role {
+        system,
+        user,
+        assistant,
+    }
+
+    /// One chat message.
+    record message {
+        role: role,
+        content: string,
+    }
+
+    /// A completion request.
+    record request {
+        messages: list<message>,
+        /// Output token cap; the gateway may lower it.
+        max-tokens: option<u32>,
+        temperature: option<f32>,
+        /// Why the plugin asks, shown in the audit log.
+        purpose: string,
+    }
+
+    /// A completion.
+    record completion {
+        text: string,
+        /// The model that answered.
+        model: string,
+        input-tokens: u32,
+        output-tokens: u32,
+    }
+
+    /// Runs one completion.
+    complete: func(request: request) -> result<completion, error>;
+}
+
+/// Messages to the owner through the configured channels. Needs
+/// `notify:send`. Rate-limited by the kernel.
+interface notify {
+    use types.{notification, error};
+
+    /// Sends `notification` to every enabled channel.
+    send: func(notification: notification) -> result<_, error>;
+}
+
+/// Event emission. The event must be listed under `[events] emit` in the
+/// plugin's manifest.
+interface events {
+    use types.{error};
+
+    /// Emits `name@version` with a JSON `payload` (64 KiB at most by
+    /// default). Durable events are appended to the kernel event log.
+    emit: func(name: string, version: u32, payload: string) -> result<_, error>;
+}
+
+/// Exported by every plugin.
+interface lifecycle {
+    use types.{event-envelope, error};
+
+    /// Called at the start of every call with the plugin's configuration as
+    /// a JSON document (`{}` when none is set). An error fails the call.
+    init: func(config: string) -> result<_, error>;
+
+    /// Delivers one event the plugin listens to (`[events] listen`).
+    on-event: func(event: event-envelope) -> result<_, error>;
+}
+
+/// HTTP routes mounted by the kernel. Calls need `route:api` (mounted at
+/// `/api/p/<id>/`, owner session required) or `route:hook` (mounted at
+/// `/hook/<id>/`, token, body cap and rate limit enforced by the kernel).
+interface routes {
+    use types.{http-request, http-response, error};
+
+    /// Which mount a request came through.
+    enum route-kind {
+        api,
+        hook,
+    }
+
+    /// Handles one request. The response body is capped (1 MiB by default).
+    handle: func(route: route-kind, request: http-request) -> result<http-response, error>;
+}
+
+/// Exported by `analyzer` plugins.
+interface analysis {
+    use types.{error};
+
+    /// Computes an analysis. `input` and the result are JSON documents whose
+    /// shape the plugin defines. The result is capped (1 MiB by default).
+    analyze: func(input: string) -> result<string, error>;
+}
+
+/// Exported by `channel` plugins: a `notify.*` provider.
+interface delivery {
+    use types.{notification, error};
+
+    /// Delivers one notification to the channel's destination.
+    deliver: func(notification: notification) -> result<_, error>;
+}
+
+/// Exported by `exchange-adapter` plugins. Read-only: there is no order API.
+interface exchange {
+    use types.{fill, position, error};
+
+    /// A balance in one asset.
+    record balance {
+        asset: string,
+        /// Total equity in the asset.
+        total: f64,
+        /// Available for new positions.
+        available: f64,
+    }
+
+    /// Fills of `account` executed at or after `since-ms`, oldest first, at
+    /// most `limit` rows.
+    fetch-fills: func(account: string, since-ms: s64, limit: u32) -> result<list<fill>, error>;
+
+    /// Open positions of `account`.
+    fetch-positions: func(account: string) -> result<list<position>, error>;
+
+    /// Balances of `account`.
+    fetch-balances: func(account: string) -> result<list<balance>, error>;
+}
+
+/// Exported by `rule-engine` plugins (`rules.*`).
+interface rules {
+    use types.{trade, position, severity, error};
+
+    /// Everything a rule set is evaluated against.
+    record evaluation {
+        account: string,
+        now-ms: s64,
+        /// The rule set as JSON (`RuleSet@1`).
+        ruleset: string,
+        positions: list<position>,
+        /// Recently closed trades, newest first.
+        recent: list<trade>,
+    }
+
+    /// One broken rule.
+    record violation {
+        rule-id: string,
+        severity: severity,
+        message: string,
+        /// The trip or position key the violation is about, if any.
+        key: option<string>,
+    }
+
+    /// The JSON Schema of the rule sets this engine accepts.
+    schema: func() -> string;
+
+    /// Evaluates the rule set and returns the broken rules.
+    evaluate: func(input: evaluation) -> result<list<violation>, error>;
+}
+
+/// Exported by `ai-tool` plugins: tools the AI features may call.
+interface tool {
+    use types.{error};
+
+    /// Describes one tool.
+    record tool-spec {
+        /// Unique inside the plugin, `[a-z0-9_]+`.
+        name: string,
+        /// What the tool does, for the model.
+        description: string,
+        /// JSON Schema of the arguments.
+        input-schema: string,
+    }
+
+    /// The tools this plugin offers.
+    describe: func() -> list<tool-spec>;
+
+    /// Runs tool `name` with JSON `arguments` and returns a JSON result
+    /// (1 MiB at most by default).
+    invoke: func(name: string, arguments: string) -> result<string, error>;
+}
+
+/// Computes statistics from the journal and serves them over HTTP.
+world analyzer {
+    import log;
+    import clock;
+    import kv;
+    import trades;
+    import http;
+    import llm;
+    import notify;
+    import events;
+
+    export lifecycle;
+    export routes;
+    export analysis;
+}
+
+/// Delivers notifications to an outside service.
+world channel {
+    import log;
+    import clock;
+    import kv;
+    import http;
+
+    export lifecycle;
+    export delivery;
+}
+
+/// Reads fills, positions and balances from an exchange. Requests are
+/// signed through the vault; the plugin never sees the key.
+world exchange-adapter {
+    import log;
+    import clock;
+    import kv;
+    import http;
+    import vault;
+    import events;
+
+    export lifecycle;
+    export exchange;
+}
+
+/// Evaluates trading rules.
+world rule-engine {
+    import log;
+    import clock;
+    import kv;
+    import trades;
+    import events;
+
+    export lifecycle;
+    export rules;
+}
+
+/// Offers tools to the AI features.
+world ai-tool {
+    import log;
+    import clock;
+    import kv;
+    import trades;
+    import http;
+    import llm;
+    import events;
+
+    export lifecycle;
+    export routes;
+    export tool;
+}
+
+/// Every host import. Not a plugin target: the guest SDK generates its
+/// shared import bindings from this world.
+world imports {
+    import log;
+    import clock;
+    import kv;
+    import trades;
+    import http;
+    import vault;
+    import llm;
+    import notify;
+    import events;
+}
+
+/// Every import and every export. Not a plugin target: the host generates
+/// its bindings from this world. The host rejects components that target it.
+world host {
+    include imports;
+
+    export lifecycle;
+    export routes;
+    export analysis;
+    export delivery;
+    export exchange;
+    export rules;
+    export tool;
+}

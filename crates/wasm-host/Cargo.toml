@@ -1,0 +1,49 @@
+[package]
+name = "sealpilot-wasm-host"
+description = "Sandboxed WebAssembly component host for SealPilot plugins (WIT package sealpilot:plugin)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.97"
+
+[features]
+default = ["runtime"]
+# The wasmtime runtime: compiling, linking and calling plugins. Without it the
+# crate only offers `inspect` and `Grants`, which is what the fuzz target uses.
+runtime = ["dep:wasmtime", "dep:tokio", "dep:async-trait", "dep:url", "dep:tracing", "dep:serde_json"]
+# The `sp-wasm` developer tool (inspect, componentize).
+cli = ["dep:wit-component", "dep:serde_json"]
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+wasmparser = { version = "0.263", default-features = false, features = ["std", "validate", "component-model", "features"] }
+async-trait = { workspace = true, optional = true }
+tokio = { version = "1", features = ["rt", "time", "sync"], optional = true }
+tracing = { workspace = true, optional = true }
+url = { version = "2", optional = true }
+serde_json = { workspace = true, optional = true }
+wit-component = { version = "0.263", optional = true }
+wasmtime = { version = "51", optional = true, default-features = false, features = [
+    "std",
+    "runtime",
+    "async",
+    "cache",
+    "cranelift",
+    "component-model",
+    "parallel-compilation",
+    "backtrace",
+    "demangle",
+] }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+wat = "1"
+wit-parser = "0.263"
+tempfile = "3"
+
+[[bin]]
+name = "sp-wasm"
+required-features = ["cli"]
