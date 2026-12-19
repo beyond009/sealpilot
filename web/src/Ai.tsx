@@ -214,10 +214,13 @@ function Chat() {
           {turns.map((m, i) => (
             <div key={i} className={`msg ${m.role}`}>
               {m.role === "user" ? <p>{m.content}</p> : <Markdown text={m.content} />}
-              {m.meta && (
-                <div className="muted small">
-                  {m.meta.tools_used.length > 0 && t("aiLookedUp", { n: m.meta.tools_used.length })}
-                  {m.meta.truncated && ` · ${t("aiTruncated")}`}
+              {m.role === "assistant" && (
+                <div className="msg-meta muted small">
+                  <span>
+                    {m.meta && m.meta.tools_used.length > 0 && t("aiLookedUp", { n: m.meta.tools_used.length })}
+                    {m.meta?.truncated && ` · ${t("aiTruncated")}`}
+                  </span>
+                  <CopyButton text={m.content} />
                 </div>
               )}
             </div>
@@ -271,6 +274,25 @@ function Chat() {
       </form>
       <p className="muted small">{t("aiDisclaimer")}</p>
     </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="link small"
+      onClick={() =>
+        navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        })
+      }
+    >
+      {done ? t("aiCopied") : t("aiCopy")}
+    </button>
   );
 }
 
@@ -347,12 +369,15 @@ function RuleCoach() {
     <div className="card coach">
       {!p && (
         <div className="coach-start">
-          <p>{t("aiCoachIntro")}</p>
-          <ul className="muted small">
-            <li>{t("aiCoachHow1")}</li>
-            <li>{t("aiCoachHow2")}</li>
-            <li>{t("aiCoachHow3")}</li>
-          </ul>
+          <h3>{t("aiCoachIntro")}</h3>
+          <ol className="coach-steps">
+            {[t("aiCoachHow1"), t("aiCoachHow2"), t("aiCoachHow3")].map((x, i) => (
+              <li key={i}>
+                <span className="step-no">{i + 1}</span>
+                <span className="muted small">{x}</span>
+              </li>
+            ))}
+          </ol>
           <div className="inline">
             <button onClick={() => run()} disabled={!!busy}>
               {busy === "suggest" ? t("aiCoachWorking") : t("aiCoachStart")}
@@ -374,7 +399,9 @@ function RuleCoach() {
                     <span>
                       <strong>{label(c.field)}</strong>
                       <span className="coach-delta">
-                        <span className="muted">{showValue(c.from, t)}</span> → <b className="fig">{showValue(c.to, t)}</b>
+                        <span className="from">{showValue(c.from, t)}</span>
+                        <span aria-hidden="true">→</span>
+                        <b>{showValue(c.to, t)}</b>
                       </span>
                       <span className="muted small block">{c.reason}</span>
                     </span>
@@ -628,8 +655,8 @@ function Connection({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => v
 
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
       <div className="inline">
-        <button disabled={!!busy || (!dirty && connected)}>
-          {busy === "save" ? t("aiTesting") : removeKey ? t("aiRemoveKeyConfirm") : connected && !dirty ? t("aiConnectedBtn") : t("aiTestSave")}
+        <button className={connected && !dirty ? "secondary" : undefined} disabled={!!busy}>
+          {busy === "save" ? t("aiTesting") : removeKey ? t("aiRemoveKeyConfirm") : connected && !dirty ? t("aiRetest") : t("aiTestSave")}
         </button>
         {dirty && (
           <button
@@ -930,12 +957,12 @@ function McpCard() {
     <div className="card mcp">
       <h3>{t("mcpTitle")}</h3>
       <p className="muted small">{t("mcpIntro")}</p>
-      <label className="check big">
-        <input type="checkbox" checked={v.enabled} onChange={(e) => run(() => api<McpView>("PUT", "/mcp", { enabled: e.target.checked }))} />
+      <label className="toggle-row mcp-toggle">
         <span>
           <strong>{t("mcpEnable")}</strong>
           <span className="muted small block">{t("mcpPrivacy")}</span>
         </span>
+        <input type="checkbox" className="switch" checked={v.enabled} onChange={(e) => run(() => api<McpView>("PUT", "/mcp", { enabled: e.target.checked }))} />
       </label>
       {v.enabled && (
         <>

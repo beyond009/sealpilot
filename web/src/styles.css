@@ -375,6 +375,8 @@ label.check.big input, .feature label.check input { margin-top: 3px; }
 .msg { max-width: 92%; padding: 10px 14px; border-radius: var(--radius); }
 .msg.user { align-self: flex-end; background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 .msg.user p { margin: 0; white-space: pre-wrap; }
+.msg-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.msg-meta .link { height: auto; padding: 0; }
 .msg.assistant { align-self: flex-start; background: var(--card-2); border: 1px solid var(--line); }
 .chat-input { display: flex; gap: 10px; align-items: flex-end; }
 .chat-input textarea { flex: 1; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 11px; resize: vertical; min-height: 44px; }
@@ -398,17 +400,25 @@ tr.detail-row:hover td, tr.detail-row td { background: var(--bg); }
 .trade-detail .review { display: flex; flex-direction: column; gap: 8px; }
 .trade-detail .review h4 { margin: 0; }
 .mcp { margin-top: 16px; }
+.mcp-toggle { border-bottom: 0; align-items: flex-start; }
 .coach-entry { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; width: auto; }
 .coach { display: flex; flex-direction: column; gap: 14px; }
-.coach-start p { margin: 0 0 6px; }
-.coach-start ul { margin: 0 0 12px; padding-left: 18px; }
+.coach-start h3 { margin: 0 0 14px; font-size: 16px; font-weight: 600; line-height: 1.5; }
+.coach-steps { list-style: none; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.coach-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+.coach-steps .step-no { flex: none; }
+@media (max-width: 720px) { .coach-steps { grid-template-columns: minmax(0, 1fr); } }
 .coach-summary { margin: 0; font-size: 15px; }
 .coach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .coach-list li { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .coach-list li:last-child { border-bottom: 0; }
 .coach-list label.check { align-items: flex-start; }
 .coach-list label.check input { margin-top: 4px; }
-.coach-delta { margin-left: 10px; font-variant-numeric: tabular-nums; }
+.coach-delta { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 1px 9px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.coach-delta .from { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.coach-delta b { font-weight: 700; }
+.coach-list .small.block { margin-top: 3px; }
 .coach-refine { display: flex; gap: 10px; }
 .coach-refine input { flex: 1; }
 .mcp-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -605,7 +615,7 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 /* AI page heading in the same type as the other pages. */
 .ai-head { align-items: flex-end; }
 .ai-head h2 { font-size: 30px; font-weight: 700; }
-.ai-head p { margin-top: 6px; max-width: 60ch; }
+.ai-head p { margin-top: 6px; max-width: 48em; text-wrap: pretty; }
 
 /* Sign-in: the night sea, with the brand set condensed. */
 .gate-brand { background: #0e1b24; background-image: linear-gradient(transparent 31px, rgb(255 255 255 / 0.035) 32px), linear-gradient(90deg, transparent 31px, rgb(255 255 255 / 0.035) 32px); background-size: 32px 32px; }
@@ -623,3 +633,16 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .demo-bar { margin: -12px 0 4px; padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13.5px; color: var(--text);
   background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
 .chat .lookups { margin: 4px 0 6px; padding-left: 18px; }
+
+/* AI page on narrow screens: tabs go under the title and fill the row; inputs get the whole width. */
+@media (max-width: 720px) {
+  .ai-head { flex-direction: column; align-items: stretch; gap: 14px; }
+  .ai-head .seg { display: flex; }
+  .ai-head .seg button { flex: 1; }
+  .chat-input { flex-direction: column; align-items: stretch; }
+  .chat-actions { flex-direction: row; align-items: center; justify-content: space-between; }
+  .coach-refine { flex-direction: column; }
+  .coach-refine input { flex: none; }
+  .coach-delta { margin: 4px 0 0; display: flex; width: fit-content; }
+  .msg { max-width: 100%; }
+}

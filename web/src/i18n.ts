@@ -343,7 +343,7 @@ const en = {
   fillMaker: "maker",
   tradeOpenHint: "Click for fills and the AI review",
   aiTitle: "AI assistant",
-  aiIntro: "Ask about your own trades, get rules tailored to your history, trade reviews, a daily note, a weekly review and advice with alerts. Each is off until you turn it on.",
+  aiIntro: "Ask about your trades, tailor rules to your history, and get reviews and notes. Each part is off until you turn it on.",
   aiTabAsk: "Ask",
   aiTabSettings: "Settings",
   aiAskOff: "Asking about your history is off. Turn on AI and the “Ask about your history” feature in settings.",
@@ -565,6 +565,9 @@ const en = {
   aiCoachSeeRules: "See the rules page →",
   aiCoachNote: "Suggestions are about risk and discipline only, never about which way to trade.",
   aiCoachEntry: "Let AI suggest rules from my trade history",
+  aiRetest: "Test again",
+  aiCopy: "Copy",
+  aiCopied: "Copied",
 };
 
 type Dict = typeof en;
@@ -911,7 +914,7 @@ const zh: Dict = {
   fillMaker: "挂单",
   tradeOpenHint: "点击查看成交记录和 AI 复盘",
   aiTitle: "AI 助手",
-  aiIntro: "问自己的交易记录、按你的历史定制规则、单笔复盘、日报点评、周复盘、违规提醒附建议。每项默认关闭，由你开启。",
+  aiIntro: "问你的交易记录，按历史定制规则，生成复盘和点评。每项默认关闭，由你开启。",
   aiTabAsk: "问答",
   aiTabSettings: "设置",
   aiAskOff: "问答功能未开启。请在设置里开启 AI 和“问自己的交易记录”。",
@@ -1133,6 +1136,9 @@ const zh: Dict = {
   aiCoachSeeRules: "去规则页查看 →",
   aiCoachNote: "建议只涉及风险和纪律，不会告诉你做多还是做空。",
   aiCoachEntry: "让 AI 根据我的交易历史建议规则",
+  aiRetest: "重新测试连接",
+  aiCopy: "复制",
+  aiCopied: "已复制",
 };
 
 export type Lang = "en" | "zh";
