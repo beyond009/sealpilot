@@ -79,6 +79,10 @@ fn bucket_json(m: BTreeMap<&'static str, Vec<&Trip>>) -> Value {
     )
 }
 
+fn bucket_owned(v: Vec<(String, Vec<&Trip>)>) -> Value {
+    Value::Object(v.into_iter().map(|(k, t)| (k, summary_json(&t))).collect())
+}
+
 /// What the history says about each rule, for the model.
 pub fn facts(data: &Data, rules: &RuleSettings) -> Value {
     let tz = data.tz;
@@ -164,6 +168,24 @@ pub fn facts(data: &Data, rules: &RuleSettings) -> Value {
         };
         crowd.entry(k).or_default().push(t);
     }
+    // What the user wrote: their own tags and the to-plan mark.
+    let mut my_tags: BTreeMap<String, Vec<&Trip>> = BTreeMap::new();
+    let mut plan: BTreeMap<&'static str, Vec<&Trip>> = BTreeMap::new();
+    for (i, (_, t)) in data.trips.iter().enumerate() {
+        let n = data.notes[i].as_ref();
+        for tag in n.map(|n| n.tags.as_slice()).unwrap_or_default() {
+            my_tags.entry(tag.clone()).or_default().push(t);
+        }
+        let k = match n.and_then(|n| n.plan) {
+            Some(true) => "followed",
+            Some(false) => "not_followed",
+            None => "unmarked",
+        };
+        plan.entry(k).or_default().push(t);
+    }
+    let mut tag_rank: Vec<(String, Vec<&Trip>)> = my_tags.into_iter().collect();
+    tag_rank.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    let my_tags: Vec<(String, Vec<&Trip>)> = tag_rank.into_iter().take(12).collect();
     let longs = all.iter().filter(|t| t.dir == Dir::Long).count();
     let (best_run, worst_run) = streaks(&all);
 
@@ -191,6 +213,8 @@ pub fn facts(data: &Data, rules: &RuleSettings) -> Value {
         "by_instrument_top": groups_json(&rows, "instrument", tz, 15),
         "by_leverage": groups_json(&rows, "leverage", tz, 10),
         "by_rule_broken": groups_json(&rows, "rule", tz, 20),
+        "by_my_tag": bucket_owned(my_tags),
+        "by_went_to_plan": bucket_json(plan),
     })
 }
 

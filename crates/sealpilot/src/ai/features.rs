@@ -177,7 +177,9 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
          The user's rules: {rules}\n{glossary}\n\
          Answer the question directly first, with the key figures, then at most a few lines of explanation. \
          When useful, point out a pattern and one concrete thing to try. Use short Markdown (bold, lists); no tables wider than 4 columns. \
-         Do not give price predictions or tell the user to buy or sell anything. {lang}",
+         Do not give price predictions or tell the user to buy or sell anything. \
+         You can only read; you cannot change settings. If the user wants to set or change their rules, answer from the data, \
+         then tell them the AI page's \"Tailor rules\" (定制规则) tab proposes rule values from their history for them to apply. {lang}",
         tz_name = tz_label(&rules, tz),
         now = local_time(now_ms(), tz),
         n = data.trips.len(),
