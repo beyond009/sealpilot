@@ -142,6 +142,12 @@ enum Cmd {
     /// Marketplace entries (plugins/<id>.toml).
     #[command(subcommand)]
     Entry(EntryCmd),
+    /// Fetch exactly one commit of a repository (no hooks, no submodules).
+    Fetch {
+        repo: String,
+        commit: String,
+        dest: PathBuf,
+    },
     /// Clone a repo at a commit, build, pack, and compare with a given .spx.
     Reproduce {
         repo: String,
@@ -241,12 +247,20 @@ enum RevokeCmd {
         #[arg(long)]
         at: Option<String>,
     },
+    /// Create an empty revocation list (refuses to overwrite).
+    Init {
+        file: PathBuf,
+        #[arg(long)]
+        at: Option<String>,
+    },
     /// Exit 4 when the package is revoked.
     Check { file: PathBuf, spx: PathBuf },
 }
 
 #[derive(Subcommand)]
 enum EntryCmd {
+    /// Print one field of a (valid) entry: repo, commit, version, category or id.
+    Get { entry: PathBuf, field: String },
     /// Lint entries; with --manifest, also check the manifest at the pinned commit.
     Lint {
         entries: Vec<PathBuf>,
@@ -826,6 +840,41 @@ fn run(cli: Cli) -> Result<i32> {
             }
             emit(&all, format);
             Ok(i32::from(diag::has_errors(&all)))
+        }
+        Cmd::Fetch { repo, commit, dest } => {
+            builder::checkout(&repo, &commit, &dest)?;
+            println!("{commit} {}", dest.display());
+            Ok(0)
+        }
+        Cmd::Entry(EntryCmd::Get { entry: path, field }) => {
+            let name = file_name(&path);
+            let (e, d) = entry::lint(&name, &read_text(&path)?, Profile::default());
+            if diag::has_errors(&d) {
+                emit(&d, Format::Text);
+                return Ok(1);
+            }
+            let e = e.expect("valid entry");
+            let v = match field.as_str() {
+                "repo" => e.repo,
+                "commit" => e.commit,
+                "version" => e.version,
+                "category" => e.category,
+                "id" => name.trim_end_matches(".toml").to_string(),
+                other => bail!("unknown field `{other}`"),
+            };
+            println!("{v}");
+            Ok(0)
+        }
+        Cmd::Revoke(RevokeCmd::Init { file, at }) => {
+            ensure!(!file.exists(), "{} exists", file.display());
+            let r = index::Revoked {
+                updated_at: at.unwrap_or_else(index::now_rfc3339),
+                ..Default::default()
+            };
+            index::check_rfc3339(&r.updated_at)?;
+            std::fs::write(&file, index::to_json(&r))?;
+            println!("{}", file.display());
+            Ok(0)
         }
         Cmd::Reproduce {
             repo,

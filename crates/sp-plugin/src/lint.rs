@@ -165,6 +165,39 @@ fn check_toolchain(files: &Files, profile: Profile) -> Vec<Diagnostic> {
             }
         };
         let tc = v.get("toolchain");
+        // `path` makes rustup run a toolchain from the repository itself: code
+        // execution on whatever machine runs `cargo` in the checkout.
+        const KEYS: &[&str] = &["channel", "targets", "components", "profile"];
+        let extra: Vec<String> = tc
+            .and_then(|t| t.as_table())
+            .map(|t| {
+                t.keys()
+                    .filter(|k| !KEYS.contains(&k.as_str()))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let top_extra = v
+            .as_table()
+            .map(|t| t.keys().any(|k| k != "toolchain"))
+            .unwrap_or(false);
+        if !extra.is_empty() || top_extra {
+            d.push(
+                Diagnostic::error(
+                    "build/toolchain",
+                    format!(
+                        "rust-toolchain.toml may only set toolchain.{{{}}}; found {}",
+                        KEYS.join(","),
+                        if extra.is_empty() {
+                            "other tables".to_string()
+                        } else {
+                            extra.join(", ")
+                        }
+                    ),
+                )
+                .in_file("rust-toolchain.toml"),
+            );
+        }
         let channel = tc
             .and_then(|t| t.get("channel"))
             .and_then(|c| c.as_str())

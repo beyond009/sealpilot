@@ -329,3 +329,47 @@ fn entry_lint_cli() {
     assert_eq!(common::code(&o), 1);
     assert!(common::stdout(&o).contains("entry/version-mismatch"));
 }
+
+#[test]
+fn entry_get_and_revoke_init() {
+    let t = tempfile::tempdir().unwrap();
+    let plugins = t.path().join("plugins");
+    entry(&plugins, "acme.heatmap", "1.0.0");
+    let f = plugins.join("acme.heatmap.toml");
+    for (field, want) in [
+        ("commit", COMMIT),
+        ("version", "1.0.0"),
+        ("id", "acme.heatmap"),
+        ("repo", "https://github.com/acme/heatmap"),
+    ] {
+        let o = common::run(&["entry", "get", f.to_str().unwrap(), field]);
+        assert_eq!(common::code(&o), 0);
+        assert_eq!(common::stdout(&o).trim(), want);
+    }
+    std::fs::write(&f, "repo = \"https://github.com/acme/heatmap\"\ncommit = \"main\"\nversion = \"1.0.0\"\ncategory = \"ai\"\n").unwrap();
+    assert_eq!(
+        common::code(&common::run(&[
+            "entry",
+            "get",
+            f.to_str().unwrap(),
+            "commit"
+        ])),
+        1
+    );
+
+    let rev = t.path().join("revoked.json");
+    let o = common::run(&[
+        "revoke",
+        "init",
+        rev.to_str().unwrap(),
+        "--at",
+        "2026-12-19T00:00:00Z",
+    ]);
+    assert_eq!(common::code(&o), 0, "{}", common::stderr(&o));
+    let r = index::Revoked::parse(&std::fs::read_to_string(&rev).unwrap()).unwrap();
+    assert!(r.revoked.is_empty());
+    assert_eq!(
+        common::code(&common::run(&["revoke", "init", rev.to_str().unwrap()])),
+        1
+    );
+}
