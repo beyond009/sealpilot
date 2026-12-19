@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::ctx::Ctx;
 use crate::error::{KernelError, Result};
 use crate::permissions::Permission;
+use crate::transport::WireRequest;
 use crate::vault::SecretRef;
 
 /// Resolves host names. The default uses the system resolver; tests use a fake.
@@ -85,6 +86,70 @@ pub enum SecretPlacement {
     Bearer,
     /// A header of this name.
     Header(String),
+    /// The secret is the whole URL (a webhook URL). [`EgressRequest::url`] must be empty; the URL is checked
+    /// like any other (https, a manifest host, public addresses), and errors never quote it.
+    Url,
+    /// [`SECRET_PLACEHOLDER`] in the URL path is replaced by the percent-encoded secret, as in Telegram's
+    /// `https://api.telegram.org/bot{secret}/sendMessage`. The host is fixed before the secret goes in.
+    PathSegment,
+    /// The body is a JSON object; the kernel sets this top-level field to the secret, as a string.
+    JsonField(String),
+    /// Web Push: the secret is a browser's push subscription and `vapid` the server's key; the body is the
+    /// plaintext payload and [`EgressRequest::url`] must be empty. The kernel encrypts the payload, signs the
+    /// VAPID token and posts to the subscription's endpoint, which must be a manifest host.
+    WebPush { vapid: SecretRef, contact: String },
+}
+
+/// The placeholder [`SecretPlacement::PathSegment`] replaces.
+pub const SECRET_PLACEHOLDER: &str = "{secret}";
+
+/// Characters escaped when a secret goes into a URL path segment.
+const PATH_SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}')
+    .add(b'\\')
+    .add(b'^')
+    .add(b'|')
+    .add(b'[')
+    .add(b']');
+
+/// Puts `secret` where the template's path has [`SECRET_PLACEHOLDER`] (once, in the path only).
+fn place_in_path(template: &str, secret: &str) -> Result<String> {
+    let mut url =
+        Url::parse(template).map_err(|e| KernelError::EgressRefused(format!("bad URL: {e}")))?;
+    let enc = "%7Bsecret%7D";
+    let in_rest = url
+        .query()
+        .is_some_and(|q| q.contains(enc) || q.contains(SECRET_PLACEHOLDER))
+        || url.fragment().is_some();
+    if in_rest || url.path().matches(enc).count() != 1 {
+        return Err(KernelError::EgressRefused(
+            "the URL path must hold the secret placeholder exactly once".into(),
+        )
+        .into());
+    }
+    let seg = percent_encoding::utf8_percent_encode(secret.trim(), PATH_SEGMENT).to_string();
+    let path = url.path().replacen(enc, &seg, 1);
+    url.set_path(&path);
+    Ok(url.to_string())
+}
+
+fn sensitive(name: &str, value: &[u8]) -> Result<(HeaderName, HeaderValue)> {
+    let n = HeaderName::from_bytes(name.to_ascii_lowercase().as_bytes())
+        .map_err(|_| KernelError::EgressRefused("bad header".into()))?;
+    let mut v = HeaderValue::from_bytes(value)
+        .map_err(|_| KernelError::Unavailable("bad secret".into()))?;
+    v.set_sensitive(true);
+    Ok((n, v))
 }
 
 /// An outgoing request.
@@ -218,15 +283,80 @@ impl EgressClient {
     }
 
     /// Sends a request. Redirects are not followed (a redirect could leave the manifest's hosts); proxies are
-    /// not used (the checked address must be the one connected to).
-    pub async fn send(&self, req: EgressRequest) -> Result<EgressResponse> {
+    /// not used (the checked address must be the one connected to). An attached secret is placed first, so the
+    /// URL that is checked is the URL that is sent; the response and any error are scrubbed of it.
+    pub async fn send(&self, mut req: EgressRequest) -> Result<EgressResponse> {
+        let k = self.ctx.kernel()?;
+        let mut secret_headers: Vec<(HeaderName, HeaderValue)> = Vec::new();
+        let mut used: Vec<String> = Vec::new();
+        let mut secrets: Vec<crate::vault::SecretBytes> = Vec::new();
+        if let Some((r, at)) = req.secret.take() {
+            let (secret, label) = crate::secret_use::load_for(&self.ctx, &r).await?;
+            used.push(label);
+            let text = || {
+                std::str::from_utf8(secret.expose())
+                    .map_err(|_| KernelError::Unavailable("the secret is not text".into()))
+            };
+            match at {
+                SecretPlacement::Bearer => {
+                    secret_headers.push(sensitive(
+                        "authorization",
+                        format!("Bearer {}", text()?).as_bytes(),
+                    )?);
+                }
+                SecretPlacement::Header(h) => {
+                    secret_headers.push(sensitive(&h, text()?.as_bytes())?);
+                }
+                SecretPlacement::Url => {
+                    if !req.url.is_empty() {
+                        return Err(KernelError::EgressRefused(
+                            "the secret is the URL; leave the request URL empty".into(),
+                        )
+                        .into());
+                    }
+                    req.url = text()?.trim().to_string();
+                }
+                SecretPlacement::PathSegment => {
+                    req.url = place_in_path(&req.url, text()?)?;
+                }
+                SecretPlacement::JsonField(field) => {
+                    let mut obj: serde_json::Map<String, serde_json::Value> = match &req.body {
+                        None => serde_json::Map::new(),
+                        Some(b) => serde_json::from_slice(b).map_err(|_| {
+                            KernelError::EgressRefused("the body is not a JSON object".into())
+                        })?,
+                    };
+                    obj.insert(field, serde_json::Value::from(text()?));
+                    req.body = Some(serde_json::to_vec(&obj)?);
+                }
+                SecretPlacement::WebPush { vapid, contact } => {
+                    if !req.url.is_empty() {
+                        return Err(KernelError::EgressRefused(
+                            "the endpoint comes from the subscription; leave the request URL empty"
+                                .into(),
+                        )
+                        .into());
+                    }
+                    let (key, label) = crate::secret_use::load_for(&self.ctx, &vapid).await?;
+                    used.push(label);
+                    let payload = req.body.take().unwrap_or_default();
+                    let (url, headers, body) =
+                        crate::webpush::build(&secret, &key, &contact, &payload)?;
+                    req.url = url;
+                    req.body = Some(body);
+                    for (h, v) in headers {
+                        secret_headers.push(sensitive(&h, &v)?);
+                    }
+                }
+            }
+            secrets.push(secret);
+        }
         let (url, addrs) = self.check(&req.url).await?;
         let host = url
             .host_str()
             .unwrap_or_default()
             .trim_end_matches('.')
             .to_ascii_lowercase();
-        let k = self.ctx.kernel()?;
         let mut headers = reqwest::header::HeaderMap::new();
         for (name, value) in &req.headers {
             let lname = name.to_ascii_lowercase();
@@ -241,67 +371,44 @@ impl EgressClient {
                 .map_err(|_| KernelError::EgressRefused("bad header value".into()))?;
             headers.append(n, v);
         }
-        if let Some((r, at)) = &req.secret {
-            let Some(perm) = r.permission() else {
-                return Err(self.ctx.deny(format!("secrets:{}", r.scope())));
-            };
-            self.ctx.require(&perm)?;
-            let secret = k.secrets.load(r).await?;
-            let text = std::str::from_utf8(secret.expose())
-                .map_err(|_| KernelError::Unavailable("the secret is not text".into()))?;
-            let (name, value) = match at {
-                SecretPlacement::Bearer => {
-                    (reqwest::header::AUTHORIZATION, format!("Bearer {text}"))
-                }
-                SecretPlacement::Header(h) => (
-                    HeaderName::from_bytes(h.to_ascii_lowercase().as_bytes())
-                        .map_err(|_| KernelError::EgressRefused("bad header".into()))?,
-                    text.to_string(),
-                ),
-            };
-            let mut v = HeaderValue::from_str(&value)
-                .map_err(|_| KernelError::Unavailable("bad secret".into()))?;
-            v.set_sensitive(true);
-            headers.insert(name, v);
-            self.ctx.allow(&perm.to_string());
+        for (n, v) in secret_headers {
+            headers.insert(n, v);
         }
-        let client = reqwest::Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .timeout(k.limits.egress_timeout)
-            .resolve_to_addrs(&host, &addrs)
-            .build()?;
-        let mut rb = client.request(req.method.clone(), url).headers(headers);
-        if let Some(b) = req.body {
-            rb = rb.body(b);
-        }
-        self.ctx.allow(&format!("net:{host}"));
-        let mut resp = rb.send().await?;
-        let status = resp.status().as_u16();
-        let headers: Vec<(String, String)> = resp
-            .headers()
-            .iter()
-            .filter_map(|(n, v)| v.to_str().ok().map(|v| (n.to_string(), v.to_string())))
-            .collect();
-        let cap = k.limits.egress_max_response;
-        if resp.content_length().is_some_and(|n| n as usize > cap) {
-            return Err(KernelError::EgressRefused(format!("response over {cap} bytes")).into());
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = resp.chunk().await? {
-            if body.len() + chunk.len() > cap {
-                return Err(
-                    KernelError::EgressRefused(format!("response over {cap} bytes")).into(),
-                );
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(EgressResponse {
-            status,
+        let wire = WireRequest {
+            method: req.method.clone(),
+            url,
+            host: host.clone(),
+            addrs,
             headers,
-            body: Bytes::from(body),
-        })
+            body: req.body,
+            timeout: k.limits.egress_timeout,
+            max_response: k.limits.egress_max_response,
+        };
+        self.ctx.allow(&format!("net:{host}"));
+        for u in &used {
+            self.ctx.allow(u);
+        }
+        let mut resp = match k.transport.send(wire).await {
+            Ok(r) => r,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                let clean = secrets
+                    .iter()
+                    .fold(msg.clone(), |m, s| crate::secret_use::scrub(&m, s.expose()));
+                return Err(if clean == msg {
+                    e
+                } else {
+                    anyhow::anyhow!(clean)
+                });
+            }
+        };
+        for s in &secrets {
+            resp.body = Bytes::from(crate::secret_use::scrub_bytes(&resp.body, s.expose()));
+            for (_, v) in resp.headers.iter_mut() {
+                *v = crate::secret_use::scrub(v, s.expose());
+            }
+        }
+        Ok(resp)
     }
 
     /// Is `perm` (a `net:` permission) granted? For plugins that want to check before building a request.

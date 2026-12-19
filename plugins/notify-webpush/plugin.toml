@@ -1,0 +1,24 @@
+id = "notify.webpush"
+name = { zh = "浏览器推送", en = "Browser push" }
+description = { zh = "把提醒推送到已订阅的浏览器和手机。", en = "Pushes alerts to subscribed browsers and phones (Web Push)." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com", "*.push.apple.com", "*.notify.windows.com"]
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["push_subscriptions", "settings"]
+
+[client]
+remote = ["test", "channels", "key"]

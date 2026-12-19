@@ -1,0 +1,11 @@
+[package]
+name = "sealpilot-plugin-notify-pushplus"
+description = "Built-in plugin notify.pushplus: Sends alerts to WeChat through PushPlus."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-notify-common = { path = "../notify-common" }
+serde_json.workspace = true

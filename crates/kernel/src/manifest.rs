@@ -503,7 +503,11 @@ impl Manifest {
                 }
             }
             for t in &st.adopt {
-                if !valid_adopted_table(t) {
+                if crate::adopt::rule(t).is_some() {
+                    // Shared app tables are adopted row by row (see `adopt.rs`), never as SQL.
+                    crate::adopt::check_claim(&raw.id, t)
+                        .map_err(|e| KernelError::InvalidManifest(format!("storage.adopt: {e}")))?;
+                } else if !valid_adopted_table(t) {
                     return Err(KernelError::InvalidManifest(format!(
                         "storage.adopt: `{t}` cannot be adopted"
                     )));

@@ -91,10 +91,182 @@ impl HttpChannel {
     }
 }
 
+/// One HTTP request as a channel sends it. It holds the channel's secret, so `Debug` shows the host only.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WireRequest {
+    pub method: &'static str,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl std::fmt::Debug for WireRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let host = self
+            .url
+            .split("://")
+            .nth(1)
+            .and_then(|r| r.split('/').next())
+            .unwrap_or("");
+        write!(f, "WireRequest {{ {} https://{host}/.. }}", self.method)
+    }
+}
+
+/// Message formatting per channel kind: the bodies, URLs and limits every sender uses (the app's
+/// [`HttpChannel`] and the `notify.*` plugins), so the two can never drift apart.
+pub mod format {
+    use serde_json::{json, Value};
+
+    use super::truncate;
+
+    /// The fallback subject or title.
+    pub const APP: &str = "SealPilot";
+
+    /// Title and text in one message, as chat channels show it.
+    pub fn joined(title: &str, text: &str) -> String {
+        if title.is_empty() {
+            text.to_string()
+        } else {
+            format!("{title}\n{text}")
+        }
+    }
+
+    pub const TELEGRAM_SEND: &str = "https://api.telegram.org/bot{secret}/sendMessage";
+
+    pub fn telegram_body(chat_id: &str, title: &str, text: &str) -> Value {
+        json!({"chat_id": chat_id, "text": truncate(&joined(title, text), 4000), "disable_web_page_preview": true})
+    }
+
+    pub fn discord_body(title: &str, text: &str) -> Value {
+        json!({"content": truncate(&joined(title, text), 1900)})
+    }
+
+    pub fn wecom_body(title: &str, text: &str) -> Value {
+        json!({"msgtype": "text", "text": {"content": truncate(&joined(title, text), 2000)}})
+    }
+
+    pub const SERVERCHAN_SEND: &str = "https://sctapi.ftqq.com/{secret}.send";
+
+    /// The form ServerChan takes, URL-encoded.
+    pub fn serverchan_form(title: &str, text: &str) -> Vec<u8> {
+        let fields = [
+            (
+                "title",
+                truncate(if title.is_empty() { text } else { title }, 32),
+            ),
+            ("desp", truncate(text, 4000)),
+        ];
+        serde_urlencoded::to_string(fields)
+            .unwrap_or_default()
+            .into_bytes()
+    }
+
+    pub const PUSHPLUS_SEND: &str = "https://www.pushplus.plus/send";
+
+    /// PushPlus's body without the token (the sender adds `token`).
+    pub fn pushplus_body(title: &str, text: &str) -> Value {
+        json!({"title": truncate(if title.is_empty() { APP } else { title }, 100), "content": truncate(text, 4000), "template": "txt"})
+    }
+
+    pub const RESEND_SEND: &str = "https://api.resend.com/emails";
+
+    pub fn resend_body(from: &str, to: &str, title: &str, text: &str) -> Value {
+        json!({
+            "from": from.trim(),
+            "to": to.split([',', ';']).map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>(),
+            "subject": email_subject(title),
+            "text": text,
+        })
+    }
+
+    pub fn email_subject(title: &str) -> String {
+        truncate(if title.is_empty() { APP } else { title }, 120)
+    }
+
+    /// The Web Push payload the service worker shows.
+    pub fn push_payload(title: &str, text: &str) -> String {
+        json!({"title": title, "body": truncate(text, 3000)}).to_string()
+    }
+}
+
+fn json_request(url: String, body: &serde_json::Value) -> WireRequest {
+    WireRequest {
+        method: "POST",
+        url,
+        headers: vec![("content-type".into(), "application/json".into())],
+        body: serde_json::to_vec(body).unwrap_or_default(),
+    }
+}
+
+/// The HTTP request a channel sends for one message; `None` for SMTP email.
+pub fn http_request(cfg: &ChannelConfig, title: &str, text: &str) -> Option<WireRequest> {
+    use format::*;
+    let with_secret = |tpl: &str, s: &str| tpl.replace("{secret}", s);
+    Some(match cfg {
+        ChannelConfig::Telegram { bot_token, chat_id } => json_request(
+            with_secret(TELEGRAM_SEND, bot_token),
+            &telegram_body(chat_id, title, text),
+        ),
+        ChannelConfig::Discord { webhook_url } => {
+            json_request(webhook_url.clone(), &discord_body(title, text))
+        }
+        ChannelConfig::Wecom { webhook_url } => {
+            json_request(webhook_url.clone(), &wecom_body(title, text))
+        }
+        ChannelConfig::Serverchan { send_key } => WireRequest {
+            method: "POST",
+            url: with_secret(SERVERCHAN_SEND, send_key),
+            headers: vec![(
+                "content-type".into(),
+                "application/x-www-form-urlencoded".into(),
+            )],
+            body: serverchan_form(title, text),
+        },
+        ChannelConfig::Pushplus { token } => {
+            let mut body = pushplus_body(title, text);
+            body["token"] = serde_json::Value::from(token.as_str());
+            json_request(PUSHPLUS_SEND.into(), &body)
+        }
+        ChannelConfig::Resend { api_key, from, to } => {
+            let mut r = json_request(RESEND_SEND.into(), &resend_body(from, to, title, text));
+            r.headers
+                .push(("authorization".into(), format!("Bearer {api_key}")));
+            r
+        }
+        ChannelConfig::Email { .. } => return None,
+    })
+}
+
+/// Reads a channel's answer: an HTTP error with the service's own explanation, or the error code that WeCom,
+/// ServerChan and PushPlus put in a 200 body.
+pub fn check_response(kind: &str, status: u16, text: &str) -> Result<(), NotifyError> {
+    if !(200..300).contains(&status) {
+        // Show the service's own explanation when it gives one (Resend, Discord, Telegram all do).
+        let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+        let why = ["message", "description", "msg"]
+            .iter()
+            .find_map(|k| v.get(*k).and_then(|x| x.as_str()))
+            .map(str::to_string)
+            .unwrap_or_else(|| truncate(text, 200));
+        return Err(NotifyError::Refused(format!("HTTP {status} {why}")));
+    }
+    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let code = v
+        .get("errcode")
+        .or_else(|| v.get("code"))
+        .and_then(|c| c.as_i64());
+    match (kind, code) {
+        ("wecom" | "serverchan", Some(c)) if c != 0 => {
+            Err(NotifyError::Refused(truncate(text, 200)))
+        }
+        ("pushplus", Some(c)) if c != 200 => Err(NotifyError::Refused(truncate(text, 200))),
+        _ => Ok(()),
+    }
+}
+
 #[async_trait]
 impl Channel for HttpChannel {
     async fn send(&self, title: &str, text: &str) -> Result<(), NotifyError> {
-        use serde_json::json;
         if let ChannelConfig::Email {
             smtp_host,
             smtp_port,
@@ -109,71 +281,40 @@ impl Channel for HttpChannel {
             )
             .await;
         }
-        let body = if title.is_empty() {
-            text.to_string()
-        } else {
-            format!("{title}\n{text}")
+        let Some(w) = http_request(&self.cfg, title, text) else {
+            return Err(NotifyError::Refused("not an HTTP channel".into()));
         };
-        let req = match &self.cfg {
-            ChannelConfig::Telegram { bot_token, chat_id } => self
-                .http
-                .post(format!("https://api.telegram.org/bot{bot_token}/sendMessage"))
-                .json(&json!({"chat_id": chat_id, "text": truncate(&body, 4000), "disable_web_page_preview": true})),
-            ChannelConfig::Discord { webhook_url } => self.http.post(webhook_url).json(&json!({"content": truncate(&body, 1900)})),
-            ChannelConfig::Wecom { webhook_url } => {
-                self.http.post(webhook_url).json(&json!({"msgtype": "text", "text": {"content": truncate(&body, 2000)}}))
-            }
-            ChannelConfig::Serverchan { send_key } => self
-                .http
-                .post(format!("https://sctapi.ftqq.com/{send_key}.send"))
-                .form(&[("title", truncate(if title.is_empty() { text } else { title }, 32)), ("desp", truncate(text, 4000))]),
-            ChannelConfig::Email { .. } => unreachable!("handled above"),
-            ChannelConfig::Resend { api_key, from, to } => self.http.post("https://api.resend.com/emails").bearer_auth(api_key).json(&json!({
-                "from": from.trim(),
-                "to": to.split([',', ';']).map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>(),
-                "subject": truncate(if title.is_empty() { "SealPilot" } else { title }, 120),
-                "text": text,
-            })),
-            ChannelConfig::Pushplus { token } => self.http.post("https://www.pushplus.plus/send").json(
-                &json!({"token": token, "title": truncate(if title.is_empty() { "SealPilot" } else { title }, 100), "content": truncate(text, 4000), "template": "txt"}),
-            ),
-        };
+        let mut req = self.http.post(&w.url).body(w.body);
+        for (k, v) in &w.headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
         // Errors are reported without the URL: it may contain the token.
         let r = req
             .send()
             .await
             .map_err(|e| NotifyError::Network(e.without_url().to_string()))?;
-        let status = r.status();
+        let status = r.status().as_u16();
         let text = r.text().await.unwrap_or_default();
-        if !status.is_success() {
-            // Show the service's own explanation when it gives one (Resend, Discord, Telegram all do).
-            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-            let why = ["message", "description", "msg"]
-                .iter()
-                .find_map(|k| v.get(*k).and_then(|x| x.as_str()))
-                .map(str::to_string)
-                .unwrap_or_else(|| truncate(&text, 200));
-            return Err(NotifyError::Refused(format!(
-                "HTTP {} {why}",
-                status.as_u16()
-            )));
-        }
-        // WeCom, ServerChan and PushPlus answer 200 with an error code in the body.
-        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        let code = v
-            .get("errcode")
-            .or_else(|| v.get("code"))
-            .and_then(|c| c.as_i64());
-        match (&self.cfg, code) {
-            (ChannelConfig::Wecom { .. } | ChannelConfig::Serverchan { .. }, Some(c)) if c != 0 => {
-                Err(NotifyError::Refused(truncate(&text, 200)))
-            }
-            (ChannelConfig::Pushplus { .. }, Some(c)) if c != 200 => {
-                Err(NotifyError::Refused(truncate(&text, 200)))
-            }
-            _ => Ok(()),
-        }
+        check_response(self.cfg.kind(), status, &text)
     }
+}
+
+/// The email as it is sent over SMTP.
+pub fn email_message(
+    from: &str,
+    to: &str,
+    title: &str,
+    text: &str,
+) -> Result<lettre::Message, NotifyError> {
+    use lettre::message::header::ContentType;
+    let bad = |what: &str| NotifyError::Refused(format!("invalid {what} address"));
+    lettre::Message::builder()
+        .from(from.trim().parse().map_err(|_| bad("from"))?)
+        .to(to.trim().parse().map_err(|_| bad("to"))?)
+        .subject(format::email_subject(title))
+        .header(ContentType::TEXT_PLAIN)
+        .body(text.to_string())
+        .map_err(|e| NotifyError::Refused(e.to_string()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -187,24 +328,13 @@ async fn send_email(
     title: &str,
     text: &str,
 ) -> Result<(), NotifyError> {
-    use lettre::message::header::ContentType;
     use lettre::transport::smtp::authentication::Credentials;
-    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+    use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
     let port: u16 = port
         .trim()
         .parse()
         .map_err(|_| NotifyError::Refused("the SMTP port must be a number".into()))?;
-    let bad = |what: &str| NotifyError::Refused(format!("invalid {what} address"));
-    let msg = Message::builder()
-        .from(from.trim().parse().map_err(|_| bad("from"))?)
-        .to(to.trim().parse().map_err(|_| bad("to"))?)
-        .subject(truncate(
-            if title.is_empty() { "SealPilot" } else { title },
-            120,
-        ))
-        .header(ContentType::TEXT_PLAIN)
-        .body(text.to_string())
-        .map_err(|e| NotifyError::Refused(e.to_string()))?;
+    let msg = email_message(from, to, title, text)?;
     let builder = if port == 465 {
         AsyncSmtpTransport::<Tokio1Executor>::relay(host.trim())
     } else {
@@ -364,7 +494,7 @@ pub fn push_request(
     use web_push_native::WebPushBuilder;
     let builder: WebPushBuilder = serde_json::from_value(sub.clone())
         .map_err(|e| NotifyError::Refused(format!("bad subscription: {e}")))?;
-    let body = serde_json::json!({"title": title, "body": truncate(text, 3000)}).to_string();
+    let body = format::push_payload(title, text);
     builder
         .with_valid_duration(std::time::Duration::from_secs(12 * 3600))
         .with_vapid(&vapid.0, contact)
@@ -499,6 +629,96 @@ mod tests {
                 .unwrap();
         assert_eq!(c.kind(), "resend");
         assert_eq!(format!("{c:?}"), "ChannelConfig::resend { .. }");
+    }
+
+    #[test]
+    fn requests_per_kind() {
+        let t = http_request(
+            &ChannelConfig::Telegram {
+                bot_token: "1:test".into(),
+                chat_id: "42".into(),
+            },
+            "T",
+            "x",
+        )
+        .unwrap();
+        assert_eq!(t.url, "https://api.telegram.org/bot1:test/sendMessage");
+        let v: serde_json::Value = serde_json::from_slice(&t.body).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"chat_id": "42", "text": "T\nx", "disable_web_page_preview": true})
+        );
+        assert!(!format!("{t:?}").contains("1:test"));
+        let s = http_request(
+            &ChannelConfig::Serverchan {
+                send_key: "k1".into(),
+            },
+            "",
+            "a b&c",
+        )
+        .unwrap();
+        assert_eq!(s.url, "https://sctapi.ftqq.com/k1.send");
+        assert_eq!(
+            String::from_utf8(s.body).unwrap(),
+            "title=a+b%26c&desp=a+b%26c"
+        );
+        let p = http_request(&ChannelConfig::Pushplus { token: "pt".into() }, "", "x").unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&p.body).unwrap();
+        assert_eq!(
+            (v["token"].as_str(), v["title"].as_str()),
+            (Some("pt"), Some("SealPilot"))
+        );
+        let r = http_request(
+            &ChannelConfig::Resend {
+                api_key: "rk".into(),
+                from: " a@b.c ".into(),
+                to: "d@e.f; g@h.i,".into(),
+            },
+            "",
+            "x",
+        )
+        .unwrap();
+        assert!(r
+            .headers
+            .contains(&("authorization".into(), "Bearer rk".into())));
+        let v: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["to"], serde_json::json!(["d@e.f", "g@h.i"]));
+        assert_eq!(v["from"], "a@b.c");
+        assert!(http_request(
+            &ChannelConfig::Email {
+                smtp_host: "h".into(),
+                smtp_port: "1".into(),
+                username: "u".into(),
+                password: "p".into(),
+                from: "a@b.c".into(),
+                to: "d@e.f".into()
+            },
+            "",
+            ""
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn responses() {
+        assert!(check_response("telegram", 200, "{}").is_ok());
+        let e = check_response("discord", 400, r#"{"message":"bad"}"#).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "the channel refused the message: HTTP 400 bad"
+        );
+        assert!(check_response("wecom", 200, r#"{"errcode":93000}"#).is_err());
+        assert!(check_response("wecom", 200, r#"{"errcode":0}"#).is_ok());
+        assert!(check_response("pushplus", 200, r#"{"code":500}"#).is_err());
+        assert!(check_response("pushplus", 200, r#"{"code":200}"#).is_ok());
+        assert!(check_response("telegram", 200, r#"{"code":5}"#).is_ok());
+    }
+
+    #[test]
+    fn email_subject_and_body() {
+        let m = email_message("a@b.c", "d@e.f", "", "hi").unwrap();
+        let f = String::from_utf8(m.formatted()).unwrap();
+        assert!(f.contains("Subject: SealPilot"), "{f}");
     }
 
     #[test]

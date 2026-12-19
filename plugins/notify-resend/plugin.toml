@@ -1,0 +1,24 @@
+id = "notify.resend"
+name = { zh = "Resend 邮件", en = "Resend email" }
+description = { zh = "通过 Resend 发送邮件提醒。", en = "Sends alerts by email through Resend." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.resend.com"]
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["channels"]
+
+[client]
+remote = ["test", "channels"]

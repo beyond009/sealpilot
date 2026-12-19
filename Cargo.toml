@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ai", "crates/core", "crates/exchange", "crates/kernel", "crates/notify", "crates/sealpilot", "crates/sp-plugin", "crates/wasm-host", "plugins/health-ios-shortcut"]
+members = ["crates/ai", "crates/core", "crates/exchange", "crates/kernel", "crates/notify", "crates/sealpilot", "crates/sp-plugin", "crates/wasm-host", "plugins/health-ios-shortcut", "plugins/notify-common", "plugins/notify-telegram", "plugins/notify-discord", "plugins/notify-wecom", "plugins/notify-serverchan", "plugins/notify-pushplus", "plugins/notify-resend", "plugins/notify-email", "plugins/notify-webpush", "plugins/notify-all"]
 exclude = ["crates/plugin-guest", "crates/wasm-host/guests", "crates/wasm-host/fuzz", "plugins-examples"]
 
 [workspace.package]

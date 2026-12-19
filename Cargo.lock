@@ -3750,8 +3750,10 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "jsonschema",
+ "lettre",
  "libsqlite3-sys",
  "linkme",
+ "percent-encoding",
  "proptest",
  "rand 0.8.8",
  "regex",
@@ -3767,6 +3769,7 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+ "web-push-native",
  "zeroize",
 ]
 
@@ -3781,6 +3784,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "thiserror",
  "tokio",
  "web-push-native",
@@ -3803,6 +3807,116 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-all"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64ct",
+ "http-body-util",
+ "lettre",
+ "sealpilot-kernel",
+ "sealpilot-notify",
+ "sealpilot-plugin-notify-common",
+ "sealpilot-plugin-notify-discord",
+ "sealpilot-plugin-notify-email",
+ "sealpilot-plugin-notify-pushplus",
+ "sealpilot-plugin-notify-resend",
+ "sealpilot-plugin-notify-serverchan",
+ "sealpilot-plugin-notify-telegram",
+ "sealpilot-plugin-notify-webpush",
+ "sealpilot-plugin-notify-wecom",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "web-push-native",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "sealpilot-kernel",
+ "sealpilot-notify",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-discord"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-email"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-pushplus"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-resend"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-serverchan"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-telegram"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-webpush"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-notify-wecom"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-notify-common",
+ "serde_json",
 ]
 
 [[package]]

@@ -27,6 +27,7 @@ use crate::manifest::{Localized, PluginKind, Trust};
 use crate::services::{Service, ServiceInfo, Services};
 use crate::storage;
 use crate::stores::{AccountStore, AccountsAvailable, TradeStore, TradesAvailable};
+use crate::transport::{EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport};
 use crate::vault::{NoSecrets, SecretBackend};
 use crate::{Plugin, BUILTIN};
 
@@ -115,6 +116,10 @@ pub struct KernelConfig {
     /// Account labels the privacy filter strips.
     pub labels: Arc<dyn LabelSource>,
     pub resolver: Arc<dyn Resolver>,
+    /// The last hop of HTTPS egress, after every check. Tests use a fake.
+    pub transport: Arc<dyn EgressTransport>,
+    /// The last hop of SMTP submission, after every check. Tests use a fake.
+    pub smtp: Arc<dyn SmtpTransport>,
     pub limits: Limits,
     /// Default provider name per service kind.
     pub default_providers: HashMap<String, String>,
@@ -137,6 +142,8 @@ impl KernelConfig {
             llm: None,
             labels: Arc::new(StaticLabels::default()),
             resolver: Arc::new(SystemResolver),
+            transport: Arc::new(ReqwestTransport),
+            smtp: Arc::new(LettreSmtp),
             limits: Limits::default(),
             default_providers: HashMap::new(),
             autostart: true,
@@ -225,6 +232,8 @@ pub struct Kernel {
     pub(crate) llm: Option<Arc<dyn LlmBackend>>,
     pub(crate) labels: Arc<dyn LabelSource>,
     pub(crate) resolver: Arc<dyn Resolver>,
+    pub(crate) transport: Arc<dyn EgressTransport>,
+    pub(crate) smtp: Arc<dyn SmtpTransport>,
     pub(crate) auth: Arc<dyn AuthCheck>,
     pub(crate) trades: Option<Arc<dyn TradeStore>>,
     pub(crate) accounts: Option<Arc<dyn AccountStore>>,
@@ -265,6 +274,8 @@ impl Kernel {
             llm: cfg.llm,
             labels: cfg.labels,
             resolver: cfg.resolver,
+            transport: cfg.transport,
+            smtp: cfg.smtp,
             auth: cfg.auth,
             trades: cfg.trades,
             accounts: cfg.accounts,
@@ -392,7 +403,8 @@ impl Kernel {
             Some(s) if !s.shared.manifest.adopt.is_empty() => s.shared.manifest.adopt.clone(),
             _ => return,
         };
-        if let Err(e) = storage::claim_tables(&self.pool, id, &adopt).await {
+        let claims = crate::adopt::owner_claims(id, &adopt);
+        if let Err(e) = storage::claim_tables(&self.pool, id, &claims).await {
             tracing::error!(plugin = %id, error = %e, "plugin rejected: adopted tables");
             self.slots().remove(id);
             lock(&self.rejected).push((id.to_string(), format!("{e:#}")));

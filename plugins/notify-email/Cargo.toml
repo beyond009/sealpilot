@@ -1,0 +1,12 @@
+[package]
+name = "sealpilot-plugin-notify-email"
+description = "Built-in plugin notify.email: Sends alerts by email through your SMTP server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-notify-common = { path = "../notify-common" }
+serde_json.workspace = true
+anyhow.workspace = true

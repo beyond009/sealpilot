@@ -56,7 +56,7 @@ impl PluginShared {
             prefix: manifest.table_prefix(),
             namespace: Arc::new(crate::storage::Namespace::new(
                 manifest.table_prefix(),
-                &manifest.adopt,
+                &crate::adopt::sql_tables(&manifest.adopt),
             )),
             effects: Arc::new(EffectCounter::default()),
             tasks: Arc::new(AtomicUsize::new(0)),
@@ -609,6 +609,16 @@ impl Ctx {
     /// Model requests through the privacy filter.
     pub fn llm(&self) -> LlmGateway {
         LlmGateway::new(self.clone())
+    }
+
+    /// Read-only access to this plugin's rows of an adopted app table (`[storage] adopt`).
+    pub fn adopted(&self, table: &str) -> Result<crate::adopt::Adopted> {
+        crate::adopt::Adopted::open(self, table)
+    }
+
+    /// SMTP submission with the egress rules (see [`crate::SmtpClient`]).
+    pub fn smtp(&self) -> crate::smtp::SmtpClient {
+        crate::smtp::SmtpClient::new(self.clone())
     }
 
     /// Notifications to the owner.

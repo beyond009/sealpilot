@@ -1,0 +1,17 @@
+[package]
+name = "sealpilot-plugin-notify-common"
+description = "Shared machinery of the notify.* built-in plugins: channel services from adopted rows, rpc routes, status"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-notify = { path = "../../crates/notify" }
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true

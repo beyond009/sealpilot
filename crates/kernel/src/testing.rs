@@ -234,9 +234,207 @@ impl NotifyChannel for FakeNotify {
     }
 }
 
+/// One request as it reached the fake transport: after every kernel check, with attached secrets in place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sent {
+    pub method: String,
+    pub url: String,
+    pub host: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Sent {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+/// How the fake answers one host.
+#[derive(Debug, Clone)]
+pub struct Reply {
+    pub status: u16,
+    pub body: String,
+    pub delay: Option<Duration>,
+    /// Fail as a network error with this text instead of answering.
+    pub error: Option<String>,
+}
+
+impl Default for Reply {
+    fn default() -> Self {
+        Reply {
+            status: 200,
+            body: r#"{"ok":true}"#.into(),
+            delay: None,
+            error: None,
+        }
+    }
+}
+
+/// The egress transport in tests: records what would go on the wire and answers per host (200 `{"ok":true}`
+/// unless told otherwise). Everything before it (manifest hosts, DNS through [`FakeResolver`], public-IP checks,
+/// secret placement) is the real kernel code.
+#[derive(Default)]
+pub struct FakeTransport {
+    sent: Mutex<Vec<Sent>>,
+    replies: Mutex<HashMap<String, Reply>>,
+}
+
+impl FakeTransport {
+    pub fn reply(&self, host: &str, r: Reply) {
+        lock(&self.replies).insert(host.to_string(), r);
+    }
+    pub fn sent(&self) -> Vec<Sent> {
+        lock(&self.sent).clone()
+    }
+    pub fn sent_to(&self, host: &str) -> Vec<Sent> {
+        self.sent().into_iter().filter(|s| s.host == host).collect()
+    }
+    pub fn clear(&self) {
+        lock(&self.sent).clear();
+    }
+}
+
+#[async_trait]
+impl crate::transport::EgressTransport for FakeTransport {
+    async fn send(
+        &self,
+        req: crate::transport::WireRequest,
+    ) -> Result<crate::egress::EgressResponse> {
+        let reply = lock(&self.replies)
+            .get(&req.host)
+            .cloned()
+            .unwrap_or_default();
+        lock(&self.sent).push(Sent {
+            method: req.method.to_string(),
+            url: req.url.to_string(),
+            host: req.host.clone(),
+            headers: req
+                .headers
+                .iter()
+                .map(|(n, v)| {
+                    (
+                        n.to_string(),
+                        String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                    )
+                })
+                .collect(),
+            body: req.body.clone().unwrap_or_default(),
+        });
+        if let Some(d) = reply.delay {
+            tokio::time::sleep(d).await;
+        }
+        if let Some(e) = reply.error {
+            anyhow::bail!("{e}");
+        }
+        Ok(crate::egress::EgressResponse {
+            status: reply.status,
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: bytes::Bytes::from(reply.body.into_bytes()),
+        })
+    }
+}
+
+/// One message as it reached the fake SMTP transport.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SmtpSent {
+    pub host: String,
+    pub port: u16,
+    pub implicit_tls: bool,
+    pub username: String,
+    /// The attached password, for tests that check the kernel attached the right one.
+    pub password: String,
+    pub envelope_from: Option<String>,
+    pub envelope_to: Vec<String>,
+    /// The formatted message.
+    pub message: Vec<u8>,
+}
+
+/// The SMTP transport in tests.
+#[derive(Default)]
+pub struct FakeSmtp {
+    sent: Mutex<Vec<SmtpSent>>,
+    /// Fail every submission with this text.
+    pub fail: Mutex<Option<String>>,
+}
+
+impl FakeSmtp {
+    pub fn sent(&self) -> Vec<SmtpSent> {
+        lock(&self.sent).clone()
+    }
+}
+
+#[async_trait]
+impl crate::transport::SmtpTransport for FakeSmtp {
+    async fn send(&self, w: crate::transport::SmtpWire) -> Result<()> {
+        if let Some(e) = lock(&self.fail).clone() {
+            anyhow::bail!("{e}");
+        }
+        let env = w.message.envelope();
+        lock(&self.sent).push(SmtpSent {
+            host: w.host.clone(),
+            port: w.port,
+            implicit_tls: w.implicit_tls,
+            username: w.username.clone(),
+            password: String::from_utf8_lossy(w.password.expose()).into_owned(),
+            envelope_from: env.from().map(|a| a.to_string()),
+            envelope_to: env.to().iter().map(|a| a.to_string()).collect(),
+            message: w.message.formatted(),
+        });
+        Ok(())
+    }
+}
+
+/// A stand-in for the app's AES-GCM sealer: bound to the context, and no plaintext in the stored text.
+pub struct FakeSealer;
+
+impl FakeSealer {
+    fn pad(context: &str, n: usize) -> Vec<u8> {
+        use sha2::Digest;
+        let mut out = Vec::with_capacity(n);
+        let mut i = 0u32;
+        while out.len() < n {
+            let mut h = sha2::Sha256::new();
+            h.update(context.as_bytes());
+            h.update(i.to_le_bytes());
+            out.extend_from_slice(&h.finalize());
+            i += 1;
+        }
+        out.truncate(n);
+        out
+    }
+}
+
+impl crate::adopt::SealOps for FakeSealer {
+    fn open(&self, context: &str, sealed: &str) -> anyhow::Result<Vec<u8>> {
+        let raw = hex::decode(
+            sealed
+                .strip_prefix("t1.")
+                .ok_or_else(|| anyhow::anyhow!("not sealed"))?,
+        )?;
+        let (tag, ct) = raw.split_at(raw.len().min(8));
+        let pad = Self::pad(context, ct.len() + 8);
+        anyhow::ensure!(tag == &pad[ct.len()..], "wrong context");
+        Ok(ct.iter().zip(&pad).map(|(a, b)| a ^ b).collect())
+    }
+    fn seal(&self, context: &str, plain: &[u8]) -> anyhow::Result<String> {
+        let pad = Self::pad(context, plain.len() + 8);
+        let mut out = pad[plain.len()..].to_vec();
+        out.extend(plain.iter().zip(&pad).map(|(a, b)| a ^ b));
+        Ok(format!("t1.{}", hex::encode(out)))
+    }
+}
+
 /// Builds a [`TestKernel`].
 pub struct TestKernelBuilder {
     plugins: Vec<Box<dyn Plugin>>,
+    sealer: Option<Arc<dyn crate::adopt::SealOps>>,
     limits: Limits,
     labels: Vec<String>,
     auth: Arc<dyn AuthCheck>,
@@ -260,6 +458,7 @@ pub fn test_kernel() -> TestKernelBuilder {
         auth: Arc::new(AllowAll),
         autostart: true,
         memory: false,
+        sealer: None,
         trades: None,
         accounts: None,
     }
@@ -284,6 +483,12 @@ impl TestKernelBuilder {
     }
     pub fn autostart(mut self, on: bool) -> Self {
         self.autostart = on;
+        self
+    }
+    /// Serve `adopted/…` secrets from sealed app rows, opened with `ops` (see [`crate::SealedRows`]); other
+    /// refs still come from [`FakeSecrets`].
+    pub fn sealed_rows(mut self, ops: Arc<dyn crate::adopt::SealOps>) -> Self {
+        self.sealer = Some(ops);
         self
     }
     /// The app's trade store, read by plugins through `Ctx::trades`.
@@ -313,11 +518,23 @@ impl TestKernelBuilder {
         let resolver = Arc::new(FakeResolver::default());
         let labels = Arc::new(FakeLabels::default());
         labels.set(&self.labels.iter().map(String::as_str).collect::<Vec<_>>());
+        let transport = Arc::new(FakeTransport::default());
+        let smtp = Arc::new(FakeSmtp::default());
+        let backend: Arc<dyn SecretBackend> = match self.sealer {
+            Some(ops) => Arc::new(crate::adopt::SealedRows::new(
+                pool.clone(),
+                ops,
+                secrets.clone(),
+            )),
+            None => secrets.clone(),
+        };
         let mut cfg = KernelConfig::new(pool);
         cfg.include_builtin = false;
         cfg.plugins = self.plugins;
         cfg.auth = self.auth;
-        cfg.secrets = secrets.clone();
+        cfg.secrets = backend;
+        cfg.transport = transport.clone();
+        cfg.smtp = smtp.clone();
         cfg.llm = Some(llm.clone());
         cfg.labels = labels.clone();
         cfg.resolver = resolver.clone();
@@ -332,6 +549,8 @@ impl TestKernelBuilder {
             llm,
             resolver,
             labels,
+            transport,
+            smtp,
             path,
         })
     }
@@ -344,6 +563,8 @@ pub struct TestKernel {
     pub llm: Arc<FakeLlm>,
     pub resolver: Arc<FakeResolver>,
     pub labels: Arc<FakeLabels>,
+    pub transport: Arc<FakeTransport>,
+    pub smtp: Arc<FakeSmtp>,
     path: Option<PathBuf>,
 }
 

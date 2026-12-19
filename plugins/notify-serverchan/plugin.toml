@@ -1,0 +1,24 @@
+id = "notify.serverchan"
+name = { zh = "Server酱", en = "ServerChan" }
+description = { zh = "通过 Server酱 把提醒发到微信。", en = "Sends alerts to WeChat through ServerChan." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["sctapi.ftqq.com"]
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["channels"]
+
+[client]
+remote = ["test", "channels"]
