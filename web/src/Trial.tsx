@@ -47,6 +47,17 @@ export type Scorecard = {
   no_fill_details: number;
   verdict: Verdict | null;
   thresholds: Thresholds;
+  benchmark: Benchmark;
+};
+/** The trades against random entries in the same direction, held as long, same fees. */
+type Benchmark = {
+  trades: number;
+  pending: number;
+  no_prices: number;
+  real_mean: number | null;
+  control_mean: number | null;
+  beat_share: number | null;
+  fee_side: number;
 };
 /** The rules page's limits the scorecard was worked out with. */
 type Thresholds = {
@@ -92,6 +103,11 @@ const TEXT = {
     m_daily_limit: "Opened after the day lost {x}",
     m_win_rush: "Larger position within {m} min after a win",
     m_profit_factor: "Profit factor after costs",
+    m_random_entry: "Better than random entries, per trade",
+    benchNote: "Random entries: {k} trades compared, each with 20 entries at random times within 3 days of it, same direction, held as long, the same {fee} fee per side taken off. Your trades made {real} on average, the random entries {ctrl}; {beat} of your trades did better than their own.",
+    benchNone: "Random entries: a trade is compared once prices for 3 days after its open exist; none yet.",
+    benchPending: "{n} more wait for those prices.",
+    benchNoPrices: "{n} have no OKX market to compare with and are left out.",
     m_taker_share: "Share filled as taker",
     times: "{n}×",
     ok: "On line",
@@ -168,6 +184,11 @@ const TEXT = {
     m_daily_limit: "当天亏到 {x} 后仍开仓",
     m_win_rush: "盈利后 {m} 分钟内开更大的仓",
     m_profit_factor: "扣费后盈利因子",
+    m_random_entry: "每笔比随机入场多赚",
+    benchNote: "随机入场对照：已比较 {k} 笔。每笔在开仓前后 3 天内随机挑 20 个时间入场，方向和持仓时长与原交易相同，并扣掉同样的手续费（每边 {fee}）。你的交易平均每笔 {real}，随机入场平均 {ctrl}；{beat} 的交易好于各自的随机入场。",
+    benchNone: "随机入场对照：每笔交易要等开仓 3 天后有了价格才能比较，目前还没有。",
+    benchPending: "还有 {n} 笔在等这些价格。",
+    benchNoPrices: "{n} 笔在 OKX 没有对应合约，不参与比较。",
     m_taker_share: "吃单成交占比",
     times: "{n} 次",
     ok: "达标",
@@ -235,13 +256,39 @@ function metricName(T: T, id: string, s: Limits): string {
 function metricValue(T: T, m: Metric, card: Scorecard): string {
   if (m.id === "stop_cover") return m.value === null ? "—" : `${Math.round(m.value * m.sample)}/${m.sample}`;
   if (m.id === "profit_factor") return card.trades === 0 ? "—" : m.value === null ? T.noLoss : num(m.value, 2);
+  if (m.id === "random_entry") return signedPct(m.value);
   if (m.id === "taker_share") return pct(m.value);
   return fill(T.times, { n: m.value ?? 0 });
+}
+
+/** +0.42%, −1.10%: a return on the trade's size. */
+function signedPct(v: number | null, digits = 2): string {
+  if (v === null) return "—";
+  const p = (v * 100).toFixed(digits);
+  return v > 0 ? `+${p}%` : v < 0 ? `−${p.slice(1)}%` : `${p}%`;
+}
+
+function benchText(T: T, b: Benchmark): string {
+  const parts = [
+    b.trades === 0
+      ? T.benchNone
+      : fill(T.benchNote, {
+          k: b.trades,
+          fee: `${(b.fee_side * 100).toFixed(3)}%`,
+          real: signedPct(b.real_mean),
+          ctrl: signedPct(b.control_mean),
+          beat: b.beat_share === null ? "—" : `${Math.round(b.beat_share * 100)}%`,
+        }),
+  ];
+  if (b.pending > 0 && b.trades > 0) parts.push(fill(T.benchPending, { n: b.pending }));
+  if (b.no_prices > 0) parts.push(fill(T.benchNoPrices, { n: b.no_prices }));
+  return parts.join(" ");
 }
 
 function metricLine(m: Metric): string {
   if (m.id === "stop_cover") return "100%";
   if (m.id === "profit_factor") return `≥ ${num(m.target, 2)}`;
+  if (m.id === "random_entry") return "> 0";
   if (m.id === "taker_share") return `< ${pct(m.target)}`;
   return "0";
 }
@@ -466,6 +513,7 @@ function Card({ T, full, accounts }: { T: T; full: Full; accounts: Account[] }) 
           </tbody>
         </table>
         {card.no_fill_details > 0 && <p className="muted small trial-note">{fill(T.noFacts, { n: card.no_fill_details })}</p>}
+        {(card.trades > 0 || card.benchmark.trades > 0) && <p className="muted small trial-note">{benchText(T, card.benchmark)}</p>}
         <p className="muted small trial-note">
           {T.fromRules}
           {lang(T) === "zh" ? "：" : ": "}

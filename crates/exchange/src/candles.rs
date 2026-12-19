@@ -164,6 +164,69 @@ impl Client {
         })
     }
 
+    /// OKX perpetual candles from `start` to `end` (ms), 1-minute or 15-minute, oldest first.
+    /// For the random-entry benchmark: a week of minutes is many pages, read slowly.
+    pub async fn okx_range(
+        &self,
+        inst: &str,
+        bar_ms: i64,
+        start: i64,
+        end: i64,
+    ) -> Result<Vec<[f64; 6]>, ExchangeError> {
+        if !safe(inst) || end <= start {
+            return Err(ExchangeError::Refused("bad instrument or range".into()));
+        }
+        let name = match bar_ms {
+            60_000 => "1m",
+            900_000 => "15m",
+            _ => return Err(ExchangeError::Refused("bar must be 1m or 15m".into())),
+        };
+        let mut rows: Vec<[f64; 6]> = Vec::new();
+        let mut after = end;
+        let pages = ((end - start) / bar_ms / 100 + 2).min(200);
+        for page in 0..pages {
+            if page > 0 {
+                pause(150).await;
+            }
+            let v = self
+                .public_get(&format!(
+                    "{}/api/v5/market/history-candles?instId={inst}&bar={name}&after={after}&limit=100",
+                    self.okx_base
+                ))
+                .await?;
+            if v.get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|c| c != "0")
+            {
+                let msg = v.get("msg").and_then(Value::as_str).unwrap_or("no candles");
+                return Err(ExchangeError::Refused(format!("{inst}: {msg}")));
+            }
+            let data = v
+                .get("data")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if data.is_empty() {
+                break;
+            }
+            for k in &data {
+                let Some(k) = k.as_array() else { continue };
+                rows.push([f(&k[0]), f(&k[1]), f(&k[2]), f(&k[3]), f(&k[4]), f(&k[5])]);
+            }
+            let oldest = rows.last().map(|r| r[0] as i64).unwrap_or(start);
+            if oldest <= start || data.len() < 100 {
+                break;
+            }
+            after = oldest;
+        }
+        rows.retain(|r| {
+            r[0] as i64 >= start && (r[0] as i64) < end && r.iter().all(|x| x.is_finite())
+        });
+        rows.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        rows.dedup_by(|a, b| a[0] == b[0]);
+        Ok(rows)
+    }
+
     /// OKX returns at most 100 candles per call, newest first, older than `after`.
     async fn okx_candles(
         &self,

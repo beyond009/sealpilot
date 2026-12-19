@@ -113,6 +113,7 @@ pub const METRICS: &[&str] = &[
     "daily_limit",
     "win_rush",
     "profit_factor",
+    "random_entry",
     "taker_share",
 ];
 
@@ -197,6 +198,30 @@ pub struct Scorecard {
     pub no_fill_details: usize,
     pub verdict: Option<Verdict>,
     pub thresholds: Thresholds,
+    pub benchmark: BenchSummary,
+}
+
+/// Each trade's random-entry control, by (account, trade key): the mean return before fees of
+/// random entries near it (see crate::bench), or None when there were no prices for it. A trade
+/// missing from the map has not been worked out yet.
+pub type Bench = BTreeMap<(i64, String), Option<f64>>;
+
+/// The trades against random entries in the same direction held as long.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BenchSummary {
+    /// Trades compared.
+    pub trades: usize,
+    /// Trades not worked out yet, and trades with no prices to compare with.
+    pub pending: usize,
+    pub no_prices: usize,
+    /// Mean return per trade on its size: the trades' own (net), and the random entries' with the
+    /// same fees taken off.
+    pub real_mean: Option<f64>,
+    pub control_mean: Option<f64>,
+    /// Share of trades that did better than their own random entries.
+    pub beat_share: Option<f64>,
+    /// Fee per side taken off the random entries: the counted trades' fees over their traded value.
+    pub fee_side: f64,
 }
 
 /// What the monitor saw of one position's stops, recorded when the position closed.
@@ -248,6 +273,7 @@ pub fn score(
     spec: &TrialSpec,
     trips: &[(i64, Trip)],
     cover: Option<&StopCover>,
+    bench: &Bench,
     now: i64,
     rules: &RuleSettings,
 ) -> Scorecard {
@@ -390,6 +416,55 @@ pub fn score(
         }
     }
     let taker = (value > 0.0).then(|| taker_value / value);
+    // Against random entries: same direction, same hold, same fees.
+    let traded: f64 = chosen.iter().map(|(_, t)| 2.0 * t.notional).sum();
+    let fees: f64 = chosen.iter().map(|(_, t)| t.fee).sum();
+    let fee_side = if traded > 0.0 {
+        (-fees).max(0.0) / traded
+    } else {
+        0.0
+    };
+    let mut pairs = Vec::new();
+    let (mut pending, mut no_prices) = (0, 0);
+    for (a, t) in &chosen {
+        match bench.get(&(*a, t.key.clone())) {
+            None => pending += 1,
+            Some(None) => no_prices += 1,
+            Some(Some(g)) => {
+                if let Some(r) = crate::bench::real_return(t) {
+                    pairs.push((r, g - 2.0 * fee_side));
+                }
+            }
+        }
+    }
+    let k = pairs.len();
+    let mean =
+        |f: fn(&(f64, f64)) -> f64| (k > 0).then(|| pairs.iter().map(f).sum::<f64>() / k as f64);
+    let real_mean = mean(|p| p.0);
+    let control_mean = mean(|p| p.1);
+    let edge = real_mean.zip(control_mean).map(|(r, c)| r - c);
+    metrics.push(Metric {
+        id: "random_entry",
+        kind: "result",
+        value: edge,
+        target: 0.0,
+        sample: k,
+        status: match edge {
+            None => Status::NotMeasured,
+            Some(_) if k < s.min_trades as usize => Status::Insufficient,
+            Some(e) if e > 0.0 => Status::Ok,
+            Some(_) => Status::Missed,
+        },
+    });
+    let benchmark = BenchSummary {
+        trades: k,
+        pending,
+        no_prices,
+        real_mean,
+        control_mean,
+        beat_share: (k > 0).then(|| pairs.iter().filter(|p| p.0 > p.1).count() as f64 / k as f64),
+        fee_side,
+    };
     metrics.push(Metric {
         id: "taker_share",
         kind: "result",
@@ -428,6 +503,7 @@ pub fn score(
             tz_name: rules.tz_name.clone(),
             changed_at: None,
         },
+        benchmark,
     }
 }
 
@@ -545,7 +621,14 @@ mod tests {
             (1, trip("c", 15, 16, 40.0)),
             (1, trip("d", 17, 18, -200.0)), // past the target of 3
         ];
-        let c = score(&spec(10, 1000, 3), &trips, None, 100 * H, &rules());
+        let c = score(
+            &spec(10, 1000, 3),
+            &trips,
+            None,
+            &Bench::new(),
+            100 * H,
+            &rules(),
+        );
         assert_eq!(c.trades, 3);
         assert!(c.finished);
         assert_eq!(c.ended_by, Some("trades"));
@@ -576,7 +659,14 @@ mod tests {
         rush.opened_ms = 32 * H + 60_000;
         let mut all = trips.clone();
         all.push((1, rush));
-        let c = score(&spec(10, 1000, 100), &all, None, 40 * H, &rules());
+        let c = score(
+            &spec(10, 1000, 100),
+            &all,
+            None,
+            &Bench::new(),
+            40 * H,
+            &rules(),
+        );
         assert!(!c.finished);
         assert!(c.verdict.is_none());
         let v = |id| metric(&c, id).value.unwrap();
@@ -598,7 +688,7 @@ mod tests {
             (1, trip("l2", 2, 3, -160.0)),
             (1, trip("after", 4, 5, 10.0)),
         ];
-        let c = score(&s, &trips, None, 10 * H, &rules());
+        let c = score(&s, &trips, None, &Bench::new(), 10 * H, &rules());
         assert_eq!(metric(&c, "daily_limit").value, Some(1.0));
         assert_eq!(
             c.violations
@@ -633,7 +723,14 @@ mod tests {
             // Seen only an hour after it opened, never covered: not known.
             rec(17 * H, 18 * H, None),
         ];
-        let c = score(&spec(10, 1000, 100), &trips, Some(&cover), 20 * H, &rules());
+        let c = score(
+            &spec(10, 1000, 100),
+            &trips,
+            Some(&cover),
+            &Bench::new(),
+            20 * H,
+            &rules(),
+        );
         let m = metric(&c, "stop_cover");
         assert_eq!(m.sample, 3);
         assert_eq!(m.value, Some(1.0 / 3.0));
@@ -650,12 +747,58 @@ mod tests {
     #[test]
     fn too_few_trades_give_no_profit_factor_verdict() {
         let trips = vec![(1, trip("a", 11, 12, 50.0)), (1, trip("b", 13, 14, -10.0))];
-        let c = score(&spec(10, 20, 100), &trips, None, 30 * H, &rules());
+        let c = score(
+            &spec(10, 20, 100),
+            &trips,
+            None,
+            &Bench::new(),
+            30 * H,
+            &rules(),
+        );
         assert_eq!(c.ended_by, Some("date"));
         assert_eq!(metric(&c, "profit_factor").status, Status::Insufficient);
         let v = c.verdict.unwrap();
         assert_eq!(v.outcome, Outcome::NoEdge);
         assert_eq!(v.missed, vec!["profit_factor"]);
+    }
+
+    #[test]
+    fn random_entries_take_the_same_fees_off_and_wait_for_enough_trades() {
+        // Three trades of $1000: net +$20, +$10, -$5 after $2 of fees each.
+        let mut trips = vec![
+            (1, trip("a", 11, 12, 20.0)),
+            (1, trip("b", 13, 14, 10.0)),
+            (1, trip("c", 15, 16, -5.0)),
+            (1, trip("d", 17, 18, 1.0)),
+        ];
+        for (_, t) in &mut trips {
+            t.fee = -2.0;
+        }
+        let mut bench = Bench::new();
+        bench.insert((1, "a".into()), Some(0.01));
+        bench.insert((1, "b".into()), Some(0.0));
+        bench.insert((1, "c".into()), None);
+        let c = score(&spec(10, 1000, 100), &trips, None, &bench, 20 * H, &rules());
+        let b = &c.benchmark;
+        assert_eq!((b.trades, b.pending, b.no_prices), (2, 1, 1));
+        // Fees: $8 over $8000 traded = 0.1% a side, 0.2% a round trip.
+        assert!((b.fee_side - 0.001).abs() < 1e-12);
+        assert!((b.real_mean.unwrap() - 0.015).abs() < 1e-12);
+        assert!((b.control_mean.unwrap() - 0.003).abs() < 1e-12);
+        assert_eq!(b.beat_share, Some(1.0));
+        let m = metric(&c, "random_entry");
+        assert!((m.value.unwrap() - 0.012).abs() < 1e-12);
+        // Two trades compared, three needed.
+        assert_eq!(m.status, Status::Insufficient);
+        let none = score(
+            &spec(10, 1000, 100),
+            &trips,
+            None,
+            &Bench::new(),
+            20 * H,
+            &rules(),
+        );
+        assert_eq!(metric(&none, "random_entry").status, Status::NotMeasured);
     }
 
     #[test]
@@ -671,6 +814,7 @@ mod tests {
             &spec(10, 1000, 100),
             &[(1, a), (1, b), (1, c0)],
             None,
+            &Bench::new(),
             20 * H,
             &rules(),
         );

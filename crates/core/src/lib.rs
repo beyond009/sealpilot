@@ -1,5 +1,6 @@
 //! Domain types, round trips, history rule checks and statistics. Pure: no I/O.
 
+pub mod bench;
 pub mod history;
 pub mod live;
 pub mod query;

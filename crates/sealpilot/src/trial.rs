@@ -257,7 +257,8 @@ pub async fn card(
         .map_err(|_| ApiError::internal())?;
     let spec = row.spec();
     let cover = stop_cover(s).await;
-    let mut c = score(&spec, &trips, cover.as_ref(), now, &rules);
+    let bench = crate::bench::load(s).await;
+    let mut c = score(&spec, &trips, cover.as_ref(), &bench, now, &rules);
     c.thresholds.changed_at = crate::api::thresholds_changed_at(s).await;
     let rows = counted(&spec, &trips)
         .into_iter()

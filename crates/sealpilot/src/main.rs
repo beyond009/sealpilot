@@ -3,6 +3,7 @@
 mod ai;
 mod api;
 mod auth;
+mod bench;
 mod config;
 mod crypto;
 mod custom_rules;
@@ -219,6 +220,7 @@ async fn main() -> anyhow::Result<()> {
     let state = new_state(&cfg, db);
     tokio::spawn(sync::scheduler(state.clone()));
     tokio::spawn(monitor::run(state.clone()));
+    tokio::spawn(bench::run(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?

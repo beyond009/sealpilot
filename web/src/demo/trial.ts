@@ -34,10 +34,23 @@ export function demoTrial(rules: RuleSettings) {
   const value = withFacts.reduce((s, t) => s + t.notional, 0);
   const taker = value > 0 ? withFacts.reduce((s, t) => s + (t.taker_share ?? 0) * t.notional, 0) / value : null;
   const pf = lost > 0 ? won / lost : null;
+  // Random entries: made-up, every trade older than three days compared.
+  const compared = trips.filter((t) => t.closed_ms < NOW - 3 * DAY);
+  const real = compared.map((t) => t.net / Math.max(t.notional, 1));
+  const benchmark = {
+    trades: compared.length,
+    pending: n - compared.length,
+    no_prices: 0,
+    real_mean: real.reduce((a, b) => a + b, 0) / Math.max(real.length, 1),
+    control_mean: -0.0011,
+    beat_share: real.filter((r) => r > -0.0011).length / Math.max(real.length, 1),
+    fee_side: 0.0004,
+  };
   const metrics = [
     { id: "stop_cover", kind: "execution", value: n ? (n - late.length) / n : null, target: 1, sample: n, status: n === 0 ? "not_measured" : late.length ? "missed" : "ok" },
     ...METRIC_RULES.map((id) => ({ id, kind: "execution", value: count(id), target: 0, sample: n, status: count(id) ? "missed" : "ok" })),
     { id: "profit_factor", kind: "result", value: pf, target: 1.3, sample: n, status: n < 30 ? "insufficient" : pf === null || pf >= 1.3 ? "ok" : "missed" },
+    { id: "random_entry", kind: "result", value: benchmark.real_mean - benchmark.control_mean, target: 0, sample: benchmark.trades, status: benchmark.trades < 30 ? "insufficient" : benchmark.real_mean > benchmark.control_mean ? "ok" : "missed" },
     { id: "taker_share", kind: "result", value: taker, target: 0.5, sample: withFacts.length, status: taker === null ? "not_measured" : taker < 0.5 ? "ok" : "missed" },
   ];
   const card = {
@@ -54,6 +67,7 @@ export function demoTrial(rules: RuleSettings) {
     violations,
     no_fill_details: n - withFacts.length,
     verdict: null,
+    benchmark,
     thresholds: {
       max_loss_usd: rules.max_loss_usd,
       max_hold_hours: rules.max_hold_hours,
