@@ -149,6 +149,30 @@ pub async fn put(
     Ok(Json(Some(saved)))
 }
 
+/// For the daily report: how many of today's closed trades have nothing written yet (a stop alone
+/// does not count). None when all have notes or none closed. Today only; older trades are never chased.
+pub async fn report_line(s: &AppState, today: &[(i64, String)], lang: &str) -> Option<String> {
+    if today.is_empty() {
+        return None;
+    }
+    let written: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT account_id, trip_key FROM trip_notes WHERE trim(note) <> '' OR tags <> '[]' OR plan IS NOT NULL",
+    )
+    .fetch_all(&s.db)
+    .await
+    .ok()?;
+    let missing = today.iter().filter(|k| !written.contains(k)).count();
+    if missing == 0 {
+        return None;
+    }
+    let n = today.len();
+    Some(if lang == "zh" {
+        format!("今天平仓的 {n} 笔里，还有 {missing} 笔没写笔记。趁还记得，在交易页写两句。")
+    } else {
+        format!("{missing} of today's {n} closed trades have no notes yet. A line or two on the trades page, while you still remember.")
+    })
+}
+
 #[derive(Debug, Serialize)]
 pub struct ObservedStop {
     pub account_id: i64,

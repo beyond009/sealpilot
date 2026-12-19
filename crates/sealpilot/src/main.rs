@@ -1224,6 +1224,13 @@ mod tests {
         .await;
         let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
         assert_eq!(v.as_array().unwrap().len(), 1);
+        // The daily report counts today's trades with nothing written (t2 has tags, t9 has nothing).
+        let today = vec![(1, "t2".to_string()), (1, "t9".to_string())];
+        let line = journal::report_line(&state, &today, "zh").await.unwrap();
+        assert!(line.contains("2 笔") && line.contains("1 笔"), "{line}");
+        assert!(journal::report_line(&state, &today[..1], "en")
+            .await
+            .is_none());
         // The stop the monitor saw on a watched position.
         sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (2, 'okx', 'y', 'okx', '', 0)")
             .execute(&state.db).await.unwrap();

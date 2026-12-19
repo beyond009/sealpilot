@@ -418,7 +418,16 @@ pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64)
         open,
         now_ms: now,
     };
+    let today: Vec<(i64, String)> = all
+        .iter()
+        .filter(|(_, t)| t.closed_ms >= day && t.closed_ms < day + sealpilot_core::live::DAY)
+        .map(|(a, t)| (*a, t.key.clone()))
+        .collect();
     let mut text = daily_report(&input, &rules.alert_lang);
+    if let Some(line) = crate::journal::report_line(state, &today, &rules.alert_lang).await {
+        text.push_str("\n\n");
+        text.push_str(&line);
+    }
     if let Some(line) = crate::trial::report_line(state, &rules.alert_lang).await {
         text.push_str("\n\n");
         text.push_str(&line);
