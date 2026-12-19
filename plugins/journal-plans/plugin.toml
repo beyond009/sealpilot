@@ -16,6 +16,8 @@ ui = ["live.position"]
 
 [events]
 emit = ["plan.saved@1"]
+# The plan's stop answers "what was this trade's stop?" after the trade's note (journal.notes, prio 10).
+answer = ["trade.stop_price@1"]
 
 [provides]
 services = ["plans:journal"]
