@@ -27,7 +27,7 @@ inspect = ["dep:sealpilot-wasm-host"]
 # (what `sp-wasm componentize` does; without it `build` shells out to
 # `wasm-tools`), and `sp-plugin test` running the hostile suite and the privacy
 # probe on the WASM host (`sealpilot_wasm_host::harness`).
-wasm = ["inspect", "dep:wit-component", "dep:tokio", "sealpilot-wasm-host/harness"]
+wasm = ["inspect", "dep:wit-component", "dep:tokio", "sealpilot-wasm-host/harness", "sealpilot-wasm-host/backtrace"]
 
 [dependencies]
 anyhow.workspace = true

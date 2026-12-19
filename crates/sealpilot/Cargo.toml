@@ -18,7 +18,8 @@ sealpilot-wasm-host = { path = "../wasm-host" }
 # The package checks the marketplace CI runs, in-process (signature, canonical zip, lint, import allowlist).
 sp-plugin = { path = "../sp-plugin", default-features = false, features = ["inspect"] }
 # Offline verification of GitHub build-provenance attestations (Sigstore public-good bundles).
-sigstore-verify = "0.18"
+# Only the crypto provider: the `rustls` default feature is for fetching a TUF root, which the app does not do.
+sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
 semver = "1"
 url = "2"
 toml = "0.8"
