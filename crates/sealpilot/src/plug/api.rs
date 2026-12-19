@@ -440,7 +440,8 @@ async fn uninstall(
         .into_iter()
         .find(|p| p.id == id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such plugin"))?;
-    if st.trust == Trust::Official {
+    // Built-ins cannot be removed; an installed package can, even one the marketplace signed as official.
+    if st.trust == Trust::Official && s.plug.wasm.find(&id).is_none() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "built-in plugins cannot be uninstalled; turn them off instead",
