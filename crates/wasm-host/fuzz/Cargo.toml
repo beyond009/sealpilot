@@ -1,0 +1,24 @@
+[package]
+name = "sealpilot-wasm-host-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: needs nightly and libFuzzer, so it stays out of the main one.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# `inspect` only: no wasmtime.
+sealpilot-wasm-host = { path = "..", default-features = false }
+
+[[bin]]
+name = "inspect"
+path = "fuzz_targets/inspect.rs"
+test = false
+doc = false
+bench = false
