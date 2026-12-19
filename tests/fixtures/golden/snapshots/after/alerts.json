@@ -2,6 +2,17 @@
   {
     "advice": null,
     "id": 38,
+    "msg_key": "loss_cap",
+    "params": {
+      "limit": 50,
+      "pnl": -320.844,
+      "trip": {
+        "account": "Gate perp",
+        "dir": "long",
+        "held_ms": 178800000,
+        "inst": "DOGE_USDT"
+      }
+    },
     "rule": "loss_cap",
     "text": "⚠️ 单笔亏损 -321 超过上限 50.00：Gate perp DOGE_USDT 多，持仓 2.1 天（本期第 8 次违规）",
     "ts": 1773252000000
@@ -9,6 +20,12 @@
   {
     "advice": null,
     "id": 37,
+    "msg_key": "equity_floor",
+    "params": {
+      "account": "OKX main",
+      "equity": 4950,
+      "floor": 5000
+    },
     "rule": "equity_floor",
     "text": "🛑 OKX main 权益 $4,950 已到下限 $5,000，暂停交易并复盘",
     "ts": 1773244800000
@@ -16,6 +33,12 @@
   {
     "advice": null,
     "id": 36,
+    "msg_key": "open_risk",
+    "params": {
+      "cap": 150,
+      "mult": 3,
+      "total": 345
+    },
     "rule": "open_risk",
     "text": "⚠️ 所有止损合计风险 345，超过 150（3 倍单笔上限）",
     "ts": 1773244800000
@@ -23,6 +46,20 @@
   {
     "advice": null,
     "id": 35,
+    "msg_key": "long_hold",
+    "params": {
+      "age_ms": 174120000,
+      "limit_h": 48,
+      "pos": {
+        "account": "OKX main",
+        "base": "BTC",
+        "dir": "long",
+        "entry": 97800,
+        "inst": "BTC-USDT-SWAP",
+        "qty": 0.15,
+        "upl": 60
+      }
+    },
     "rule": "long_hold",
     "text": "⏰ 持仓已满 2.0 天（上限 48 小时）：OKX main BTC-USDT-SWAP 多 0.15 BTC @ 97800，浮盈 +60.00（本期第 7 次违规）",
     "ts": 1773244800000
@@ -30,6 +67,12 @@
   {
     "advice": null,
     "id": 34,
+    "msg_key": "equity_floor",
+    "params": {
+      "account": "OKX main",
+      "equity": 4800,
+      "floor": 5000
+    },
     "rule": "equity_floor",
     "text": "🛑 OKX main 权益 $4,800 已到下限 $5,000，暂停交易并复盘",
     "ts": 1773077400000
@@ -37,6 +80,18 @@
   {
     "advice": null,
     "id": 33,
+    "msg_key": "order_update",
+    "params": {
+      "account": "HL wallet",
+      "inst": "ETH",
+      "kind": "limit",
+      "pnl": 0,
+      "px": 3200,
+      "qty": 0.5,
+      "reduce_only": false,
+      "side": "buy",
+      "status": "canceled"
+    },
     "rule": "order",
     "text": "撤单：HL wallet ETH 买 0.5 @ 3200 limit",
     "ts": 1773077400000
@@ -44,6 +99,11 @@
   {
     "advice": null,
     "id": 32,
+    "msg_key": "custom",
+    "params": {
+      "rule": "Two losses in a row",
+      "text": "after two losses: DOGE_USDT"
+    },
     "rule": "custom",
     "text": "Two losses in a row: after two losses: DOGE_USDT",
     "ts": 1773073500000
@@ -51,6 +111,11 @@
   {
     "advice": null,
     "id": 31,
+    "msg_key": "custom",
+    "params": {
+      "rule": "Two losses in a row",
+      "text": "after two losses: SOLUSDT"
+    },
     "rule": "custom",
     "text": "Two losses in a row: after two losses: SOLUSDT",
     "ts": 1773073500000
@@ -58,6 +123,11 @@
   {
     "advice": null,
     "id": 30,
+    "msg_key": "custom",
+    "params": {
+      "rule": "Two losses in a row",
+      "text": "after two losses: BTC-USDT-SWAP"
+    },
     "rule": "custom",
     "text": "Two losses in a row: after two losses: BTC-USDT-SWAP",
     "ts": 1773073500000
@@ -65,6 +135,12 @@
   {
     "advice": null,
     "id": 29,
+    "msg_key": "open_risk",
+    "params": {
+      "cap": 150,
+      "mult": 3,
+      "total": 375
+    },
     "rule": "open_risk",
     "text": "⚠️ All stops together risk 375, above 150 (3× the per-trade limit)",
     "ts": 1773073500000
@@ -72,6 +148,21 @@
   {
     "advice": null,
     "id": 28,
+    "msg_key": "win_rush",
+    "params": {
+      "after_ms": 600000,
+      "pos": {
+        "account": "Gate perp",
+        "base": "DOGE",
+        "dir": "long",
+        "entry": 0.3,
+        "inst": "DOGE_USDT",
+        "qty": 30000,
+        "upl": -15
+      },
+      "size": 8985,
+      "win_size": 4820
+    },
     "rule": "win_rush",
     "text": "⚠️ New position 10 min after a winning trade: Gate perp DOGE_USDT long, size 8,985 is bigger than the winner's 4,820 (broken rule #6 this period)",
     "ts": 1773073500000
@@ -79,6 +170,18 @@
   {
     "advice": null,
     "id": 27,
+    "msg_key": "after_daily_limit",
+    "params": {
+      "pos": {
+        "account": "Gate perp",
+        "base": "DOGE",
+        "dir": "long",
+        "entry": 0.3,
+        "inst": "DOGE_USDT",
+        "qty": 30000,
+        "upl": -15
+      }
+    },
     "rule": "daily_limit",
     "text": "🛑 Today's loss limit was reached and a new position opened: Gate perp DOGE_USDT long (broken rule #5 this period)",
     "ts": 1773073500000
@@ -86,6 +189,24 @@
   {
     "advice": null,
     "id": 26,
+    "msg_key": "crowded",
+    "params": {
+      "count": 3,
+      "limit": 2,
+      "others": [
+        "BTC-USDT-SWAP",
+        "SOLUSDT"
+      ],
+      "pos": {
+        "account": "Gate perp",
+        "base": "DOGE",
+        "dir": "long",
+        "entry": 0.3,
+        "inst": "DOGE_USDT",
+        "qty": 30000,
+        "upl": -15
+      }
+    },
     "rule": "crowded",
     "text": "⚠️ 3 long positions open (limit 2): new Gate perp DOGE_USDT. Already open: BTC-USDT-SWAP, SOLUSDT",
     "ts": 1773073500000
@@ -93,6 +214,20 @@
   {
     "advice": null,
     "id": 25,
+    "msg_key": "risk_cap",
+    "params": {
+      "limit": 50,
+      "loss": 300,
+      "pos": {
+        "account": "Gate perp",
+        "base": "DOGE",
+        "dir": "long",
+        "entry": 0.3,
+        "inst": "DOGE_USDT",
+        "qty": 30000,
+        "upl": -15
+      }
+    },
     "rule": "risk_cap",
     "text": "⚠️ Loss at the stop is -300, above the per-trade limit of 50.00: Gate perp DOGE_USDT long 30000 DOGE @ 0.3, unrealized -15.00. Cut the size or move the stop closer",
     "ts": 1773073500000
@@ -100,6 +235,18 @@
   {
     "advice": null,
     "id": 24,
+    "msg_key": "order_update",
+    "params": {
+      "account": "Gate perp",
+      "inst": "DOGE_USDT",
+      "kind": "market",
+      "pnl": 0,
+      "px": 0.3,
+      "qty": 30000,
+      "reduce_only": false,
+      "side": "buy",
+      "status": "filled"
+    },
     "rule": "order",
     "text": "Filled: Gate perp DOGE_USDT buy 30000 @ 0.3 market",
     "ts": 1773073500000
@@ -107,6 +254,16 @@
   {
     "advice": null,
     "id": 23,
+    "msg_key": "liquidated",
+    "params": {
+      "pnl": -522.492,
+      "trip": {
+        "account": "HL wallet",
+        "dir": "short",
+        "held_ms": 1800000,
+        "inst": "ETH"
+      }
+    },
     "rule": "liquidation",
     "text": "💥 Liquidated: HL wallet ETH short, result -522, held 30 min",
     "ts": 1773072600000
@@ -114,6 +271,11 @@
   {
     "advice": null,
     "id": 22,
+    "msg_key": "risk_level",
+    "params": {
+      "account": "BN portfolio",
+      "level": "MARGIN_CALL"
+    },
     "rule": "liquidation",
     "text": "🚨 BN portfolio account risk level: MARGIN_CALL",
     "ts": 1773072600000
@@ -121,6 +283,13 @@
   {
     "advice": null,
     "id": 21,
+    "msg_key": "near_liquidation",
+    "params": {
+      "account": "OKX main",
+      "inst": "BTC-USDT-SWAP",
+      "liq": 89000,
+      "mark": 97700
+    },
     "rule": "liquidation",
     "text": "🚨 Near liquidation: OKX main BTC-USDT-SWAP, mark 97700, liquidation price 89000",
     "ts": 1773072600000
@@ -128,6 +297,14 @@
   {
     "advice": null,
     "id": 20,
+    "msg_key": "liquidation_fill",
+    "params": {
+      "account": "HL wallet",
+      "inst": "ETH",
+      "px": 3560,
+      "qty": 2,
+      "side": "buy"
+    },
     "rule": "liquidation",
     "text": "💥 Liquidation fill: HL wallet ETH buy 2 @ 3560",
     "ts": 1773072600000
@@ -135,6 +312,17 @@
   {
     "advice": null,
     "id": 19,
+    "msg_key": "loss_cap",
+    "params": {
+      "limit": 50,
+      "pnl": -161.9295,
+      "trip": {
+        "account": "Bybit UTA",
+        "dir": "short",
+        "held_ms": 3120000,
+        "inst": "SOLUSDT"
+      }
+    },
     "rule": "loss_cap",
     "text": "⚠️ Loss of -162 is above the per-trade limit of 50.00: Bybit UTA SOLUSDT short, held 52 min (broken rule #4 this period)",
     "ts": 1773072120000
@@ -142,6 +330,11 @@
   {
     "advice": null,
     "id": 18,
+    "msg_key": "daily_limit",
+    "params": {
+      "day_pnl": -161.9295,
+      "limit": 150
+    },
     "rule": "daily_limit",
     "text": "🛑 Realized today: -162, at the daily loss limit of 150. Stop for today",
     "ts": 1773072120000
@@ -149,6 +342,12 @@
   {
     "advice": null,
     "id": 17,
+    "msg_key": "open_risk",
+    "params": {
+      "cap": 150,
+      "mult": 3,
+      "total": 325
+    },
     "rule": "open_risk",
     "text": "⚠️ All stops together risk 325, above 150 (3× the per-trade limit)",
     "ts": 1773072120000
@@ -156,6 +355,12 @@
   {
     "advice": null,
     "id": 16,
+    "msg_key": "open_risk",
+    "params": {
+      "cap": 150,
+      "mult": 3,
+      "total": 550
+    },
     "rule": "open_risk",
     "text": "⚠️ All stops together risk 550, above 150 (3× the per-trade limit)",
     "ts": 1773071520000
@@ -163,6 +368,21 @@
   {
     "advice": null,
     "id": 15,
+    "msg_key": "add_loser",
+    "params": {
+      "from": 0.1,
+      "pos": {
+        "account": "OKX main",
+        "base": "BTC",
+        "dir": "long",
+        "entry": 97800,
+        "inst": "BTC-USDT-SWAP",
+        "qty": 0.15,
+        "upl": -75
+      },
+      "to": 0.15,
+      "upl_before": -20
+    },
     "rule": "add_loser",
     "text": "⚠️ Added to a loser: OKX main BTC-USDT-SWAP long from 0.1 to 0.15 BTC, unrealized before -20.00 (broken rule #3 this period)",
     "ts": 1773071520000
@@ -170,6 +390,20 @@
   {
     "advice": null,
     "id": 14,
+    "msg_key": "risk_cap",
+    "params": {
+      "limit": 50,
+      "loss": 120,
+      "pos": {
+        "account": "OKX main",
+        "base": "BTC",
+        "dir": "long",
+        "entry": 97800,
+        "inst": "BTC-USDT-SWAP",
+        "qty": 0.15,
+        "upl": -75
+      }
+    },
     "rule": "risk_cap",
     "text": "⚠️ Loss at the stop is -120, above the per-trade limit of 50.00: OKX main BTC-USDT-SWAP long 0.15 BTC @ 97800, unrealized -75.00. Cut the size or move the stop closer",
     "ts": 1773071520000
@@ -177,6 +411,18 @@
   {
     "advice": null,
     "id": 13,
+    "msg_key": "order_update",
+    "params": {
+      "account": "BN portfolio",
+      "inst": "XRPUSDT",
+      "kind": "LIMIT",
+      "pnl": 0,
+      "px": 2.5,
+      "qty": 2000,
+      "reduce_only": true,
+      "side": "sell",
+      "status": "new"
+    },
     "rule": "order",
     "text": "New order: BN portfolio XRPUSDT sell 2000 @ 2.5 LIMIT (reduce only)",
     "ts": 1773071520000
@@ -184,6 +430,18 @@
   {
     "advice": null,
     "id": 12,
+    "msg_key": "order_update",
+    "params": {
+      "account": "OKX main",
+      "inst": "BTC-USDT-SWAP",
+      "kind": "limit",
+      "pnl": 0,
+      "px": 97400,
+      "qty": 5,
+      "reduce_only": false,
+      "side": "buy",
+      "status": "filled"
+    },
     "rule": "order",
     "text": "Filled: OKX main BTC-USDT-SWAP buy 5 @ 97400 limit",
     "ts": 1773071520000
@@ -191,6 +449,12 @@
   {
     "advice": null,
     "id": 11,
+    "msg_key": "equity_floor",
+    "params": {
+      "account": "OKX main",
+      "equity": 4800,
+      "floor": 5000
+    },
     "rule": "equity_floor",
     "text": "🛑 OKX main equity $4,800 is at the floor $5,000: stop trading and review",
     "ts": 1773071220000
@@ -198,6 +462,20 @@
   {
     "advice": null,
     "id": 10,
+    "msg_key": "no_stop",
+    "params": {
+      "age_ms": 420000,
+      "covered": 0.5,
+      "pos": {
+        "account": "HL wallet",
+        "base": "ETH",
+        "dir": "short",
+        "entry": 3300,
+        "inst": "ETH",
+        "qty": 2,
+        "upl": -20
+      }
+    },
     "rule": "no_stop",
     "text": "⚠️ Stops cover only 50% of the position: HL wallet ETH short 2 ETH @ 3300, unrealized -20.00 (open for 7 min) (broken rule #2 this period)",
     "ts": 1773071220000
@@ -205,6 +483,20 @@
   {
     "advice": null,
     "id": 9,
+    "msg_key": "no_stop",
+    "params": {
+      "age_ms": 540000,
+      "covered": 0,
+      "pos": {
+        "account": "OKX main",
+        "base": "BTC",
+        "dir": "long",
+        "entry": 98000,
+        "inst": "BTC-USDT-SWAP",
+        "qty": 0.1,
+        "upl": -20
+      }
+    },
     "rule": "no_stop",
     "text": "⚠️ No stop: OKX main BTC-USDT-SWAP long 0.1 BTC @ 98000, unrealized -20.00 (open for 9 min) (broken rule #1 this period)",
     "ts": 1773071220000
@@ -212,6 +504,18 @@
   {
     "advice": null,
     "id": 8,
+    "msg_key": "order_update",
+    "params": {
+      "account": "Bybit UTA",
+      "inst": "SOLUSDT",
+      "kind": "limit",
+      "pnl": 0,
+      "px": 185,
+      "qty": 10,
+      "reduce_only": true,
+      "side": "buy",
+      "status": "new"
+    },
     "rule": "order",
     "text": "New order: Bybit UTA SOLUSDT buy 10 @ 185 limit (reduce only)",
     "ts": 1773071220000
@@ -219,6 +523,12 @@
   {
     "advice": null,
     "id": 7,
+    "msg_key": "open_risk",
+    "params": {
+      "cap": 150,
+      "mult": 3,
+      "total": 430
+    },
     "rule": "open_risk",
     "text": "⚠️ All stops together risk 430, above 150 (3× the per-trade limit)",
     "ts": 1773070800000
@@ -226,6 +536,24 @@
   {
     "advice": null,
     "id": 6,
+    "msg_key": "crowded",
+    "params": {
+      "count": 3,
+      "limit": 2,
+      "others": [
+        "BTC-USDT-SWAP",
+        "XRPUSDT"
+      ],
+      "pos": {
+        "account": "BN hedge",
+        "base": "SOL",
+        "dir": "long",
+        "entry": 188,
+        "inst": "SOLUSDT",
+        "qty": 10,
+        "upl": 15
+      }
+    },
     "rule": "crowded",
     "text": "⚠️ 3 long positions open (limit 2): new BN hedge SOLUSDT. Already open: BTC-USDT-SWAP, XRPUSDT",
     "ts": 1773070800000
@@ -233,6 +561,18 @@
   {
     "advice": null,
     "id": 5,
+    "msg_key": "off_list",
+    "params": {
+      "pos": {
+        "account": "BN portfolio",
+        "base": "XRP",
+        "dir": "long",
+        "entry": 2.4,
+        "inst": "XRPUSDT",
+        "qty": 2000,
+        "upl": 20
+      }
+    },
     "rule": "off_list",
     "text": "ℹ️ Not on your instrument list: BN portfolio XRPUSDT long",
     "ts": 1773070800000
@@ -240,6 +580,24 @@
   {
     "advice": null,
     "id": 4,
+    "msg_key": "crowded",
+    "params": {
+      "count": 3,
+      "limit": 2,
+      "others": [
+        "BTC-USDT-SWAP",
+        "SOLUSDT"
+      ],
+      "pos": {
+        "account": "BN portfolio",
+        "base": "XRP",
+        "dir": "long",
+        "entry": 2.4,
+        "inst": "XRPUSDT",
+        "qty": 2000,
+        "upl": 20
+      }
+    },
     "rule": "crowded",
     "text": "⚠️ 3 long positions open (limit 2): new BN portfolio XRPUSDT. Already open: BTC-USDT-SWAP, SOLUSDT",
     "ts": 1773070800000
@@ -247,6 +605,24 @@
   {
     "advice": null,
     "id": 3,
+    "msg_key": "crowded",
+    "params": {
+      "count": 3,
+      "limit": 2,
+      "others": [
+        "XRPUSDT",
+        "SOLUSDT"
+      ],
+      "pos": {
+        "account": "OKX main",
+        "base": "BTC",
+        "dir": "long",
+        "entry": 98000,
+        "inst": "BTC-USDT-SWAP",
+        "qty": 0.1,
+        "upl": -10
+      }
+    },
     "rule": "crowded",
     "text": "⚠️ 3 long positions open (limit 2): new OKX main BTC-USDT-SWAP. Already open: XRPUSDT, SOLUSDT",
     "ts": 1773070800000
@@ -254,6 +630,20 @@
   {
     "advice": null,
     "id": 2,
+    "msg_key": "risk_cap",
+    "params": {
+      "limit": 50,
+      "loss": 150,
+      "pos": {
+        "account": "Bybit UTA",
+        "base": "SOL",
+        "dir": "short",
+        "entry": 190,
+        "inst": "SOLUSDT",
+        "qty": 30,
+        "upl": 15
+      }
+    },
     "rule": "risk_cap",
     "text": "⚠️ Loss at the stop is -150, above the per-trade limit of 50.00: Bybit UTA SOLUSDT short 30 SOL @ 190, unrealized +15.00. Cut the size or move the stop closer",
     "ts": 1773070800000
@@ -261,6 +651,20 @@
   {
     "advice": null,
     "id": 1,
+    "msg_key": "risk_cap",
+    "params": {
+      "limit": 50,
+      "loss": 200,
+      "pos": {
+        "account": "BN portfolio",
+        "base": "XRP",
+        "dir": "long",
+        "entry": 2.4,
+        "inst": "XRPUSDT",
+        "qty": 2000,
+        "upl": 20
+      }
+    },
     "rule": "risk_cap",
     "text": "⚠️ Loss at the stop is -200, above the per-trade limit of 50.00: BN portfolio XRPUSDT long 2000 XRP @ 2.4, unrealized +20.00. Cut the size or move the stop closer",
     "ts": 1773070800000
