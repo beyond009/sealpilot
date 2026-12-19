@@ -25,6 +25,9 @@ pub struct TripNote {
     pub tags: Vec<String>,
     #[serde(default)]
     pub plan: Option<bool>,
+    /// The planned stop price; with it the trade's result reads in R.
+    #[serde(default)]
+    pub stop: Option<f64>,
     #[serde(default)]
     pub updated_at: i64,
 }
@@ -55,15 +58,16 @@ fn clean_tags(tags: &[String], max: usize) -> Vec<String> {
     out
 }
 
-type NoteRow = (i64, String, String, String, Option<bool>, i64);
+type NoteRow = (i64, String, String, String, Option<bool>, Option<f64>, i64);
 
-fn view((account_id, key, note, tags, plan, updated_at): NoteRow) -> TripNote {
+fn view((account_id, key, note, tags, plan, stop, updated_at): NoteRow) -> TripNote {
     TripNote {
         account_id,
         key,
         note,
         tags: serde_json::from_str(&tags).unwrap_or_default(),
         plan,
+        stop,
         updated_at,
     }
 }
@@ -74,7 +78,7 @@ pub async fn list(
     State(s): State<Arc<AppState>>,
 ) -> Result<Json<Vec<TripNote>>, ApiError> {
     let rows: Vec<NoteRow> = sqlx::query_as(
-        "SELECT account_id, trip_key, note, tags, plan, updated_at FROM trip_notes ORDER BY updated_at DESC",
+        "SELECT account_id, trip_key, note, tags, plan, stop, updated_at FROM trip_notes ORDER BY updated_at DESC",
     )
     .fetch_all(&s.db)
     .await?;
@@ -103,9 +107,15 @@ pub async fn put(
     if exists.is_none() {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such account"));
     }
+    if n.stop.is_some_and(|x| !x.is_finite() || x <= 0.0) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "the stop is a price above zero",
+        ));
+    }
     let tags = clean_tags(&n.tags, MAX_TAGS_PER_TRADE);
     let note = n.note.trim_end().to_string();
-    if note.trim().is_empty() && tags.is_empty() && n.plan.is_none() {
+    if note.trim().is_empty() && tags.is_empty() && n.plan.is_none() && n.stop.is_none() {
         sqlx::query("DELETE FROM trip_notes WHERE account_id = ? AND trip_key = ?")
             .bind(n.account_id)
             .bind(&n.key)
@@ -119,18 +129,20 @@ pub async fn put(
         note,
         tags,
         plan: n.plan,
+        stop: n.stop,
         updated_at: now_ms(),
     };
     sqlx::query(
-        "INSERT INTO trip_notes (account_id, trip_key, note, tags, plan, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        "INSERT INTO trip_notes (account_id, trip_key, note, tags, plan, stop, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (account_id, trip_key) DO UPDATE SET note = excluded.note, tags = excluded.tags,
-         plan = excluded.plan, updated_at = excluded.updated_at",
+         plan = excluded.plan, stop = excluded.stop, updated_at = excluded.updated_at",
     )
     .bind(saved.account_id)
     .bind(&saved.key)
     .bind(&saved.note)
     .bind(serde_json::to_string(&saved.tags).expect("tags json"))
     .bind(saved.plan)
+    .bind(saved.stop)
     .bind(saved.updated_at)
     .execute(&s.db)
     .await?;

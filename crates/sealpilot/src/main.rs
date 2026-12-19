@@ -1179,6 +1179,33 @@ mod tests {
             .find(|n| n["key"] == "t2")
             .unwrap();
         assert_eq!(t2["tags"], json!(["range fade", "fomo"]));
+        // A planned stop alone keeps a note; a stop at or below zero is refused.
+        let (st, _, _) = call(
+            &app,
+            "PUT",
+            "/api/trade/notes",
+            json!({"account_id": 1, "key": "t3", "stop": -1.0}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (_, v, _) = call(
+            &app,
+            "PUT",
+            "/api/trade/notes",
+            json!({"account_id": 1, "key": "t3", "stop": 95.5}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v["stop"], 95.5);
+        call(
+            &app,
+            "PUT",
+            "/api/trade/notes",
+            json!({"account_id": 1, "key": "t3"}),
+            Some(&c),
+        )
+        .await;
         // Clearing everything removes the note.
         call(
             &app,
