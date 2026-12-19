@@ -2254,6 +2254,125 @@ dependencies = [
 ]
 
 [[package]]
+name = "notify-all"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64ct",
+ "http-body-util",
+ "lettre",
+ "notify-common",
+ "notify-discord",
+ "notify-email",
+ "notify-pushplus",
+ "notify-resend",
+ "notify-serverchan",
+ "notify-telegram",
+ "notify-webpush",
+ "notify-wecom",
+ "sealpilot-kernel",
+ "sealpilot-notify",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "web-push-native",
+]
+
+[[package]]
+name = "notify-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "sealpilot-kernel",
+ "sealpilot-notify",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "notify-discord"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-email"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-pushplus"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-resend"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-serverchan"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-telegram"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-webpush"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "notify-wecom"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "notify-common",
+ "serde_json",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3351,8 +3470,10 @@ dependencies = [
  "hex",
  "hmac 0.12.1",
  "http-body-util",
+ "lettre",
  "libsqlite3-sys",
  "linkme",
+ "percent-encoding",
  "proptest",
  "rand 0.8.8",
  "regex",
@@ -3368,6 +3489,7 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+ "web-push-native",
  "zeroize",
 ]
 
@@ -3382,6 +3504,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "thiserror",
  "tokio",
  "web-push-native",

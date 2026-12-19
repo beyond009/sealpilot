@@ -1,0 +1,34 @@
+[package]
+name = "notify-all"
+description = "All notify.* built-in plugins, for the app to link in one line; and their integration tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+notify-common = { path = "../notify-common" }
+notify-telegram = { path = "../notify-telegram" }
+notify-discord = { path = "../notify-discord" }
+notify-wecom = { path = "../notify-wecom" }
+notify-serverchan = { path = "../notify-serverchan" }
+notify-pushplus = { path = "../notify-pushplus" }
+notify-resend = { path = "../notify-resend" }
+notify-email = { path = "../notify-email" }
+notify-webpush = { path = "../notify-webpush" }
+
+[dev-dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-notify = { path = "../../crates/notify" }
+anyhow.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["full", "test-util"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+axum = "0.8"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+web-push-native = "0.6"
+base64ct = { version = "1", features = ["alloc"] }
+lettre = { version = "0.11", default-features = false, features = ["builder"] }

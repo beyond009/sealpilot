@@ -1,0 +1,13 @@
+[package]
+name = "notify-telegram"
+description = "Built-in plugin notify.telegram: Sends alerts to a Telegram chat through a bot."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+notify-common = { path = "../notify-common" }
+axum = "0.8"
+serde_json.workspace = true
+anyhow.workspace = true

@@ -1,0 +1,12 @@
+[package]
+name = "notify-resend"
+description = "Built-in plugin notify.resend: Sends alerts by email through Resend."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+notify-common = { path = "../notify-common" }
+axum = "0.8"
+serde_json.workspace = true

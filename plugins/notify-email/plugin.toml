@@ -1,0 +1,21 @@
+id = "notify.email"
+name = { zh = "邮件 (SMTP)", en = "Email (SMTP)" }
+description = { zh = "通过你的 SMTP 服务器发送邮件提醒。", en = "Sends alerts by email through your SMTP server." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = []
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["channels"]

@@ -1,0 +1,21 @@
+id = "notify.discord"
+name = { zh = "Discord", en = "Discord" }
+description = { zh = "把提醒发到 Discord 频道的 Webhook。", en = "Sends alerts to a Discord channel webhook." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"]
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["channels"]

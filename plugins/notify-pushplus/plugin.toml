@@ -1,0 +1,21 @@
+id = "notify.pushplus"
+name = { zh = "PushPlus", en = "PushPlus" }
+description = { zh = "通过 PushPlus 把提醒发到微信。", en = "Sends alerts to WeChat through PushPlus." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["www.pushplus.plus"]
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["channels"]

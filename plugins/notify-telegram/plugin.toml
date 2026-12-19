@@ -1,0 +1,21 @@
+id = "notify.telegram"
+name = { zh = "Telegram", en = "Telegram" }
+description = { zh = "把提醒发到 Telegram 聊天。", en = "Sends alerts to a Telegram chat through a bot." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.telegram.org"]
+routes = ["api"]
+
+[events]
+listen = ["adopted.changed@1"]
+
+[provides]
+services = ["notify"]
+
+[storage]
+adopt = ["channels"]
