@@ -189,7 +189,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                   <td className="nowrap">
                     {o.inst} <span className="muted small">{label(o.account)}</span>
                   </td>
-                  <td>
+                  <td className="nowrap">
                     {o.side}
                     {o.reduce_only && <span className="muted small"> · {t("reduceOnly")}</span>}
                   </td>

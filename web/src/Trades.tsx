@@ -159,28 +159,59 @@ export function Trades({ accounts }: { accounts: Account[] }) {
           {broken.length > 0 &&
             rich(t("find_trades_broken"), { b: <b className="fig">{String(broken.length)}</b>, bnet: <b className={`fig ${tone(brokenNet)}`}>{money(brokenNet)}</b> })}
         </h1>
-        {planYes.n + planNo.n > 0 && (
-          <p className="plan-line">
-            {rich(t("notesPlanLine"), {
-              yn: <b className="fig">{String(planYes.n)}</b>,
-              ynet: <b className="fig">{money(planYes.net)}</b>,
-              nn: <b className="fig">{String(planNo.n)}</b>,
-              nnet: <b className="fig">{money(planNo.net)}</b>,
-            })}
-          </p>
-        )}
-        {withR.length > 0 && (
-          <p className="plan-line">
-            {rich(t("notesRLine"), {
-              n: <b className="fig">{String(withR.length)}</b>,
-              sum: <b className="fig">{formatR(sumR)}</b>,
-              avg: <b className="fig">{formatR(sumR / withR.length)}</b>,
-            })}
-          </p>
-        )}
         <p className="finding-sub">{t("clickForChart")}</p>
-        <TagStats journal={journal} rows={shown} />
       </header>
+      {shown.length > 0 && (
+        <dl className="facts quiet journal-facts">
+          <div className="fact">
+            <dt>{t("factNotes")}</dt>
+            <dd>
+              {shown.length - unwritten.length}
+              <span className="of"> / {shown.length}</span>
+            </dd>
+            <dd className="fact-sub">
+              {unwritten.length > 0 && !reviewing ? (
+                <button
+                  type="button"
+                  className="link inline-link"
+                  onClick={() => {
+                    setReviewing(true);
+                    focus(unwritten[0]);
+                  }}
+                >
+                  {t("reviewStart")}
+                </button>
+              ) : unwritten.length === 0 ? (
+                t("reviewAllDone")
+              ) : (
+                t("reviewOn")
+              )}
+            </dd>
+          </div>
+          {planYes.n > 0 && (
+            <div className="fact">
+              <dt>{t("notesPlanYes")}</dt>
+              <dd>{money(planYes.net)}</dd>
+              <dd className="fact-sub">{t("factTrades", { n: planYes.n })}</dd>
+            </div>
+          )}
+          {planNo.n > 0 && (
+            <div className="fact">
+              <dt>{t("notesPlanNo")}</dt>
+              <dd>{money(planNo.net)}</dd>
+              <dd className="fact-sub">{t("factTrades", { n: planNo.n })}</dd>
+            </div>
+          )}
+          {withR.length > 0 && (
+            <div className="fact" title={t("factRHint")}>
+              <dt>{t("factAvgR")}</dt>
+              <dd>{formatR(sumR / withR.length)}</dd>
+              <dd className="fact-sub">{t("factRSub", { n: withR.length, sum: formatR(sumR) })}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      <TagStats journal={journal} rows={shown} />
       {wanted && <p className="banner">{tries >= SYNC_RETRIES ? t("tradeNotFound") : t("tradeSyncing")}</p>}
       <div className="filters">
         <input placeholder={t("notesSearch")} value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -206,18 +237,6 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
-        {unwritten.length > 0 && !reviewing && (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setReviewing(true);
-              focus(unwritten[0]);
-            }}
-          >
-            {t("reviewStart", { n: unwritten.length })}
-          </button>
-        )}
       </div>
       <div className="card scroll table-card">
         <table>

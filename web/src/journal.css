@@ -50,7 +50,7 @@ button.link.plan-missing { color: var(--muted); }
 /* Live page: trades closed in the last day. */
 .recent-closes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .recent-closes > li { border-bottom: 1px solid var(--line); }
-button.recent-row:where(:not(.ch button)) { width: 100%; display: flex; align-items: center; gap: 10px; height: auto; padding: 10px 6px; background: none; color: var(--text); font-weight: 450; text-align: left; border-radius: 0; }
+button.recent-row:where(:not(.ch button)) { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; height: auto; padding: 10px 6px; background: none; color: var(--text); font-weight: 450; text-align: left; border-radius: 0; }
 button.recent-row:hover:not(:disabled) { filter: none; background: var(--card-2); }
 .recent-row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
 .recent-row .dot.done { background: transparent; border: 1px solid var(--line); }
@@ -59,3 +59,27 @@ button.recent-row:hover:not(:disabled) { filter: none; background: var(--card-2)
 .recent-detail { padding: 4px 0 14px; }
 /* Trades page: working through the trades without notes. */
 .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 4px 0; font-size: 13.5px; color: var(--muted); }
+/* Trades page: the journal's few figures as a quiet log line under the finding. */
+.facts.quiet { padding-top: 4px; gap: 12px 40px; }
+.facts.quiet .fact dd:not(.fact-sub) { font-size: 20px; font-weight: 650; }
+.facts.quiet .of { font-size: 14px; font-weight: 500; color: var(--muted); }
+button.link.inline-link { padding: 0; height: auto; font-size: 12.5px; font-weight: 550; }
+.tag-stats { margin-top: -4px; }
+/* Phones: what opens under a row of a wide, side-scrolling table stays in view instead of
+   stretching to the table's width. */
+@media (max-width: 900px) {
+  .detail-row > td > .notes, .detail-row > td > .plan-editor, .detail-row > td > .trade-detail, .detail-row > td > .review-bar {
+    position: sticky; left: 0; box-sizing: border-box; width: calc(100vw - 48px); max-width: calc(100vw - 48px);
+  }
+  .notes { padding: 12px; }
+  .note-tags { gap: 5px; }
+  .stop-field, .plan-prices { gap: 8px; }
+  .stop-label, .plan-price { width: 100%; }
+  .stop-label input, .plan-price input { flex: 1; width: auto; }
+  button.recent-row:where(:not(.ch button)) { flex-wrap: wrap; row-gap: 4px; }
+  .recent-row .r-net { margin-left: 17px; }
+  .recent-row .link-text { margin-left: auto; }
+  /* The fills under an open trade scroll on their own rather than squeeze their headings. */
+  .trade-detail .fills { overflow-x: auto; }
+  .trade-detail .fills th, .trade-detail .fills td { white-space: nowrap; }
+}
