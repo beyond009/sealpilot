@@ -65,36 +65,7 @@ fn dir(d: Dir, zh: bool) -> &'static str {
     }
 }
 
-/// Rule names as the report shows them.
-pub fn rule_name(rule: &str, zh: bool) -> &str {
-    match (rule, zh) {
-        ("no_stop", true) => "没挂止损",
-        ("no_stop", false) => "no stop",
-        ("risk_cap", true) => "止损处亏损超上限",
-        ("risk_cap", false) => "loss at stop above limit",
-        ("open_risk", true) => "总风险超限",
-        ("open_risk", false) => "total risk above limit",
-        ("add_loser", true) => "浮亏加仓",
-        ("add_loser", false) => "added to a loser",
-        ("long_hold", true) => "持仓过久",
-        ("long_hold", false) => "held too long",
-        ("crowded", true) => "同方向仓位过多",
-        ("crowded", false) => "too many in one direction",
-        ("win_rush", true) => "盈利后马上开仓",
-        ("win_rush", false) => "new trade right after a win",
-        ("daily_limit", true) => "单日亏损上限",
-        ("daily_limit", false) => "daily loss limit",
-        ("loss_cap", true) => "单笔亏损超上限",
-        ("loss_cap", false) => "loss above per-trade limit",
-        ("liquidation", true) => "强平",
-        ("liquidation", false) => "liquidation",
-        ("off_list", true) => "不在品种列表",
-        ("off_list", false) => "not on my list",
-        ("order", true) => "订单",
-        ("order", false) => "orders",
-        (r, _) => r,
-    }
-}
+pub use sealpilot_rules::rule_name;
 
 pub fn daily_report(r: &ReportInput, lang: &str) -> String {
     let zh = lang == "zh";

@@ -21,7 +21,8 @@ pub const READ_OBJECTS: &[&str] = &[
     "alerts",
 ];
 /// Objects that `write:` may name.
-pub const WRITE_OBJECTS: &[&str] = &["rules", "notes", "plans", "alerts", "health"];
+/// `write:trades` is held only by the official plugins in [`crate::TRADE_WRITERS`] (see `trade_write`).
+pub const WRITE_OBJECTS: &[&str] = &["rules", "notes", "plans", "alerts", "health", "trades"];
 /// UI slots v1 (RFC §8).
 pub const UI_SLOTS: &[&str] = &[
     "nav.page",
@@ -174,7 +175,7 @@ impl Permission {
         match self {
             Permission::Read { object, .. } if object == "accounts.labels" => Risk::High,
             Permission::Read { .. } | Permission::LlmUse => Risk::Medium,
-            Permission::Write { object } if object == "rules" => Risk::High,
+            Permission::Write { object } if object == "rules" || object == "trades" => Risk::High,
             Permission::Write { .. } => Risk::Medium,
             Permission::SignExchange | Permission::SecretsLlm | Permission::Net { .. } => {
                 Risk::High
@@ -404,7 +405,7 @@ mod tests {
             "trade:place",
             "order:any",
             "read:secrets",
-            "write:trades",
+            "write:fills",
             "secrets:sign:wallet",
             "llm:admin",
             "notify:all",

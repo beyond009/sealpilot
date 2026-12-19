@@ -164,6 +164,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/candles", get(history_api::candles))
         .route("/live", get(history_api::live))
         .route("/alerts", get(history_api::alerts))
+        .route("/rules/engines", get(plug::rule_engines))
         .route("/push/key", get(push::public_key))
         .route("/push", get(push::list).post(push::subscribe))
         .route("/push/{id}", axum::routing::delete(push::remove))
@@ -1557,6 +1558,11 @@ mod tests {
                 rule_id: "no_stop".into(),
                 severity: sealpilot_kernel::events::Severity::Warn,
                 message: "[account]: BTC has no stop".into(),
+                alert_key: None,
+                ts: None,
+                detail: None,
+                msg_key: None,
+                params: None,
             })
             .await
             .unwrap();
@@ -1591,6 +1597,7 @@ mod tests {
                 qty: 10.0,
                 notional: 1000.0,
                 leverage: Some(10.0),
+                first_seen_ms: None,
             })
             .await
             .unwrap();

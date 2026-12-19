@@ -1,7 +1,7 @@
 //! Rules the user writes in JavaScript (docs/custom-rules.md): stored here, run on every check of the
 //! monitor, and replayed over the trade history before they are turned on.
 
-pub mod engine;
+pub use sealpilot_plugin_rules_custom::sandbox as engine;
 
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};
@@ -9,10 +9,13 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
-use engine::{Engine, RuleAlert};
+use engine::Engine;
 use sealpilot_core::live::{day_start, Alert, LiveState, Message, Snapshot};
-use sealpilot_core::trips::{Dir, Trip};
+use sealpilot_core::trips::Trip;
 use sealpilot_core::RuleSettings;
+use sealpilot_plugin_rules_custom::jsctx::{
+    due, side, Ctx, CtxAccount, CtxOrder, CtxPosition, CtxStop, CtxTrade,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -30,108 +33,6 @@ const DAY: i64 = 24 * HOUR;
 static LAST: Mutex<Option<Snapshot>> = Mutex::new(None);
 /// One replay at a time: each can use a core for some seconds.
 static REPLAY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-fn side(d: Dir) -> &'static str {
-    match d {
-        Dir::Long => "long",
-        Dir::Short => "short",
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CtxAccount {
-    id: i64,
-    label: String,
-    exchange: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CtxPosition {
-    account: i64,
-    account_label: String,
-    symbol: String,
-    base: String,
-    side: &'static str,
-    qty: f64,
-    entry: f64,
-    mark: Option<f64>,
-    upl: Option<f64>,
-    notional: f64,
-    leverage: Option<f64>,
-    liq_price: Option<f64>,
-    opened_at: i64,
-    max_qty: f64,
-    max_notional: f64,
-    stop_covered: Option<f64>,
-    stop_loss: Option<f64>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CtxStop {
-    account: i64,
-    symbol: String,
-    side: &'static str,
-    trigger: f64,
-    share: f64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CtxOrder {
-    account: i64,
-    symbol: String,
-    side: String,
-    position_side: Option<&'static str>,
-    price: f64,
-    qty: f64,
-    #[serde(rename = "type")]
-    kind: String,
-    reduce_only: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CtxTrade {
-    account: i64,
-    account_label: String,
-    symbol: String,
-    base: String,
-    side: &'static str,
-    opened_at: i64,
-    closed_at: i64,
-    entry: f64,
-    exit: f64,
-    max_qty: f64,
-    notional: f64,
-    gross: f64,
-    fees: f64,
-    funding: f64,
-    net: f64,
-    liquidated: bool,
-    leverage: Option<f64>,
-    adds: Option<u32>,
-    adds_to_loser: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Ctx<'a> {
-    now: i64,
-    replay: bool,
-    day_start: i64,
-    tz_offset_min: i32,
-    lang: &'a str,
-    accounts: &'a [CtxAccount],
-    positions: Vec<CtxPosition>,
-    stops: Vec<CtxStop>,
-    orders: Vec<CtxOrder>,
-    day_pnl: f64,
-    day_pnl_by_account: BTreeMap<String, f64>,
-    settings: &'a RuleSettings,
-}
 
 fn label_of(accounts: &[CtxAccount], id: i64) -> String {
     accounts
@@ -271,19 +172,6 @@ fn day_pnl_of(trades: &[CtxTrade], since: i64, until: i64) -> (f64, BTreeMap<Str
     (total, by)
 }
 
-/// Whether an alert with this key goes out now, by the same rule as the built-in ones: once per key,
-/// or again after `remind_min`. Records the send.
-fn due(sent: &mut BTreeMap<String, i64>, key: &str, a: &RuleAlert, now: i64) -> bool {
-    if let Some(last) = sent.get(key) {
-        match a.remind_min {
-            Some(m) if (now - last) as f64 >= m * 60_000.0 => {}
-            _ => return false,
-        }
-    }
-    sent.insert(key.to_string(), now);
-    true
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct RuleRow {
     id: i64,
@@ -298,6 +186,12 @@ struct LiveResult {
     out: Result<engine::RunOut, String>,
 }
 
+/// Keeps the monitor's last snapshot for the replay test's "current account" mode (the monitor calls this once
+/// `rules.custom` runs the rules; see docs/rfc/notes/rules-wiring.md).
+pub fn remember(snap: &Snapshot) {
+    *LAST.lock().expect("last snapshot") = Some(snap.clone());
+}
+
 /// Run the enabled rules on this check. Called by the monitor after the built-in rules; returns the
 /// alerts to send and records their keys in `ls.sent`.
 pub async fn run_live(
@@ -306,7 +200,7 @@ pub async fn run_live(
     ls: &mut LiveState,
     rules: &RuleSettings,
 ) -> Vec<Alert> {
-    *LAST.lock().expect("last snapshot") = Some(snap.clone());
+    remember(snap);
     let rows: Vec<RuleRow> = match sqlx::query_as(
         "SELECT id, name, source, state, failures FROM custom_rules WHERE enabled = 1 ORDER BY id",
     )
@@ -870,6 +764,7 @@ pub async fn spec(_: Authed) -> impl IntoResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine::RuleAlert;
 
     fn trade(a: i64, open: i64, close: i64, net: f64) -> CtxTrade {
         CtxTrade {

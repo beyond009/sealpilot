@@ -341,6 +341,82 @@ impl crate::transport::EgressTransport for FakeTransport {
     }
 }
 
+/// A WebSocket connection the fake transport opened.
+#[derive(Debug, Clone)]
+pub struct WsOpened {
+    pub url: String,
+    pub host: String,
+    pub addrs: Vec<SocketAddr>,
+}
+
+type WsScript = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
+
+/// The WebSocket transport in tests: records connections and frames sent (with attached secrets in place, as
+/// they would go on the wire). Each frame sent is answered by the script for its host (default: nothing);
+/// after the queued frames, `recv` ends the connection.
+#[derive(Default)]
+pub struct FakeWs {
+    opened: Mutex<Vec<WsOpened>>,
+    frames: Arc<Mutex<Vec<(String, String)>>>,
+    scripts: Mutex<HashMap<String, WsScript>>,
+}
+
+impl FakeWs {
+    /// Answers each text frame sent to `host` with the frames `f` returns.
+    pub fn script(&self, host: &str, f: impl Fn(&str) -> Vec<String> + Send + Sync + 'static) {
+        lock(&self.scripts).insert(host.to_string(), Arc::new(f));
+    }
+    pub fn opened(&self) -> Vec<WsOpened> {
+        lock(&self.opened).clone()
+    }
+    /// `(host, text)` of every text frame sent.
+    pub fn frames(&self) -> Vec<(String, String)> {
+        lock(&self.frames).clone()
+    }
+}
+
+struct FakeWire {
+    host: String,
+    frames: Arc<Mutex<Vec<(String, String)>>>,
+    script: Option<WsScript>,
+    queue: std::collections::VecDeque<String>,
+}
+
+#[async_trait]
+impl crate::ws::WsWire for FakeWire {
+    async fn send(&mut self, m: crate::ws::WsMessage) -> Result<()> {
+        if let crate::ws::WsMessage::Text(t) = m {
+            if let Some(s) = &self.script {
+                self.queue.extend(s(&t));
+            }
+            lock(&self.frames).push((self.host.clone(), t));
+        }
+        Ok(())
+    }
+    async fn recv(&mut self) -> Option<Result<crate::ws::WsMessage>> {
+        self.queue
+            .pop_front()
+            .map(|t| Ok(crate::ws::WsMessage::Text(t)))
+    }
+}
+
+#[async_trait]
+impl crate::ws::WsTransport for FakeWs {
+    async fn connect(&self, t: crate::ws::WsTarget) -> Result<Box<dyn crate::ws::WsWire>> {
+        lock(&self.opened).push(WsOpened {
+            url: t.url.to_string(),
+            host: t.host.clone(),
+            addrs: t.addrs.clone(),
+        });
+        Ok(Box::new(FakeWire {
+            script: lock(&self.scripts).get(&t.host).cloned(),
+            host: t.host,
+            frames: self.frames.clone(),
+            queue: Default::default(),
+        }))
+    }
+}
+
 /// One message as it reached the fake SMTP transport.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SmtpSent {
@@ -444,6 +520,8 @@ pub struct TestKernelBuilder {
     accounts: Option<Arc<dyn crate::stores::AccountStore>>,
     llm_policy: Option<Arc<dyn crate::llm_route::LlmPolicy>>,
     journal: Option<Arc<dyn crate::journal::JournalStore>>,
+    trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
+    egress: Option<Arc<dyn crate::transport::EgressTransport>>,
 }
 
 /// Starts building a test kernel: no built-ins, everyone signed in, short timeouts, autostart on.
@@ -465,6 +543,8 @@ pub fn test_kernel() -> TestKernelBuilder {
         accounts: None,
         llm_policy: None,
         journal: None,
+        trade_writer: None,
+        egress: None,
     }
 }
 
@@ -515,6 +595,17 @@ impl TestKernelBuilder {
         self.journal = Some(j);
         self
     }
+    /// The app's trade storage, write side (`Ctx::trade_writer`).
+    pub fn trade_writer(mut self, w: Arc<dyn crate::trade_write::TradeWriter>) -> Self {
+        self.trade_writer = Some(w);
+        self
+    }
+    /// Another last hop for HTTPS egress (a recorded exchange, say) instead of [`FakeTransport`]; the kernel's
+    /// checks still run before it.
+    pub fn egress(mut self, t: Arc<dyn crate::transport::EgressTransport>) -> Self {
+        self.egress = Some(t);
+        self
+    }
     /// Use an in-memory database instead of a temp file.
     pub fn in_memory(mut self) -> Self {
         self.memory = true;
@@ -533,6 +624,7 @@ impl TestKernelBuilder {
         let labels = Arc::new(FakeLabels::default());
         labels.set(&self.labels.iter().map(String::as_str).collect::<Vec<_>>());
         let transport = Arc::new(FakeTransport::default());
+        let ws = Arc::new(FakeWs::default());
         let smtp = Arc::new(FakeSmtp::default());
         let backend: Arc<dyn SecretBackend> = match self.sealer {
             Some(ops) => Arc::new(crate::adopt::SealedRows::new(
@@ -547,7 +639,12 @@ impl TestKernelBuilder {
         cfg.plugins = self.plugins;
         cfg.auth = self.auth;
         cfg.secrets = backend;
-        cfg.transport = transport.clone();
+        cfg.transport = match self.egress {
+            Some(t) => t,
+            None => transport.clone(),
+        };
+        cfg.ws = ws.clone();
+        cfg.trade_writer = self.trade_writer;
         cfg.smtp = smtp.clone();
         cfg.llm = Some(llm.clone());
         cfg.labels = labels.clone();
@@ -566,6 +663,7 @@ impl TestKernelBuilder {
             resolver,
             labels,
             transport,
+            ws,
             smtp,
             path,
         })
@@ -580,6 +678,7 @@ pub struct TestKernel {
     pub resolver: Arc<FakeResolver>,
     pub labels: Arc<FakeLabels>,
     pub transport: Arc<FakeTransport>,
+    pub ws: Arc<FakeWs>,
     pub smtp: Arc<FakeSmtp>,
     path: Option<PathBuf>,
 }

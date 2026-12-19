@@ -8,7 +8,7 @@ use sealpilot_exchange::files::Parsed;
 use sealpilot_exchange::history::{
     binance_fill, binance_income_row, okx_fill, okx_trip, BinanceFutures,
 };
-use sealpilot_exchange::Credentials;
+use sealpilot_exchange::LocalKeys;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -40,9 +40,12 @@ pub async fn account(state: &AppState, id: i64) -> Result<AccountRow> {
     })
 }
 
-fn creds(state: &AppState, a: &AccountRow) -> Result<Credentials> {
+fn creds(state: &AppState, a: &AccountRow) -> Result<LocalKeys> {
     let plain = state.sealer.open(&format!("account:{}", a.id), &a.secret)?;
-    Ok(serde_json::from_slice(&plain)?)
+    Ok(LocalKeys {
+        account: a.id,
+        creds: serde_json::from_slice(&plain)?,
+    })
 }
 
 /// Start a sync in the background unless one is already running for the account.
@@ -86,7 +89,7 @@ pub async fn sync_account(state: &AppState, id: i64) -> Result<()> {
     }
 }
 
-async fn sync_okx(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+async fn sync_okx(state: &AppState, a: &AccountRow, c: &LocalKeys) -> Result<()> {
     let ex = &state.exchange;
     let contracts = ex.okx_contracts().await.context("OKX instruments")?;
     // Re-read the last day of positions: a position closed partly may be updated after the previous sync.
@@ -130,7 +133,7 @@ const BYBIT_FIRST_SYNC_DAYS: i64 = 730;
 /// First sync of a Gate account.
 const GATE_FIRST_SYNC_DAYS: i64 = 365;
 
-async fn sync_bybit(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+async fn sync_bybit(state: &AppState, a: &AccountRow, c: &LocalKeys) -> Result<()> {
     use sealpilot_exchange::bybit::{bybit_fill, bybit_income};
     let started = now_ms();
     let since = a
@@ -155,7 +158,7 @@ async fn sync_bybit(state: &AppState, a: &AccountRow, c: &Credentials) -> Result
     rebuild_binance(state, a.id).await
 }
 
-async fn sync_hyperliquid(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+async fn sync_hyperliquid(state: &AppState, a: &AccountRow, c: &LocalKeys) -> Result<()> {
     use sealpilot_exchange::hyperliquid::{hl_fill, hl_income};
     let ex = &state.exchange;
     let last_fill: Option<i64> =
@@ -164,7 +167,7 @@ async fn sync_hyperliquid(state: &AppState, a: &AccountRow, c: &Credentials) -> 
             .fetch_one(&state.db)
             .await?;
     let fills = ex
-        .hl_fills(&c.key, last_fill.unwrap_or(0))
+        .hl_fills(&c.creds.key, last_fill.unwrap_or(0))
         .await
         .context("Hyperliquid fills")?;
     let last_funding: Option<i64> =
@@ -180,7 +183,7 @@ async fn sync_hyperliquid(state: &AppState, a: &AccountRow, c: &Credentials) -> 
         .unwrap_or(now_ms());
     let funding_from = last_funding.map(|t| t + 1).unwrap_or(first_fill - 30 * DAY);
     let funding = ex
-        .hl_funding(&c.key, funding_from)
+        .hl_funding(&c.creds.key, funding_from)
         .await
         .context("Hyperliquid funding")?;
     insert_fills(state, a.id, &fills.iter().map(hl_fill).collect::<Vec<_>>()).await?;
@@ -188,7 +191,7 @@ async fn sync_hyperliquid(state: &AppState, a: &AccountRow, c: &Credentials) -> 
     rebuild_binance(state, a.id).await
 }
 
-async fn sync_gate(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<()> {
+async fn sync_gate(state: &AppState, a: &AccountRow, c: &LocalKeys) -> Result<()> {
     use sealpilot_exchange::gate::{gate_fill, gate_trip};
     let ex = &state.exchange;
     let now = now_ms();
@@ -240,7 +243,7 @@ async fn sync_gate(state: &AppState, a: &AccountRow, c: &Credentials) -> Result<
 async fn sync_binance(
     state: &AppState,
     a: &AccountRow,
-    c: &Credentials,
+    c: &LocalKeys,
     v: BinanceFutures,
 ) -> Result<()> {
     let ex = &state.exchange;
@@ -550,7 +553,7 @@ async fn full_history(state: &AppState, id: i64) -> Result<()> {
 async fn job(
     state: &AppState,
     a: &AccountRow,
-    c: &Credentials,
+    c: &LocalKeys,
     v: BinanceFutures,
     kind: &str,
     start: i64,

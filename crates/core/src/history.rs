@@ -1,105 +1,37 @@
-//! Rule checks on closed trades ("what breaking each rule cost you").
-//! Live-only rules (stop placement, risk at the stop) cannot be judged from history and are not here.
+//! Rule checks on closed trades ("what breaking each rule cost you"): `rules.core`'s, re-exported, over the app's
+//! [`Trip`]. Live-only rules (stop placement, risk at the stop) cannot be judged from history and are not here.
 
-use crate::{Dir, RuleSettings, Trip};
+use crate::Trip;
 
-/// Rules that can be checked on history, in display order.
-pub const HISTORY_RULES: &[&str] = &[
-    "loss_cap",
-    "long_hold",
-    "add_loser",
-    "crowded",
-    "win_rush",
-    "daily_limit",
-    "liquidation",
-    "off_list",
-];
+pub use sealpilot_rules::history::{dir_name, local_day, tag_rules, HistTrip, HISTORY_RULES};
 
-/// Local day number of a timestamp (days since the epoch, shifted by the UTC offset).
-pub fn local_day(ms: i64, offset_min: i32) -> i64 {
-    (ms + offset_min as i64 * 60_000).div_euclid(86_400_000)
-}
-
-/// Rule tags for each trade (same order as `trips`). Trades of all accounts are judged together:
-/// "too many positions in one direction" counts positions across accounts.
-pub fn tag_rules(trips: &[&Trip], r: &RuleSettings, offset_min: i32) -> Vec<Vec<&'static str>> {
-    let mut by_close: Vec<usize> = (0..trips.len()).collect();
-    by_close.sort_by_key(|&i| trips[i].closed_ms);
-    let watch: Vec<String> = r.watchlist.iter().map(|w| w.to_uppercase()).collect();
-    let e = &r.enabled;
-    trips
-        .iter()
-        .map(|t| {
-            let mut v = Vec::new();
-            if e.loss_cap && t.net < -r.max_loss_usd {
-                v.push("loss_cap");
-            }
-            if e.long_hold && t.hold_ms() as f64 > r.max_hold_hours * 3_600_000.0 {
-                v.push("long_hold");
-            }
-            if e.add_loser && t.facts.as_ref().is_some_and(|f| f.adds_loser > 0) {
-                v.push("add_loser");
-            }
-            if e.crowded && !t.carried {
-                let same = trips
-                    .iter()
-                    .filter(|q| {
-                        !std::ptr::eq(**q, *t)
-                            && q.dir == t.dir
-                            && q.opened_ms < t.opened_ms
-                            && t.opened_ms < q.closed_ms
-                    })
-                    .count();
-                if same >= r.max_same_direction as usize {
-                    v.push("crowded");
-                }
-            }
-            // The last trade closed before this one opened.
-            let prev = by_close
-                .iter()
-                .rev()
-                .map(|&i| trips[i])
-                .find(|q| q.closed_ms <= t.opened_ms);
-            if e.win_rush && !t.carried {
-                if let Some(last) = prev {
-                    let gap_min = (t.opened_ms - last.closed_ms) as f64 / 60_000.0;
-                    if last.net > 0.0
-                        && gap_min < r.cooldown_after_win_min
-                        && t.notional > last.notional
-                    {
-                        v.push("win_rush");
-                    }
-                }
-            }
-            if e.daily_limit && !t.carried {
-                let day = local_day(t.opened_ms, offset_min);
-                let lost: f64 = by_close
-                    .iter()
-                    .map(|&i| trips[i])
-                    .filter(|q| {
-                        q.closed_ms <= t.opened_ms && local_day(q.closed_ms, offset_min) == day
-                    })
-                    .map(|q| q.net)
-                    .sum();
-                if lost <= -r.daily_loss_limit_usd {
-                    v.push("daily_limit");
-                }
-            }
-            if e.liquidation && t.liquidated {
-                v.push("liquidation");
-            }
-            if e.off_list && !watch.is_empty() && !watch.contains(&t.base.to_uppercase()) {
-                v.push("off_list");
-            }
-            v
-        })
-        .collect()
-}
-
-pub fn dir_name(d: Dir) -> &'static str {
-    match d {
-        Dir::Long => "long",
-        Dir::Short => "short",
+impl HistTrip for Trip {
+    fn dir(&self) -> crate::Dir {
+        self.dir
+    }
+    fn base(&self) -> &str {
+        &self.base
+    }
+    fn opened_ms(&self) -> i64 {
+        self.opened_ms
+    }
+    fn closed_ms(&self) -> i64 {
+        self.closed_ms
+    }
+    fn net(&self) -> f64 {
+        self.net
+    }
+    fn notional(&self) -> f64 {
+        self.notional
+    }
+    fn liquidated(&self) -> bool {
+        self.liquidated
+    }
+    fn carried(&self) -> bool {
+        self.carried
+    }
+    fn adds_loser(&self) -> Option<u32> {
+        self.facts.as_ref().map(|f| f.adds_loser)
     }
 }
 
@@ -107,6 +39,7 @@ pub fn dir_name(d: Dir) -> &'static str {
 mod tests {
     use super::*;
     use crate::FillFacts;
+    use crate::{Dir, RuleSettings};
 
     fn trip(open_h: f64, close_h: f64, net: f64, notional: f64, dir: Dir) -> Trip {
         Trip {

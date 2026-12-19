@@ -1,7 +1,7 @@
 //! Trade history: OKX positions and fills, Binance USDⓈ-M fills and income (Portfolio Margin or classic futures),
 //! and Binance's asynchronous history downloads.
 
-use crate::{Client, Credentials, ExchangeError};
+use crate::{Client, ExchangeError, HttpRequest, Keys};
 use sealpilot_core::trips::base_of;
 use sealpilot_core::{Dir, FillFacts, Income, IncomeKind, PosSide, Side, Trip};
 use serde_json::Value;
@@ -73,7 +73,7 @@ impl Client {
     /// Every closed position, newest first, until `stop_before_ms` (exclusive) or the start of the history.
     pub async fn okx_positions_history(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         stop_before_ms: i64,
     ) -> Result<Vec<Value>, ExchangeError> {
         let mut out = Vec::new();
@@ -113,7 +113,7 @@ impl Client {
     /// Fills of the last three months (what OKX keeps), newer than `since_ms`.
     pub async fn okx_fills(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         since_ms: i64,
     ) -> Result<Vec<Value>, ExchangeError> {
         let mut out = Vec::new();
@@ -149,38 +149,24 @@ impl Client {
     }
 
     pub async fn public_get(&self, url: &str) -> Result<Value, ExchangeError> {
-        let r = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        if r.status().as_u16() == 451 {
+        let r = self.transport.send(HttpRequest::get(url), None).await?;
+        if r.status == 451 {
             return Err(ExchangeError::Restricted);
         }
-        r.json()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))
+        serde_json::from_slice(&r.body).map_err(|e| ExchangeError::Network(e.to_string()))
     }
 
     pub async fn download(&self, url: &str) -> Result<Vec<u8>, ExchangeError> {
-        let r = self
-            .http
-            .get(url)
-            .timeout(Duration::from_secs(120))
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?;
-        if !r.status().is_success() {
+        let mut req = HttpRequest::get(url);
+        req.timeout = Some(Duration::from_secs(120));
+        let r = self.transport.send(req, None).await?;
+        if !r.is_success() {
             return Err(ExchangeError::Refused(format!(
                 "download: HTTP {}",
-                r.status()
+                r.status
             )));
         }
-        Ok(r.bytes()
-            .await
-            .map_err(|e| ExchangeError::Network(e.without_url().to_string()))?
-            .to_vec())
+        Ok(r.body)
     }
 }
 
@@ -307,7 +293,7 @@ impl BinanceFutures {
 impl Client {
     async fn bn_retry(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         path: &str,
         q: &[(&str, String)],
@@ -335,7 +321,7 @@ impl Client {
     /// Income (funding, fees, realized PnL, liquidation fees, …) between two times, in 7-day pages.
     pub async fn binance_income(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         since_ms: i64,
         until_ms: i64,
@@ -376,7 +362,7 @@ impl Client {
     /// Fills of one symbol newer than `since_ms` (Binance keeps about six months), in 7-day pages.
     pub async fn binance_user_trades(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         symbol: &str,
         since_ms: i64,
@@ -435,7 +421,7 @@ impl Client {
     /// call this once per period, never in a retry loop.
     pub async fn binance_async_request(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         kind: &str,
         start_ms: i64,
@@ -458,7 +444,7 @@ impl Client {
     /// The file's URL once Binance has prepared it.
     pub async fn binance_async_url(
         &self,
-        c: &Credentials,
+        c: &dyn Keys,
         v: BinanceFutures,
         kind: &str,
         download_id: &str,

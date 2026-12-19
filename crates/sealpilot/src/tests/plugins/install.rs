@@ -1088,6 +1088,8 @@ async fn process_plugins_tokens_and_permissions() {
             account: 1,
             key: "k1".into(),
             trip: serde_json::from_value(trip("k1", 5.0, 0)).unwrap(),
+            history_key: None,
+            reported: None,
         })
         .await
         .unwrap();

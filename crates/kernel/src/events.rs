@@ -55,6 +55,9 @@ pub struct TradeOpened {
     pub qty: f64,
     pub notional: f64,
     pub leverage: Option<f64>,
+    /// When the monitor first saw the position (additive; absent from older events).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_seen_ms: Option<i64>,
 }
 impl Event for TradeOpened {
     const NAME: &'static str = "trade.opened";
@@ -108,7 +111,15 @@ pub struct Trip {
 pub struct TradeClosed {
     pub account: i64,
     pub key: String,
+    /// The trip from synced history (real fees and funding) when the sync found it; otherwise built from the
+    /// live view with the exchange's reported result.
     pub trip: Trip,
+    /// The trip's key in the synced history (`trips.trip_key`), when the sync found it (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_key: Option<String>,
+    /// The exchange's result for the close, as the live monitor got it (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported: Option<crate::exchange::CloseResult>,
 }
 impl Event for TradeClosed {
     const NAME: &'static str = "trade.closed";
@@ -133,6 +144,23 @@ pub struct RuleBroken {
     pub rule_id: String,
     pub severity: Severity,
     pub message: String,
+    /// The engine's de-duplication key (`no_stop|<trip>|<opened>`, …); the alert store keys on it (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert_key: Option<String>,
+    /// When the rule broke, ms (additive; absent: when the event was emitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ts: Option<i64>,
+    /// The engine's structured message (for `rules.core`, the `Message` JSON), so sinks can render it in the
+    /// owner's language. Account labels in it are masked (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+    /// The message as a translation key (for `rules.core`, the message type: `no_stop`, `risk_cap`, …), so the
+    /// browser and the notifications render it in the reader's language (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg_key: Option<String>,
+    /// The key's parameters (labels masked) (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<serde_json::Value>,
 }
 impl Event for RuleBroken {
     const NAME: &'static str = "rule.broken";
@@ -303,4 +331,77 @@ pub mod stop_price_prio {
     pub const JOURNAL: i32 = 10;
     pub const PLANS: i32 = 20;
     pub const MONITOR_COVER: i32 = 30;
+}
+
+/// A position as the live monitor tracks it (the JSON shape of `sealpilot_core::live::LiveTrip`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveTrip {
+    pub key: String,
+    pub account: i64,
+    pub inst: String,
+    pub base: String,
+    pub dir: Dir,
+    pub first_seen: i64,
+    pub opened_ms: i64,
+    pub entry: f64,
+    pub mark: f64,
+    pub qty: f64,
+    pub upl: f64,
+    pub notional: f64,
+    /// Size and unrealized result at the previous pass.
+    pub last_qty: f64,
+    pub last_upl: f64,
+    pub max_qty: f64,
+    pub max_notional: f64,
+    /// Share of the position covered by stops and the loss if they all fill.
+    pub stop_frac: f64,
+    pub stop_loss: f64,
+    pub closed_ms: Option<i64>,
+    #[serde(default)]
+    pub first_full_ms: Option<i64>,
+    #[serde(default)]
+    pub first_stop: Option<f64>,
+}
+
+/// `live.pass@1`: one pass of the live monitor over every account (about every 20 s). Carries the exchange
+/// views and the tracked positions after this pass. Rule engines evaluate it; it is not durable.
+///
+/// It covers every account, so a filtered `read:trades{accounts=[..]}` grant does not hear it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LivePass {
+    pub ts: i64,
+    /// Start of the owner's trading day, ms.
+    pub day: i64,
+    /// What the exchanges returned.
+    pub positions: Vec<crate::exchange::ExPosition>,
+    pub stops: Vec<crate::exchange::ExStop>,
+    pub orders: Vec<crate::exchange::ExOrder>,
+    /// Realized result since the start of the trading day, per account id.
+    pub day_pnl: std::collections::BTreeMap<i64, f64>,
+    /// Accounts that could not be read this pass (their positions are kept as they were).
+    pub failed: Vec<i64>,
+    /// Tracked open positions, by trip key, after this pass.
+    pub trips: std::collections::BTreeMap<String, LiveTrip>,
+    /// Keys of positions first seen in this pass.
+    pub opened: Vec<String>,
+    /// Positions that went flat in this pass.
+    pub closed: Vec<LiveTrip>,
+}
+impl Event for LivePass {
+    const NAME: &'static str = "live.pass";
+    const VERSION: u32 = 1;
+}
+
+/// `account.event@1`: something an account's private stream reported (an order changed, a near-liquidation
+/// warning, a risk level). Not durable.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountEvent {
+    pub account: i64,
+    pub ts: i64,
+    pub event: crate::exchange::StreamEvent,
+}
+impl Event for AccountEvent {
+    const NAME: &'static str = "account.event";
+    const VERSION: u32 = 1;
 }

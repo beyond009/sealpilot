@@ -270,6 +270,11 @@ pub trait Locale: Send + Sync + 'static {
     async fn app_url(&self) -> Option<String> {
         None
     }
+
+    /// The owner's language for messages (notifications, the daily report): `en` or `zh` (additive).
+    async fn lang(&self) -> String {
+        "en".into()
+    }
 }
 
 impl Service for dyn Locale {
@@ -291,6 +296,8 @@ impl Service for AccountsAvailable {
 /// accounts' events.
 pub const TRADE_EVENTS: &[&str] = &[
     "fill",
+    "live.pass",
+    "account.event",
     "trade.opened",
     "trade.updated",
     "trade.closed",

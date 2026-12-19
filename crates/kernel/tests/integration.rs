@@ -207,6 +207,8 @@ async fn trade_events_need_read_trades_and_follow_the_filter() {
             account: a,
             key: format!("k{a}"),
             trip: trip("k", 5),
+            history_key: None,
+            reported: None,
         })
         .await
         .unwrap();

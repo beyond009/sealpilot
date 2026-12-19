@@ -6,6 +6,7 @@ import { useLang, useT } from "./i18n";
 import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
+import { alertText } from "./alertText";
 import { matchOpen, planWritten, useJournal } from "./journal";
 
 // The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
@@ -33,6 +34,11 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
+  // Running rules engines (rules.core by default); none: positions are watched but no rule is checked.
+  const [engines, setEngines] = useState<string[] | null>(null);
+  useEffect(() => {
+    api<{ active: string[] }>("GET", "/rules/engines").then((r) => setEngines(r.active), () => {});
+  }, []);
   const journal = useJournal();
   // The position whose plan is open (account|key|opened), one at a time.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
@@ -84,6 +90,17 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           <button className="link" onClick={onSetupAlerts}>
             {t("chSetUp")}
           </button>
+        </p>
+      )}
+      {engines !== null && engines.length === 0 && (
+        <p className="banner warn no-engine" role="alert">
+          <FlagGlyph size={14} />
+          <span>
+            <b>{t("noEngineTitle")}</b> {t("noEngineText")}{" "}
+            <a className="link" href="#plugins">
+              {t("noEngineFix")}
+            </a>
+          </span>
         </p>
       )}
       <Slot name="live.banner" className="plugin-banners" />
@@ -229,7 +246,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                   <FlagGlyph size={14} />
                 </span>
                 <div>
-                  <p>{a.text}</p>
+                  <p>{(a.msg_key && a.params && alertText(a.msg_key, a.params, lang)) || a.text}</p>
                   {a.advice && (
                     <div className="advice">
                       <IconInsight />
