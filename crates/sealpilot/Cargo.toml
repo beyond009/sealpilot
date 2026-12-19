@@ -3,6 +3,10 @@ name = "sealpilot"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description.workspace = true
+keywords.workspace = true
 
 [dependencies]
 sealpilot-core = { path = "../core" }
