@@ -35,12 +35,18 @@ export function usePluginStatuses(): PluginStatus[] {
   return useSyncExternalStore(host.subscribe, host.statuses);
 }
 
-/** The contributions of enabled plugins to a slot, in order, each behind its own error boundary. */
-export function useSlot(name: string, props?: Record<string, unknown>): ReactNode[] {
+/** The contributions to a slot as data (for menus and tabs built from them), in order. */
+export function useSlotList(name: string): readonly Contribution[] {
   const host = usePluginHost();
   const subscribe = useCallback((l: () => void) => host.slots.subscribe(name, l), [host, name]);
-  const list = useSyncExternalStore(subscribe, () => host.slots.list(name));
-  return list.map((c) => <ContributionView key={c.id} host={host} c={c} props={props ?? EMPTY_PROPS} />);
+  return useSyncExternalStore(subscribe, () => host.slots.list(name));
+}
+
+/** The contributions of enabled plugins to a slot, in order, each behind its own error boundary. */
+export function useSlot(name: string, props?: Record<string, unknown>, filter?: (c: Contribution) => boolean): ReactNode[] {
+  const host = usePluginHost();
+  const list = useSlotList(name);
+  return list.filter((c) => !filter || filter(c)).map((c) => <ContributionView key={c.id} host={host} c={c} props={props ?? EMPTY_PROPS} />);
 }
 
 export interface SlotProps {
@@ -50,10 +56,12 @@ export interface SlotProps {
   fallback?: ReactNode;
   /** When given, the contributions are wrapped in a <div> with this class. */
   className?: string;
+  /** Render only some contributions (a page picked from `nav.page`, a tab from `ai.tab`). */
+  filter?: (c: Contribution) => boolean;
 }
 
-export function Slot({ name, props, fallback = null, className }: SlotProps) {
-  const items = useSlot(name, props);
+export function Slot({ name, props, fallback = null, className, filter }: SlotProps) {
+  const items = useSlot(name, props, filter);
   if (items.length === 0) return <>{fallback}</>;
   return className ? (
     <div className={className} data-slot={name}>

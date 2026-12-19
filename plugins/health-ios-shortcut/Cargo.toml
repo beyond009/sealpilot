@@ -1,0 +1,23 @@
+[package]
+name = "sealpilot-plugin-health-ios-shortcut"
+description = "SealPilot built-in plugin health.ios-shortcut: daily iPhone Health figures sent by a Shortcut"
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+axum = "0.8"
+schemars = "1"
+
+[dev-dependencies]
+tokio.workspace = true
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }

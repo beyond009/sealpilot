@@ -1,3 +1,4 @@
+import { Slot } from "@sealpilot/plugin-client/host";
 import { Fragment, useEffect, useState } from "react";
 import { api, errorText, type Account, type AlertRow, type Channel, type LiveView } from "./api";
 import { dateTime, holdText, money, pct, tone, price } from "./format";
@@ -76,6 +77,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </button>
         </p>
       )}
+      <Slot name="live.banner" className="plugin-banners" />
       <header className="finding">
         <h1>
           {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}>{money(total)}</b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
@@ -90,6 +92,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           <span className="pulse" aria-hidden="true" />
           {t("liveUpdated", { t: dateTime(v.ts) })}
         </p>
+        <Slot name="live.action" className="plugin-actions" />
       </header>
       <dl className="facts">
         {accounts

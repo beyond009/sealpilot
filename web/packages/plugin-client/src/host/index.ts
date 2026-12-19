@@ -1,7 +1,7 @@
 // @sealpilot/plugin-client/host: what the SealPilot shell (and the dev harness) imports.
 export { PluginHost } from "./PluginHost";
 export type { PluginHostOptions, PluginInput, PluginState, PluginStatus, SandboxAssets, EventSubscriber } from "./PluginHost";
-export { PluginHostProvider, usePluginHost, usePluginStatuses, useSlot, Slot, HostOverlay, frameProps } from "./react";
+export { PluginHostProvider, usePluginHost, usePluginStatuses, useSlot, useSlotList, Slot, HostOverlay, frameProps } from "./react";
 export type { PluginHostProviderProps, SlotProps } from "./react";
 export { SlotRegistry, compareContributions } from "./slots";
 export type { Contribution } from "./slots";

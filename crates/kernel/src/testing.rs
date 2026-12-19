@@ -242,6 +242,8 @@ pub struct TestKernelBuilder {
     auth: Arc<dyn AuthCheck>,
     autostart: bool,
     memory: bool,
+    trades: Option<Arc<dyn crate::stores::TradeStore>>,
+    accounts: Option<Arc<dyn crate::stores::AccountStore>>,
 }
 
 /// Starts building a test kernel: no built-ins, everyone signed in, short timeouts, autostart on.
@@ -258,6 +260,8 @@ pub fn test_kernel() -> TestKernelBuilder {
         auth: Arc::new(AllowAll),
         autostart: true,
         memory: false,
+        trades: None,
+        accounts: None,
     }
 }
 
@@ -280,6 +284,16 @@ impl TestKernelBuilder {
     }
     pub fn autostart(mut self, on: bool) -> Self {
         self.autostart = on;
+        self
+    }
+    /// The app's trade store, read by plugins through `Ctx::trades`.
+    pub fn trades(mut self, t: Arc<dyn crate::stores::TradeStore>) -> Self {
+        self.trades = Some(t);
+        self
+    }
+    /// The app's account store, read by plugins through `Ctx::accounts`.
+    pub fn accounts(mut self, a: Arc<dyn crate::stores::AccountStore>) -> Self {
+        self.accounts = Some(a);
         self
     }
     /// Use an in-memory database instead of a temp file.
@@ -309,6 +323,8 @@ impl TestKernelBuilder {
         cfg.resolver = resolver.clone();
         cfg.limits = self.limits;
         cfg.autostart = self.autostart;
+        cfg.trades = self.trades;
+        cfg.accounts = self.accounts;
         let kernel = Kernel::start(cfg).await?;
         Ok(TestKernel {
             kernel,

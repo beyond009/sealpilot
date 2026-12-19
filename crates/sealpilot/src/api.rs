@@ -88,6 +88,7 @@ pub async fn add_account(
             .filter(|p| !p.is_empty()),
     };
     let (id, check) = store_account(&s, ex, label, creds).await?;
+    s.plug.labels.refresh(&s.db).await;
     crate::sync::spawn_sync(s.clone(), id);
     crate::monitor::kick(&s);
     Ok(Json(json!({
@@ -173,6 +174,7 @@ pub async fn delete_account(
     if n == 0 {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such account"));
     }
+    s.plug.labels.refresh(&s.db).await;
     Ok(Json(json!({"ok": true})))
 }
 

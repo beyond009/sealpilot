@@ -1,0 +1,29 @@
+id = "health.ios-shortcut"
+name = { zh = "iPhone 健康", en = "iPhone Health" }
+description = { zh = "每天早上由 iPhone 快捷指令发送睡眠、心率变异性、静息心率和步数，供状态记录使用。", en = "Last night's sleep, heart rate variability, resting heart rate and steps, sent each morning by an iPhone Shortcut, for the state-of-mind feature." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[inject]
+optional = ["locale"]
+
+[permissions]
+routes = ["api", "hook"]
+ui = ["settings.section"]
+
+[events]
+emit = ["health.day@1"]
+
+[provides]
+services = ["health:ios-shortcut"]
+
+[storage]
+# The app's table from migration 0016, taken over in place: no data moves.
+adopt = ["health_days"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["status"]

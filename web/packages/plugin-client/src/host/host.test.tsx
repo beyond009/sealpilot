@@ -63,6 +63,27 @@ describe("PluginHost (in-page)", () => {
     await v.unmount();
   });
 
+  it("a filtered slot renders one contribution (a page from nav.page, a tab from ai.tab)", async () => {
+    const a = definePlugin({
+      id: "sealpilot.a",
+      apply(ctx) {
+        ctx.slots.register({ name: "dashboard.card", key: "one" }, () => <p>one</p>);
+        ctx.slots.register({ name: "dashboard.card", key: "two" }, () => <p>two</p>);
+      },
+    });
+    host.register({ manifest: manifest("sealpilot.a"), definition: a });
+    await host.enable("sealpilot.a");
+    const v = await render(
+      <PluginHostProvider host={host}>
+        <Slot name="dashboard.card" filter={(c) => c.key === "two"} fallback={<i>none</i>} />
+        <Slot name="dashboard.card" filter={() => false} fallback={<i>none</i>} />
+      </PluginHostProvider>,
+    );
+    expect([...v.container.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["two"]);
+    expect(v.container.querySelector("i")?.textContent).toBe("none");
+    await v.unmount();
+  });
+
   it("isolates a crashing contribution behind its own boundary", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const bad = definePlugin({

@@ -9,6 +9,9 @@ sealpilot-core = { path = "../core" }
 sealpilot-exchange = { path = "../exchange" }
 sealpilot-notify = { path = "../notify" }
 sealpilot-ai = { path = "../ai" }
+sealpilot-kernel = { path = "../kernel" }
+sealpilot-wasm-host = { path = "../wasm-host" }
+sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortcut" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true
@@ -29,11 +32,14 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 aes-gcm = "0.10"
 argon2 = "0.5"
 rand = "0.8"
-rust-embed = "8"
+rust-embed = { version = "8", features = ["include-exclude"] }
 mime_guess = "2"
 time = "0.3"
 rquickjs = "0.15"
 chrono-tz = { version = "0.10", default-features = false }
+http-body-util = "0.1"
+bytes = "1"
+tokio-stream = { version = "0.1", features = ["sync"] }
 
 [dev-dependencies]
 tempfile = "3"

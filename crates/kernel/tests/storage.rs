@@ -66,7 +66,7 @@ async fn migrations_apply_once_and_are_tracked() {
         .fetch_one(tk.pool())
         .await
         .unwrap();
-    assert_eq!(kernel, 1);
+    assert_eq!(kernel, 2, "0001_kernel_init and 0002_table_owner");
 
     // A changed migration is refused.
     let mut changed = migrations();
