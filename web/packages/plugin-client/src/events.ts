@@ -25,7 +25,10 @@ const CLOSED = 2;
 /**
  * Client for the kernel's server-sent event stream, GET /api/kernel/events.
  *
- * Wire format: each SSE message's data is JSON {type: "trade.closed@1", seq?, ts?, payload}.
+ * Wire format: each SSE message's data is JSON {type: "trade.closed@1", seq?, ts?, payload, to}. `to`
+ * lists the plugins the kernel lets receive the event (manifest listen + grants, e.g. a
+ * `read:trades{accounts=[..]}` filter); a subscription made for a plugin gets only events addressed to
+ * it, and an event without `to` reaches no plugin. Handlers never see `to`.
  * The stream connects while there is at least one subscriber and closes when there is none.
  * The browser's own retry covers dropped connections; when the source gives up (readyState
  * CLOSED, e.g. an HTTP error) the stream reconnects with exponential backoff and jitter.
@@ -36,7 +39,7 @@ export class EventStream {
   private readonly minBackoff: number;
   private readonly maxBackoff: number;
   private source: EventSourceLike | null = null;
-  private subs = new Set<{ ref: EventRef; handler: (ev: KernelEvent) => void }>();
+  private subs = new Set<{ ref: EventRef; handler: (ev: KernelEvent) => void; plugin?: string }>();
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private statusListeners = new Set<(s: StreamStatus) => void>();
@@ -58,9 +61,12 @@ export class EventStream {
     return () => this.statusListeners.delete(l);
   }
 
-  /** Subscribes to an already-resolved event (permission checks happen in the caller). */
-  subscribe(ref: EventRef, handler: (ev: KernelEvent) => void): Dispose {
-    const sub = { ref, handler };
+  /**
+   * Subscribes to an already-resolved event (the listen check happens in the caller). With `plugin`, only
+   * events the kernel addressed to that plugin are delivered.
+   */
+  subscribe(ref: EventRef, handler: (ev: KernelEvent) => void, plugin?: string): Dispose {
+    const sub = { ref, handler, plugin };
     this.subs.add(sub);
     this.ensure();
     return () => {
@@ -71,12 +77,14 @@ export class EventStream {
 
   /** Feeds a message as if it came from the server (used by the demo and by tests). */
   dispatch(raw: unknown) {
-    const ev = toKernelEvent(raw);
-    if (!ev) return;
+    const full = toKernelEvent(raw);
+    if (!full) return;
+    const { to, ...ev } = full;
     for (const s of [...this.subs]) {
       if (!eventMatches(s.ref, ev.type)) continue;
+      if (s.plugin !== undefined && !to?.includes(s.plugin)) continue;
       try {
-        s.handler(ev);
+        s.handler({ ...ev });
       } catch (err) {
         console.error("[plugin] event handler failed", err);
       }
@@ -163,6 +171,7 @@ export function toKernelEvent(raw: unknown): KernelEvent | null {
     seq: typeof r.seq === "number" ? r.seq : undefined,
     ts: typeof r.ts === "number" ? r.ts : undefined,
     payload: r.payload,
+    to: Array.isArray(r.to) ? r.to.filter((x): x is string => typeof x === "string") : undefined,
   };
 }
 
@@ -190,7 +199,7 @@ export class MockEventSource implements EventSourceLike {
     this.onopen?.(new Event("open"));
   }
 
-  emit(type: string, payload: unknown, extra: { seq?: number; ts?: number } = {}) {
+  emit(type: string, payload: unknown, extra: { seq?: number; ts?: number; to?: string[] } = {}) {
     if (this.readyState !== 1) return;
     this.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type, payload, ...extra }) }));
   }

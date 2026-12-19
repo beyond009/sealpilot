@@ -1,0 +1,27 @@
+/* ai.coach: the rule-tailoring tab.
+   Moved out of web/src/styles.css unchanged; the plugin bundle injects it (bundlePlugin turns a .css import into a
+   <style> element added after the app's stylesheet, once per page). */
+.coach { display: flex; flex-direction: column; gap: 14px; }
+.coach-start h3 { margin: 0 0 14px; font-size: 16px; font-weight: 600; line-height: 1.5; }
+.coach-steps { list-style: none; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.coach-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+.coach-steps .step-no { flex: none; }
+@media (max-width: 720px) { .coach-steps { grid-template-columns: minmax(0, 1fr); } }
+.coach-summary { margin: 0; font-size: 15px; }
+.coach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.coach-list li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.coach-list li:last-child { border-bottom: 0; }
+.coach-list label.check { align-items: flex-start; }
+.coach-list label.check input { margin-top: 4px; }
+.coach-delta { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 1px 9px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.coach-delta .from { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.coach-delta b { font-weight: 700; }
+.coach-list .small.block { margin-top: 3px; }
+.coach-refine { display: flex; gap: 10px; }
+.coach-refine input { flex: 1; }
+@media (max-width: 720px) {
+  .coach-refine { flex-direction: column; }
+  .coach-refine input { flex: none; }
+  .coach-delta { margin: 4px 0 0; display: flex; width: fit-content; }
+}

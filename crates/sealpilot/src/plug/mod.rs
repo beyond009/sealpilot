@@ -127,6 +127,10 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
     cfg.autostart = false;
     let kernel = Kernel::start(cfg).await?;
+    // Before any plugin applies: the Shortcut token the app kept moves into health.ios-shortcut.
+    if let Err(e) = health::migrate_token(db).await {
+        tracing::warn!(error = %e, "iPhone Health token not moved into its plugin");
+    }
     kernel.provide::<dyn sealpilot_kernel::Locale>(
         sealpilot_kernel::DEFAULT_NAME,
         Arc::new(stores::AppLocale { cell: cell.clone() }),

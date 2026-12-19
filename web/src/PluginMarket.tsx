@@ -664,16 +664,34 @@ export interface PackageInfo {
   previous: string | null;
 }
 
+interface RollbackPlan {
+  from: string;
+  to: string;
+  revert: { version: number; reversible: boolean }[];
+  irreversible: number[];
+}
+
 export function PackageCard({ id, info, onChanged }: { id: string; info: PackageInfo; onChanged: () => void }) {
   const t = useT();
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const rollback = async () => {
-    if (!window.confirm(t("plgRollbackConfirm", { v: info.previous ?? "" }))) return;
+    const url = `/kernel/plugins/${encodeURIComponent(id)}/rollback`;
     setBusy(true);
     setErr("");
     try {
-      await api("POST", `/kernel/plugins/${encodeURIComponent(id)}/rollback`);
+      // What going back does to the plugin's tables: the newer version's migrations are undone with their down
+      // scripts; any without one stay, and the owner is told before anything happens.
+      const plan = await api<RollbackPlan>("GET", url);
+      const list = (vs: number[]) => vs.map((v) => String(v).padStart(4, "0")).join(", ");
+      const v = { v: plan.to, from: plan.from };
+      const text = plan.irreversible.length
+        ? t("plgRollbackIrreversible", { ...v, list: list(plan.irreversible) })
+        : plan.revert.length
+          ? t("plgRollbackUndo", { ...v, list: list(plan.revert.map((m) => m.version)) })
+          : t("plgRollbackConfirm", v);
+      if (!window.confirm(text)) return;
+      await api("POST", url, { keep_newer_tables: plan.irreversible.length > 0 });
       onChanged();
     } catch (e) {
       setErr(refusalText(e, t));

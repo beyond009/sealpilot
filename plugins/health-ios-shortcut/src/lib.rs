@@ -8,6 +8,9 @@
 //!   send the same day fills in or replaces the figures it carries.
 //! - Service: `health:ios-shortcut` ([`HealthStore`]) for the state-of-mind feature and plugins with
 //!   `read:health`.
+//! - Service: `health.link:ios-shortcut` ([`HealthLink`]): the Shortcut's token (only its hash is kept, in the
+//!   plugin's KV). The app's old hook addresses check sends against it; `ai.mind`'s iPhone Health card sets it
+//!   up and cuts it off (`write:health`).
 //! - Event: `health.day@1` after each stored send.
 //! - Browser part: a `settings.section` card fed by the `status` rpc.
 //!
@@ -25,11 +28,12 @@ use axum::{Json, Router};
 use schemars::JsonSchema;
 use sealpilot_kernel::events::HealthDay;
 use sealpilot_kernel::{
-    BoxFuture, Ctx, HealthDayRecord, HealthSend, HealthStore, HookLimits, Locale, Manifest, Plugin,
-    Result,
+    BoxFuture, Ctx, HealthDayRecord, HealthLink, HealthLinkState, HealthSend, HealthStore,
+    HookLimits, Locale, Manifest, Plugin, Result,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 pub const ID: &str = "health.ios-shortcut";
 /// Largest body a send may have.
@@ -37,6 +41,8 @@ pub const BODY_LIMIT: usize = 64 * 1024;
 /// Sends per rolling hour.
 pub const PER_HOUR: u32 = 30;
 const LAST_SEND: &str = "last_send";
+/// KV key of the Shortcut's token ([`TokenRecord`]).
+pub const TOKEN_KEY: &str = "shortcut_token";
 const DAY_MS: i64 = 86_400_000;
 
 /// Settings shown on the plugin page.
@@ -91,6 +97,7 @@ impl Plugin for HealthPlugin {
             };
             let store: Arc<dyn HealthStore> = Arc::new(Store { ctx: ctx.clone() });
             ctx.provide::<dyn HealthStore>("ios-shortcut", store)?;
+            ctx.provide::<dyn HealthLink>("ios-shortcut", Arc::new(Link { ctx: ctx.clone() }))?;
             let hook_ctx = ctx.clone();
             let cfg = Arc::new(config);
             ctx.hook(
@@ -280,6 +287,69 @@ impl HealthStore for Store {
     }
 }
 
+/// The Shortcut's token as kept in the plugin's KV: a hash, never the token.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TokenRecord {
+    /// Hex SHA-256 of the token.
+    pub hash: String,
+    pub created_at: i64,
+}
+
+/// Hex SHA-256 of a token.
+pub fn token_hash(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// The `health.link:ios-shortcut` service: the Shortcut's token.
+struct Link {
+    ctx: Ctx,
+}
+
+#[async_trait]
+impl HealthLink for Link {
+    async fn state(&self) -> Result<HealthLinkState> {
+        let t: Option<TokenRecord> = self.ctx.kv().get(TOKEN_KEY).await?;
+        Ok(HealthLinkState {
+            token_set: t.is_some(),
+            created_at: t.map(|t| t.created_at),
+        })
+    }
+
+    async fn new_token(&self) -> Result<String> {
+        use rand::RngCore;
+        let mut b = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut b);
+        let token = format!("sph_{}", hex::encode(b));
+        let rec = TokenRecord {
+            hash: token_hash(&token),
+            created_at: now_ms(),
+        };
+        self.ctx.kv().set(TOKEN_KEY, &rec).await?;
+        Ok(token)
+    }
+
+    async fn check_token(&self, token: &str) -> Result<bool> {
+        let t: Option<TokenRecord> = self.ctx.kv().get(TOKEN_KEY).await?;
+        Ok(t.is_some_and(|t| same(&token_hash(token), &t.hash)))
+    }
+
+    async fn disconnect(&self, wipe: bool) -> Result<()> {
+        self.ctx.kv().delete(TOKEN_KEY).await?;
+        self.ctx.kv().delete(LAST_SEND).await?;
+        if wipe {
+            self.ctx
+                .db()
+                .execute("DELETE FROM health_days", &[])
+                .await?;
+        }
+        Ok(())
+    }
+}
+
 sealpilot_kernel::assert_manifest!("plugin.toml");
 
 #[cfg(test)]
@@ -396,5 +466,101 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// `health.link` admits data and can delete it, so a consumer needs `write:health` too; the token is kept
+    /// only as a hash, checked in constant time, and disconnecting can wipe the days.
+    #[tokio::test]
+    async fn the_link_needs_write_health_and_keeps_only_a_hash() {
+        type Slot = Arc<Mutex<Option<Ctx>>>;
+        let keeper = |id: &str, extra: &str, slot: Slot| {
+            FnPlugin::new(
+                &manifest_toml(
+                    id,
+                    &format!("default = \"on\"\n[inject]\noptional = [\"health\", \"health.link\"]\n[permissions]\n{extra}"),
+                ),
+                move |ctx, _| {
+                    let slot = slot.clone();
+                    Box::pin(async move {
+                        *slot.lock().unwrap() = Some(ctx);
+                        Ok(())
+                    })
+                },
+            )
+        };
+        let (reader, writer): (Slot, Slot) = Default::default();
+        let tk = test_kernel()
+            .plugin(Box::new(HealthPlugin))
+            .plugin(keeper("acme.reader", "read = [\"health\"]", reader.clone()))
+            .plugin(keeper(
+                "acme.writer",
+                "read = [\"health\"]\nwrite = [\"health\"]",
+                writer.clone(),
+            ))
+            .start()
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE health_days (day INTEGER PRIMARY KEY, ts INTEGER NOT NULL, sleep_min REAL, hrv_ms REAL, resting_hr REAL, steps REAL)")
+            .execute(tk.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO health_days (day, ts, steps) VALUES (1, 1, 5)")
+            .execute(tk.pool())
+            .await
+            .unwrap();
+        tk.settle().await;
+        let reader = reader.lock().unwrap().clone().unwrap();
+        let writer = writer.lock().unwrap().clone().unwrap();
+        assert!(reader.get::<dyn HealthStore>().is_some());
+        assert!(
+            reader.get::<dyn HealthLink>().is_none(),
+            "read:health is not enough"
+        );
+        let audit = tk.audit_log(Some("acme.reader"), 10).await.unwrap();
+        assert!(audit
+            .iter()
+            .any(|e| !e.ok && e.permission == "write:health"));
+
+        let link = writer.get::<dyn HealthLink>().unwrap();
+        assert!(!link.state().await.unwrap().token_set);
+        let token = link.new_token().await.unwrap();
+        assert!(token.starts_with("sph_") && token.len() == 68);
+        assert!(link.state().await.unwrap().token_set);
+        assert!(link.check_token(&token).await.unwrap());
+        assert!(!link.check_token("sph_wrong").await.unwrap());
+        let stored: String =
+            sqlx::query_scalar("SELECT value FROM kernel_kv WHERE plugin = ? AND key = ?")
+                .bind(ID)
+                .bind(TOKEN_KEY)
+                .fetch_one(tk.pool())
+                .await
+                .unwrap();
+        assert!(!stored.contains(&token) && stored.contains(&token_hash(&token)));
+        // A new token replaces the old one.
+        let again = link.new_token().await.unwrap();
+        assert!(!link.check_token(&token).await.unwrap());
+        assert!(link.check_token(&again).await.unwrap());
+
+        link.disconnect(false).await.unwrap();
+        assert!(!link.check_token(&again).await.unwrap());
+        assert_eq!(
+            writer
+                .get::<dyn HealthStore>()
+                .unwrap()
+                .days(5)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        link.new_token().await.unwrap();
+        link.disconnect(true).await.unwrap();
+        assert!(writer
+            .get::<dyn HealthStore>()
+            .unwrap()
+            .days(5)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

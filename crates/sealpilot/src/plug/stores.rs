@@ -243,6 +243,10 @@ impl Locale for AppLocale {
             Err(_) => "UTC".into(),
         }
     }
+
+    async fn app_url(&self) -> Option<String> {
+        crate::journal::app_url(&*self.cell.get().ok()?).await
+    }
 }
 
 pub fn offset_label(min: i32) -> String {

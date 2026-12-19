@@ -1,9 +1,11 @@
 // The state-of-mind tab (心态) of ai.mind: the calm-down card and chat, the daily check-in, how each state went,
-// and the iPhone Health connection (the app's /api/health, read here to prefill sleep).
+// and the iPhone Health connection (the plugin's own /api/p/ai.mind/health, which reaches the health provider
+// through the kernel with read:health and write:health; read here to prefill sleep).
 import { useT } from "@sealpilot/plugin-client";
 import { useEffect, useState } from "react";
 import { Chat } from "../../ai-all/client/chat";
 import { api, dateTime, errorText, money } from "../../ai-all/client/kit";
+import "./mind.css";
 
 export const CALM_KEY = "sealpilot.calm";
 /** Set by the Live page's banner: open the calm-down chat. */
@@ -73,7 +75,7 @@ function HealthCard({ onChange }: { onChange: () => void }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const load = () => api<HealthView>("GET", "/health").then(setH, (e) => setErr(errorText(e)));
+  const load = () => api<HealthView>("GET", "/p/ai.mind/health").then(setH, (e) => setErr(errorText(e)));
   useEffect(() => {
     load();
   }, []);
@@ -81,7 +83,7 @@ function HealthCard({ onChange }: { onChange: () => void }) {
     if (h?.token_set && !confirm(t("healthReplaceConfirm"))) return;
     setBusy(true);
     try {
-      const r = await api<{ token: string }>("POST", "/health/token");
+      const r = await api<{ token: string }>("POST", "/p/ai.mind/health/token");
       setToken(r.token);
       await load();
     } catch (e) {
@@ -94,7 +96,7 @@ function HealthCard({ onChange }: { onChange: () => void }) {
     const wipe = confirm(t("healthDeleteDataConfirm"));
     setBusy(true);
     try {
-      await api("DELETE", `/health/token${wipe ? "?data=1" : ""}`);
+      await api("DELETE", `/p/ai.mind/health/token${wipe ? "?data=1" : ""}`);
       setToken("");
       await load();
       onChange();

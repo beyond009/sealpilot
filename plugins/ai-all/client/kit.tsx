@@ -10,6 +10,7 @@
 import { usePlugin, useRemote, useT } from "@sealpilot/plugin-client";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, errorText } from "../../../web/src/api";
+import "./ai.css";
 
 export { api, ApiError, errorText };
 export { dateTime, money, price } from "../../../web/src/format";

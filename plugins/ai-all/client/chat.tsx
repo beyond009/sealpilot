@@ -3,6 +3,7 @@
 import { useHostEnv, useT } from "@sealpilot/plugin-client";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, CopyButton, errorText, Markdown } from "./kit";
+import "./ai.css";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 export type AiAnswer = { text: string; tools_used: string[]; usage: { input: number; output: number }; requests: number; truncated: boolean };

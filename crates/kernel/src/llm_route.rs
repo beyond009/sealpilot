@@ -490,7 +490,7 @@ impl LlmHttp for KernelLlmHttp {
             host,
             addrs,
             headers,
-            body: req.body,
+            body: req.body.map(zeroize::Zeroizing::new),
             timeout: self.timeout,
             max_response: self.kernel.limits.egress_max_response,
         };
