@@ -14,6 +14,7 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 web-push-native = "0.6"
 http = "1"
 base64ct = { version = "1", features = ["alloc"] }
+serde_urlencoded = "0.7"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
