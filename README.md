@@ -240,7 +240,7 @@ The full design is [RFC 0001](docs/rfc/0001-plugins.md).
 
 ```bash
 cargo install --path crates/sp-plugin --features wasm
-sp-plugin new acme.heatmap --world analyzer --client
+sp-plugin new acme.heatmap --world analyzer
 cd acme-heatmap && cargo generate-lockfile
 sp-plugin build . && sp-plugin lint .
 sp-plugin pack . -o acme.heatmap-0.1.0.spx && sp-plugin test acme.heatmap-0.1.0.spx

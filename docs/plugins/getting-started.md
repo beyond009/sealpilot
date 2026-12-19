@@ -171,6 +171,7 @@ Rules worth knowing before you design a plugin:
 
 ```sh
 cargo generate-lockfile                           # once; commit Cargo.lock
+(cd client && npm install)                        # once, with --client; commit client/package-lock.json
 sp-plugin build .                                 # pinned toolchain, reproducible → target/sp-plugin/plugin.wasm
 sp-plugin lint .                                  # manifest, permissions, licence, migrations, client bundle
 sp-plugin inspect target/sp-plugin/plugin.wasm --manifest plugin.toml
@@ -179,7 +180,8 @@ sp-plugin test acme.heatmap-0.1.0.spx             # hostile-behaviour suite and 
 ```
 
 `build` uses the toolchain in `rust-toolchain.toml` (rustup installs it on first use) and, with `client/`, runs
-`npm ci` and `npm run build` there, so commit `client/package-lock.json`.
+`npm ci` and `npm run build` there; it refuses to run without `client/package-lock.json`. Pass `--skip-client` to
+build only the component. `test` exits 0 when both suites pass.
 
 ## 8. Install it in your SealPilot
 
