@@ -3,6 +3,9 @@
 
 It reads closed trades over JSON-RPC, keeps a summary in its KV store, and
 recomputes it when the kernel pushes a `trade.closed` event to its webhook.
+It also serves HTTP routes, which the kernel forwards to the same webhook as
+`route.handle` requests: `GET /api/p/acme.pystats/summary` (behind the owner's
+session) and `POST /hook/acme.pystats/recompute` (behind the hook token).
 Protocol: docs/plugins/process-protocol.md.
 
 Started by the kernel (process.toml), it gets SEALPILOT_RPC_URL, SEALPILOT_TOKEN
@@ -17,7 +20,8 @@ import os
 import sys
 import threading
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from base64 import b64decode
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 RPC_URL = os.environ["SEALPILOT_RPC_URL"]
@@ -77,6 +81,28 @@ def summarize():
     return summary
 
 
+def respond(status, value):
+    """A `route.handle` result: an HTTP response with a JSON body."""
+    return {
+        "status": status,
+        "headers": [["content-type", "application/json"]],
+        "body": json.dumps(value),
+    }
+
+
+def route(p):
+    """One forwarded HTTP request. The kernel already checked the owner's session (route "api") or the hook
+    token, body cap and rate limit (route "hook"); cookies, Authorization and the token never reach us."""
+    body = p.get("body")
+    if body is None and p.get("body_base64"):
+        body = b64decode(p["body_base64"]).decode("utf-8", "replace")
+    if p["route"] == "api" and p["method"] == "GET" and p["path"] == "/summary":
+        return respond(200, json.loads(call("kv.get", {"key": "summary"}) or "null"))
+    if p["route"] == "hook" and p["method"] == "POST" and p["path"] == "/recompute":
+        return respond(200, summarize())
+    return respond(404, {"error": f"no route {p['method']} {p['path']}"})
+
+
 class Hook(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -92,6 +118,8 @@ class Hook(BaseHTTPRequestHandler):
             threading.Thread(target=summarize, daemon=True).start()
         elif msg.get("method") == "rpc.summary":
             result = json.loads(call("kv.get", {"key": "summary"}) or "null")
+        elif msg.get("method") == "route.handle":
+            result = route(msg["params"])
         out = json.dumps({"jsonrpc": "2.0", "id": msg.get("id"), "result": result}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -112,7 +140,7 @@ def main():
         # A permission the manifest does not grant comes back as -32001 with data.needed.
         print(f"summary failed: {e}", file=sys.stderr)
     u = urlparse(WEBHOOK)
-    HTTPServer((u.hostname, u.port or 80), Hook).serve_forever()
+    ThreadingHTTPServer((u.hostname, u.port or 80), Hook).serve_forever()
 
 
 if __name__ == "__main__":

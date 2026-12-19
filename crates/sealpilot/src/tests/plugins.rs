@@ -721,6 +721,7 @@ async fn page_csp_allows_the_plugin_sandbox_only() {
 }
 
 mod install;
+mod process_routes;
 
 /// The iPhone Health card goes through ai.mind's own routes, which reach health.ios-shortcut through the
 /// kernel (`read:health`, `write:health`). The Shortcut's old hook address checks the same token. A token the
