@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-hyperliquid"
+description = "Built-in plugin exchange.hyperliquid: Reads Hyperliquid positions and history by wallet address; no private key needed."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

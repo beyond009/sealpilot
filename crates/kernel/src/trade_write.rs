@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::ctx::Ctx;
 use crate::error::{KernelError, Result};
-use crate::events::Trip;
 use crate::exchange::{HistFill, HistIncome, HistoryCursor};
 use crate::permissions::Permission;
 
@@ -46,14 +46,15 @@ pub trait TradeWriter: Send + Sync + 'static {
     async fn fills(&self, account: i64) -> Result<Vec<HistFill>>;
     /// Every stored income row of the account.
     async fn income(&self, account: i64) -> Result<Vec<HistIncome>>;
-    /// Stored trips of the account (of one source, or all).
-    async fn trips(&self, account: i64, source: Option<&str>) -> Result<Vec<Trip>>;
-    /// Writes trips; `replace` first deletes the account's trips of this source (a full rebuild).
+    /// Stored trips of the account (of one source, or all), in the app's trip JSON (`sealpilot_core::Trip`:
+    /// the fields of [`crate::events::Trip`] plus fill facts).
+    async fn trips(&self, account: i64, source: Option<&str>) -> Result<Vec<Value>>;
+    /// Writes trips (same JSON; `key`, `opened_ms`, `closed_ms` and `net` are required); `replace` first deletes the account's trips of this source (a full rebuild).
     async fn save_trips(
         &self,
         account: i64,
         source: &str,
-        trips: &[Trip],
+        trips: &[Value],
         replace: bool,
     ) -> Result<()>;
     /// Moves the account's income cursor.
@@ -106,14 +107,14 @@ impl TradeWrites {
     pub async fn income(&self, account: i64) -> Result<Vec<HistIncome>> {
         self.store()?.income(account).await
     }
-    pub async fn trips(&self, account: i64, source: Option<&str>) -> Result<Vec<Trip>> {
+    pub async fn trips(&self, account: i64, source: Option<&str>) -> Result<Vec<Value>> {
         self.store()?.trips(account, source).await
     }
     pub async fn save_trips(
         &self,
         account: i64,
         source: &str,
-        trips: &[Trip],
+        trips: &[Value],
         replace: bool,
     ) -> Result<()> {
         self.store()?

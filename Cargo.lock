@@ -4296,6 +4296,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealpilot-plugin-exchange-all"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-binance",
+ "sealpilot-plugin-exchange-bybit",
+ "sealpilot-plugin-exchange-common",
+ "sealpilot-plugin-exchange-gate",
+ "sealpilot-plugin-exchange-hyperliquid",
+ "sealpilot-plugin-exchange-okx",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-binance"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-bybit"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "sealpilot-core",
+ "sealpilot-exchange",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-gate"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-hyperliquid"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-okx"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [

@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use sealpilot_kernel::events::{AccountEvent, LivePass, RuleBroken, Severity, Trip};
+use sealpilot_kernel::events::{AccountEvent, LivePass, RuleBroken, Severity};
 use sealpilot_kernel::exchange::{HistFill, HistIncome, HistoryCursor, StreamEvent};
 use sealpilot_kernel::testing::{manifest_toml, test_kernel, FnPlugin, TestKernel};
 use sealpilot_kernel::{
@@ -243,10 +243,10 @@ impl TradeWriter for MemWriter {
     async fn income(&self, _: i64) -> Result<Vec<HistIncome>> {
         Ok(vec![])
     }
-    async fn trips(&self, _: i64, _: Option<&str>) -> Result<Vec<Trip>> {
+    async fn trips(&self, _: i64, _: Option<&str>) -> Result<Vec<serde_json::Value>> {
         Ok(vec![])
     }
-    async fn save_trips(&self, _: i64, _: &str, _: &[Trip], _: bool) -> Result<()> {
+    async fn save_trips(&self, _: i64, _: &str, _: &[serde_json::Value], _: bool) -> Result<()> {
         Ok(())
     }
     async fn set_income_cursor(&self, _: i64, _: i64) -> Result<()> {

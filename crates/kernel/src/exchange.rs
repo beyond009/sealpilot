@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::error::Result;
-use crate::events::{Dir, Side, Trip};
+use crate::events::{Dir, Side};
 use crate::services::Service;
 
 /// An exchange account, as an adapter needs it. Keys are not part of it.
@@ -215,9 +215,10 @@ pub struct HistoryCursor {
 pub struct HistoryBatch {
     pub fills: Vec<HistFill>,
     pub income: Vec<HistIncome>,
-    /// Trips as the exchange reports them (OKX positions history, Gate position closes); they replace stored
-    /// trips with the same key. Empty for fill-based accounts.
-    pub trips: Vec<Trip>,
+    /// Trips as the exchange reports them (OKX positions history, Gate position closes), in the app's trip
+    /// JSON (`sealpilot_core::Trip`, a superset of [`crate::events::Trip`] with fill facts); they replace
+    /// stored trips with the same key. Empty for fill-based accounts.
+    pub trips: Vec<serde_json::Value>,
     /// The trips table source of this account: `okx`, `gate`, or `fills` (rebuilt from every stored fill and
     /// income row).
     pub source: String,

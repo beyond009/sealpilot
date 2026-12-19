@@ -1,0 +1,15 @@
+id = "exchange.okx"
+name = { zh = "OKX", en = "OKX" }
+description = { zh = "读取 OKX 合约账户：持仓、止损、委托、历史成交，只读。", en = "Reads OKX derivatives accounts: positions, stops, orders and history. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["www.okx.com", "ws.okx.com"]
+secrets = ["sign:exchange"]
+
+[provides]
+services = ["exchange:okx"]
