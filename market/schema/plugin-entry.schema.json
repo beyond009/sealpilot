@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/beyond009/sealpilot-plugins/schema/plugin-entry.schema.json",
+  "title": "SealPilot marketplace entry (plugins/<id>.toml)",
+  "description": "Pins a plugin's source. The id is the file name. `sp-plugin entry lint` is the authoritative check; this schema is for editors.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo", "commit", "version", "category"],
+  "properties": {
+    "repo": {
+      "description": "https URL of the source repository on an allowed forge.",
+      "type": "string",
+      "pattern": "^https://(github\\.com|gitlab\\.com|codeberg\\.org)/[A-Za-z0-9][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9][A-Za-z0-9._-]{0,99}){1,2}(\\.git)?/?$"
+    },
+    "commit": {
+      "description": "Full lower-case commit SHA. Branches and tags are refused.",
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "version": {
+      "description": "Must equal `version` in plugin.toml at that commit (semver).",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "category": {
+      "type": "string",
+      "enum": ["analytics", "journal", "risk", "notifications", "ai", "integrations", "ui", "utilities"]
+    }
+  }
+}

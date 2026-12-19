@@ -1,0 +1,204 @@
+# Checks a pull request that adds or updates plugins/<id>.toml.
+#
+# Security model (docs/security.md):
+# - `pull_request`, never `pull_request_target`: the job runs with a read-only
+#   token and no secrets, so plugin code and a modified workflow get nothing.
+# - Plugin code runs only in containers with no network, no capabilities and
+#   no token (see .github/scripts/plugin.sh).
+# - Results that need write access (the permission-diff comment, labels, the
+#   review gate) are posted by pr-report.yml, which recomputes them in the
+#   base branch's trusted context instead of trusting this run's output.
+name: check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changed entries
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      entries: ${{ steps.diff.outputs.entries }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: List changed entries; refuse unrelated changes
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MAINTENANCE: ${{ contains(github.event.pull_request.labels.*.name, 'maintenance') }}
+        run: |
+          set -euo pipefail
+          git diff --name-status --no-renames "$BASE_SHA...$HEAD_SHA" > changes.txt
+          cat changes.txt
+          entries=()
+          other=0
+          while IFS=$'\t' read -r status path; do
+            if [[ "$path" =~ ^plugins/([a-z0-9][a-z0-9.-]*)\.toml$ ]]; then
+              case "$status" in
+                A|M) entries+=("$path") ;;
+                D) echo "::notice::$path removed: the plugin is delisted on merge" ;;
+                *) echo "::error::$path: unexpected change $status"; exit 1 ;;
+              esac
+            else
+              other=1
+              echo "::warning file=$path::not a plugin entry"
+            fi
+          done < changes.txt
+          if [[ $other == 1 && "$MAINTENANCE" != true ]]; then
+            echo "::error::Entry PRs may only touch plugins/<id>.toml. Changes to anything else need the 'maintenance' label (set by maintainers)."
+            exit 1
+          fi
+          json=$(printf '%s\n' "${entries[@]}" | jq -R . | jq -cs 'map(select(length > 0))')
+          echo "entries=$json" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: check ${{ matrix.entry }}
+    needs: changes
+    if: needs.changes.outputs.entries != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        entry: ${{ fromJSON(needs.changes.outputs.entries) }}
+    env:
+      ENTRY: ${{ matrix.entry }}
+      WORK: ${{ github.workspace }}/../work
+      OUT: ${{ github.workspace }}/../out
+      REPORT: ${{ github.workspace }}/../report
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-sp-plugin
+
+      - name: 1. Lint the entry
+        run: sp-plugin entry lint "$ENTRY" --plugins-dir plugins --format github
+
+      - name: 2. Clone the pinned commit
+        run: .github/scripts/plugin.sh fetch "$ENTRY" "$WORK"
+
+      - name: 3. Build with the pinned toolchain in a container
+        run: .github/scripts/plugin.sh build "$WORK"
+
+      - name: 4. Reproducibility (build twice, compare)
+        id: repro
+        run: .github/scripts/plugin.sh repro "$ENTRY" "$WORK" "$OUT"
+
+      - name: 5. sp-plugin lint (the built package, including the client bundle)
+        env:
+          SPX: ${{ steps.repro.outputs.spx }}
+        run: sp-plugin lint "$SPX" --format github
+
+      - name: 6. Inspect WASM imports (allowlist, world, proposals)
+        env:
+          SPX: ${{ steps.repro.outputs.spx }}
+        run: sp-plugin inspect "$SPX" --max-bytes "$MAX_WASM_BYTES" --format github
+
+      - name: 7. cargo-deny and cargo-audit on the plugin source
+        run: .github/scripts/plugin.sh audit "$WORK" deny.toml
+
+      - name: 8. Hostile-behaviour suite on a test kernel
+        env:
+          SPX: ${{ steps.repro.outputs.spx }}
+          # Repository variable; leave unset. Only for dry runs before the
+          # wasm-host harness is linked into sp-plugin.
+          ALLOW_MISSING: ${{ vars.SP_ALLOW_MISSING_HARNESS == 'true' && 'yes' || '' }}
+        run: sp-plugin test "$SPX" --suite hostile ${ALLOW_MISSING:+--allow-missing-harness}
+
+      - name: 9. Privacy probe
+        env:
+          SPX: ${{ steps.repro.outputs.spx }}
+          ALLOW_MISSING: ${{ vars.SP_ALLOW_MISSING_HARNESS == 'true' && 'yes' || '' }}
+        run: sp-plugin test "$SPX" --suite privacy ${ALLOW_MISSING:+--allow-missing-harness}
+
+      - name: 10. Permission diff against the last listed version
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORT"
+          id=$(basename "$ENTRY" .toml)
+          old=none
+          if git cat-file -e "$BASE_REF:$ENTRY" 2>/dev/null; then
+            git show "$BASE_REF:$ENTRY" > "$RUNNER_TEMP/old-entry.toml"
+            cp "$RUNNER_TEMP/old-entry.toml" "$RUNNER_TEMP/$id.toml"
+            orepo=$(sp-plugin entry get "$RUNNER_TEMP/$id.toml" repo)
+            ocommit=$(sp-plugin entry get "$RUNNER_TEMP/$id.toml" commit)
+            sp-plugin fetch "$orepo" "$ocommit" "$RUNNER_TEMP/old"
+            old="$RUNNER_TEMP/old/plugin.toml"
+          fi
+          set +e
+          sp-plugin diff-perms "$old" "$WORK/a/plugin.toml" --format markdown -o "$REPORT/$id.md"
+          code=$?
+          set -e
+          case $code in
+            0|10|11) ;;
+            *) echo "::error::diff-perms failed"; exit 1 ;;
+          esac
+          cat "$REPORT/$id.md" >> "$GITHUB_STEP_SUMMARY"
+          [[ $code == 11 ]] && echo "::warning::high-risk permissions added or widened: two reviewers required"
+          # The PR number is all pr-report.yml takes from this artifact; it
+          # recomputes the diff itself and verifies the PR's head SHA.
+          printf '%s\n' "$PR" > "$REPORT/pr-number"
+          true
+
+      - name: 11. Size cap
+        env:
+          SPX: ${{ steps.repro.outputs.spx }}
+        run: |
+          set -euo pipefail
+          size=$(stat -c %s "$SPX")
+          echo "package: $size bytes (cap $MAX_SPX_BYTES)"
+          (( size <= MAX_SPX_BYTES )) || { echo "::error::package is $size bytes; the cap is $MAX_SPX_BYTES"; exit 1; }
+
+      - name: Upload the package for reviewers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ strategy.job-index }}
+          path: ${{ env.OUT }}
+          retention-days: 14
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ strategy.job-index }}
+          path: ${{ env.REPORT }}
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Required status check: one stable name regardless of the matrix.
+  result:
+    name: marketplace/check
+    needs: [changes, check]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: All checks passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CHECK: ${{ needs.check.result }}
+        run: |
+          echo "changes: $CHANGES, check: $CHECK"
+          [[ "$CHANGES" == success && ( "$CHECK" == success || "$CHECK" == skipped ) ]]

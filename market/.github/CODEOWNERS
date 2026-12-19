@@ -1,0 +1,9 @@
+# Only the owner merges (branch protection: "Require review from Code Owners",
+# "Restrict who can push", no bypass). Everything is owned by the owner;
+# entries additionally need the reviewers team.
+# TODO(owner): create the team or replace it with reviewer handles.
+*                     @beyond009
+/plugins/             @beyond009 @beyond009/marketplace-reviewers
+/.github/             @beyond009
+/keys/                @beyond009
+/deny.toml            @beyond009
