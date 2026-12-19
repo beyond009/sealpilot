@@ -6,12 +6,20 @@ use std::net::SocketAddr;
 use async_trait::async_trait;
 use sealpilot_kernel::{EgressResponse, EgressTransport, KernelConfig, Resolver, WireRequest};
 
+/// Where `www.okx.com` goes in tests (the golden harness's mock exchange); 0: nowhere.
+pub static OKX_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+fn okx_port(host: &str) -> Option<u16> {
+    let p = OKX_PORT.load(std::sync::atomic::Ordering::Relaxed);
+    (host == "www.okx.com" && p != 0).then_some(p)
+}
+
 pub struct TestResolver;
 
 #[async_trait]
 impl Resolver for TestResolver {
     async fn resolve(&self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
-        if host.ends_with(".test") {
+        if host.ends_with(".test") || okx_port(host).is_some() {
             return Ok(vec![SocketAddr::from(([93, 184, 216, 34], port))]);
         }
         Err(std::io::Error::other("tests resolve *.test only"))
@@ -23,12 +31,15 @@ pub struct TestTransport;
 #[async_trait]
 impl EgressTransport for TestTransport {
     async fn send(&self, req: WireRequest) -> anyhow::Result<EgressResponse> {
-        let port: u16 = req
-            .host
-            .strip_prefix('m')
-            .and_then(|h| h.strip_suffix(".test"))
-            .and_then(|p| p.parse().ok())
-            .ok_or_else(|| anyhow::anyhow!("no local server for {}", req.host))?;
+        let port: u16 = match okx_port(&req.host) {
+            Some(p) => p,
+            None => req
+                .host
+                .strip_prefix('m')
+                .and_then(|h| h.strip_suffix(".test"))
+                .and_then(|p| p.parse().ok())
+                .ok_or_else(|| anyhow::anyhow!("no local server for {}", req.host))?,
+        };
         let mut url = req.url.clone();
         url.set_scheme("http").ok();
         url.set_host(Some("127.0.0.1"))?;

@@ -139,6 +139,13 @@ pub struct KernelConfig {
     /// The app's trade storage, write side; `sync.history` writes through `Ctx::trade_writer`
     /// (`write:trades`).
     pub trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
+    /// The time plugins read through `Ctx::now_ms`, ms since the epoch. The app's clock (a test may fix it).
+    pub clock: fn() -> i64,
+}
+
+/// The system clock, ms since the epoch.
+pub fn system_clock() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 impl KernelConfig {
@@ -163,6 +170,7 @@ impl KernelConfig {
             journal: None,
             ws: Arc::new(crate::ws::TungsteniteWs),
             trade_writer: None,
+            clock: system_clock,
         }
     }
 }
@@ -255,6 +263,7 @@ pub struct Kernel {
     pub(crate) journal: Option<Arc<dyn crate::journal::JournalStore>>,
     pub(crate) ws: Arc<dyn crate::ws::WsTransport>,
     pub(crate) trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
+    pub(crate) clock: fn() -> i64,
     reconcile: Arc<Notify>,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
@@ -301,6 +310,7 @@ impl Kernel {
             journal: cfg.journal,
             ws: cfg.ws,
             trade_writer: cfg.trade_writer,
+            clock: cfg.clock,
             reconcile: Arc::new(Notify::new()),
             tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),

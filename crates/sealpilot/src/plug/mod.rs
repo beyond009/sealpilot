@@ -113,6 +113,9 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     labels.refresh(db).await;
     // The model providers, the AI features and the MCP connector (built-ins, registered at link time).
     sealpilot_plugin_ai_all::link();
+    // The trial period and the random-entry benchmark.
+    sealpilot_plugin_trial::link();
+    sealpilot_plugin_bench::link();
     let mut cfg = KernelConfig::new(db.clone());
     cfg.include_builtin = true;
     cfg.auth = Arc::new(crate::auth::SessionCheck { db: db.clone() });
@@ -126,6 +129,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     cfg.trades = Some(Arc::new(stores::AppTrades { cell: cell.clone() }));
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
     cfg.autostart = false;
+    // Plugins read the time through the kernel, so they share the app's clock.
+    cfg.clock = crate::now_ms;
     let kernel = Kernel::start(cfg).await?;
     kernel.provide::<dyn sealpilot_kernel::Locale>(
         sealpilot_kernel::DEFAULT_NAME,
@@ -242,4 +247,36 @@ pub const MCP_PLUGIN: &str = "mcp.server";
 pub async fn daily_note(s: &AppState, now: i64) -> Option<String> {
     let svc = s.kernel.service::<dyn sealpilot_kernel::DailyNote>()?;
     svc.note(now).await
+}
+
+pub const TRIAL_PLUGIN: &str = "sealpilot.trial";
+
+/// The trial page's old address, `/api/trial...`: the same request (session cookie included) handed to
+/// `sealpilot.trial`'s routes at `/api/p/sealpilot.trial/trial...`, which check the session as before. 404 while
+/// the plugin is off.
+pub async fn trial_alias(
+    axum::extract::State(s): axum::extract::State<Arc<AppState>>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    use tower::ServiceExt;
+    let (mut parts, body) = req.into_parts();
+    // Nested under /api, so the path here starts at /trial.
+    let path = parts
+        .uri
+        .path_and_query()
+        .map(|p| p.as_str())
+        .unwrap_or("/trial");
+    let rest = path.strip_prefix("/api").unwrap_or(path);
+    let Ok(uri) = format!("/api/p/{TRIAL_PLUGIN}{rest}").parse::<axum::http::Uri>() else {
+        return (axum::http::StatusCode::NOT_FOUND, "no such address").into_response();
+    };
+    parts.uri = uri;
+    let mut fresh = axum::extract::Request::new(body);
+    *fresh.method_mut() = parts.method;
+    *fresh.uri_mut() = parts.uri;
+    *fresh.headers_mut() = parts.headers;
+    match s.kernel.router().oneshot(fresh).await {
+        Ok(r) => r,
+        Err(e) => match e {},
+    }
 }

@@ -127,12 +127,9 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/custom-rules",
             get(custom_rules::list).post(custom_rules::create),
         )
-        .route("/trial", get(trial::get).post(trial::create))
-        .route(
-            "/trial/{id}",
-            get(trial::get_one).put(trial::update).delete(trial::remove),
-        )
-        .route("/trial/{id}/end", post(trial::end))
+        // The trial period lives in sealpilot.trial; its old addresses stay for the browser and scripts.
+        .route("/trial", axum::routing::any(plug::trial_alias))
+        .route("/trial/{*rest}", axum::routing::any(plug::trial_alias))
         .route("/custom-rules/spec", get(custom_rules::spec))
         .route("/custom-rules/test", post(custom_rules::test))
         .route(
@@ -272,7 +269,6 @@ async fn main() -> anyhow::Result<()> {
     plug::ready(&state).await;
     tokio::spawn(sync::scheduler(state.clone()));
     tokio::spawn(monitor::run(state.clone()));
-    tokio::spawn(bench::run(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?

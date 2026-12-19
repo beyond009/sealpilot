@@ -522,6 +522,7 @@ pub struct TestKernelBuilder {
     journal: Option<Arc<dyn crate::journal::JournalStore>>,
     trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
     egress: Option<Arc<dyn crate::transport::EgressTransport>>,
+    clock: Option<fn() -> i64>,
 }
 
 /// Starts building a test kernel: no built-ins, everyone signed in, short timeouts, autostart on.
@@ -545,6 +546,7 @@ pub fn test_kernel() -> TestKernelBuilder {
         journal: None,
         trade_writer: None,
         egress: None,
+        clock: None,
     }
 }
 
@@ -606,6 +608,11 @@ impl TestKernelBuilder {
         self.egress = Some(t);
         self
     }
+    /// The clock plugins read through `Ctx::now_ms` (default: the system clock).
+    pub fn clock(mut self, c: fn() -> i64) -> Self {
+        self.clock = Some(c);
+        self
+    }
     /// Use an in-memory database instead of a temp file.
     pub fn in_memory(mut self) -> Self {
         self.memory = true;
@@ -655,6 +662,9 @@ impl TestKernelBuilder {
         cfg.accounts = self.accounts;
         cfg.llm_policy = self.llm_policy;
         cfg.journal = self.journal;
+        if let Some(c) = self.clock {
+            cfg.clock = c;
+        }
         let kernel = Kernel::start(cfg).await?;
         Ok(TestKernel {
             kernel,

@@ -27,4 +27,4 @@ adopt = ["trade_benchmarks", "candle_cache"]
 
 [client]
 entry = "client/index.tsx"
-remote = ["trade", "request", "status"]
+remote = ["trade", "request", "status", "pass"]

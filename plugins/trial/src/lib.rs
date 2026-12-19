@@ -52,13 +52,16 @@ pub struct TrialPlugin;
 
 sealpilot_kernel::builtin!(|| Box::new(TrialPlugin));
 
+/// Makes sure this crate is linked, so its `BUILTIN` entry exists. Call once at start-up.
+pub fn link() -> usize {
+    let ctor: fn() -> Box<dyn Plugin> = plugin;
+    std::hint::black_box(ctor);
+    1
+}
+
 /// The plugin, for test kernels that do not link the built-ins.
 pub fn plugin() -> Box<dyn Plugin> {
     Box::new(TrialPlugin)
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 fn migrations(prefix: &str) -> Vec<Migration> {
@@ -102,7 +105,7 @@ impl Plugin for TrialPlugin {
             ctx.on::<RuleBroken>(|ctx, ev| {
                 Box::pin(async move {
                     if let Some(k) = &ev.alert_key {
-                        let ts = ev.ts.unwrap_or_else(now_ms);
+                        let ts = ev.ts.unwrap_or_else(|| ctx.now_ms());
                         if let Err(e) = remember(&ctx, k, &ev.rule_id, ev.account, ts).await {
                             tracing::warn!(plugin = ID, "remembering a broken rule: {e:#}");
                         }
@@ -365,7 +368,7 @@ async fn refresh(ctx: &Ctx) -> Result<Option<(Period, Scorecard, Vec<TripRow>)>>
     let Some(p) = active(ctx).await? else {
         return Ok(None);
     };
-    let now = now_ms();
+    let now = ctx.now_ms();
     let (c, rows) = card(ctx, &p, now).await?;
     if c.finished {
         close(ctx, &p, &c, now).await?;
@@ -466,7 +469,7 @@ async fn number(ctx: &Ctx, context: &Value) -> Option<usize> {
     let ts = context
         .get("ts")
         .and_then(Value::as_i64)
-        .unwrap_or_else(now_ms);
+        .unwrap_or_else(|| ctx.now_ms());
     let p = active(ctx).await.ok()??;
     let spec = p.spec();
     if !logic::in_period(&spec, key) {
@@ -594,7 +597,9 @@ fn routes(ctx: &Ctx) -> Router<()> {
                 let ctx = c7.clone();
                 async move {
                     let lang = rules(&ctx).await.map(|r| r.alert_lang).unwrap_or_default();
-                    let line = Section { ctx: ctx.clone() }.section(now_ms(), &lang).await;
+                    let line = Section { ctx: ctx.clone() }
+                        .section(ctx.now_ms(), &lang)
+                        .await;
                     Json(json!({ "line": line })).into_response()
                 }
             }),
@@ -637,7 +642,7 @@ async fn get_one(ctx: &Ctx, id: i64) -> Res {
         return Ok(fail(StatusCode::NOT_FOUND, "no such trial period"));
     };
     if p.status == "active" {
-        let (c, t) = card(ctx, &p, now_ms()).await?;
+        let (c, t) = card(ctx, &p, ctx.now_ms()).await?;
         return Ok(Json(json!({"trial": p.view(), "card": c, "trips": t})).into_response());
     }
     let card: Value = p
@@ -696,7 +701,7 @@ async fn create(ctx: &Ctx, n: NewTrial) -> Res {
                 json!(n.end_ms),
                 json!(n.target_trades),
                 json!(json!(n.settings).to_string()),
-                json!(now_ms()),
+                json!(ctx.now_ms()),
             ],
         )
         .await?;
@@ -745,7 +750,7 @@ async fn end(ctx: &Ctx, id: i64) -> Res {
     if p.status != "active" {
         return Ok(fail(StatusCode::CONFLICT, "this trial period has ended"));
     }
-    let now = now_ms();
+    let now = ctx.now_ms();
     // Score as if the period ended now, so it gets a verdict.
     let mut cut = p.clone();
     cut.end_ms = p.end_ms.min(now);

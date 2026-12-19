@@ -76,13 +76,16 @@ pub struct BenchPlugin;
 
 sealpilot_kernel::builtin!(|| Box::new(BenchPlugin));
 
+/// Makes sure this crate is linked, so its `BUILTIN` entry exists. Call once at start-up.
+pub fn link() -> usize {
+    let ctor: fn() -> Box<dyn Plugin> = plugin;
+    std::hint::black_box(ctor);
+    1
+}
+
 /// The plugin, for test kernels that do not link the built-ins.
 pub fn plugin() -> Box<dyn Plugin> {
     Box::new(BenchPlugin)
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 fn migrations(prefix: &str) -> Vec<Migration> {
@@ -130,7 +133,7 @@ impl Plugin for BenchPlugin {
                 Duration::from_secs(cfg.every_min.max(1) as u64 * 60),
                 move |ctx| {
                     Box::pin(async move {
-                        if let Err(e) = pass(&ctx, now_ms(), per_pass).await {
+                        if let Err(e) = pass(&ctx, ctx.now_ms(), per_pass).await {
                             tracing::warn!(plugin = ID, "benchmark pass: {e:#}");
                         }
                     })
@@ -145,6 +148,11 @@ impl Plugin for BenchPlugin {
                 trade_view(&ctx, &args).await
             })?;
             ctx.rpc("status", |ctx: Ctx, _| async move { status(&ctx).await })?;
+            // "Compare now": one pass at once, as the background job would run it.
+            ctx.rpc("pass", move |ctx: Ctx, _| async move {
+                let worked = pass(&ctx, ctx.now_ms(), per_pass).await?;
+                Ok(json!({ "worked": worked }))
+            })?;
             Ok(())
         })
     }
@@ -194,7 +202,7 @@ async fn enqueue(ctx: &Ctx, account: i64, key: &str, hint: Option<Hint>) -> Resu
     ctx.db()
         .execute(
             &format!("INSERT OR IGNORE INTO {p}queue (account, key, inst, dir, opened_ms, added_at) VALUES (?, ?, ?, ?, ?, ?)"),
-            &[json!(account), json!(key), inst, dir, opened, json!(now_ms())],
+            &[json!(account), json!(key), inst, dir, opened, json!(ctx.now_ms())],
         )
         .await?;
     Ok(())
@@ -390,11 +398,13 @@ pub async fn pass(ctx: &Ctx, now: i64, per_pass: usize) -> Result<usize> {
         ctx.db().execute("DELETE FROM candle_cache", &[]).await?;
         return Ok(0);
     }
-    let from = q
-        .iter()
-        .map(|x| x.opened_ms.unwrap_or(x.added_at - QUEUE_TTL_MS))
-        .min()
-        .map(|t| t - QUEUE_TTL_MS);
+    // Trades asked for by key can be of any age: read them all. Positions the monitor saw close are recent, so
+    // when only those wait, read from a little before the oldest one.
+    let from = if q.iter().any(|x| x.opened_ms.is_none()) {
+        None
+    } else {
+        q.iter().filter_map(|x| x.opened_ms).min()
+    };
     let all = trips(ctx, from).await?;
     let done = load(ctx).await?;
     let mut worked = 0;
@@ -480,7 +490,12 @@ async fn trade_view(ctx: &Ctx, args: &Value) -> Result<Value> {
         .await?
         .iter()
         .any(|q| q.account == account && q.key == key);
-    Ok(calc::view(trip.as_ref(), result.as_ref(), queued, now_ms()))
+    Ok(calc::view(
+        trip.as_ref(),
+        result.as_ref(),
+        queued,
+        ctx.now_ms(),
+    ))
 }
 
 async fn status(ctx: &Ctx) -> Result<Value> {
