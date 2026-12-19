@@ -626,3 +626,13 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 /* Quiet footer under the Plugins page: third-party licences. */
 .app-foot { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--faint); }
 .app-foot a { color: var(--muted); }
+
+/* The sidebar's column keeps its colour (and its edge) the whole length of a long page, not just the first
+   screen: the sticky .side is one viewport tall, so the column behind it is painted on .app as well. */
+@media (min-width: 901px) {
+  .app { position: relative; isolation: isolate; --side-w: 232px; }
+  .app.collapsed { --side-w: 68px; }
+  .app::before { content: ""; position: absolute; inset: 0 auto 0 0; z-index: -1; width: var(--side-w); background: var(--side);
+    border-right: 1px solid var(--line); transition: width 0.2s ease; }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) { .app::before { transition: none; } }
