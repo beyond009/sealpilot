@@ -1,0 +1,44 @@
+[package]
+name = "sp-plugin"
+description = "Scaffold, lint, pack, sign and verify SealPilot plugins; build the marketplace index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "sp_plugin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sp-plugin"
+path = "src/main.rs"
+
+[features]
+default = []
+# Pure-Rust WASM component inspection (import allowlist, disabled proposals).
+# Swapped for `sealpilot_wasm_host::inspect` once that crate lands.
+wasm = ["dep:wasmparser"]
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+chrono.workspace = true
+clap = { version = "4", features = ["derive"] }
+toml = "0.9"
+semver = "1"
+regex = "1"
+sqlparser = { version = "0.64", default-features = false, features = ["std", "visitor"] }
+ed25519-dalek = "2"
+blake2 = "0.10"
+getrandom = "0.3"
+walkdir = "2"
+tempfile = "3"
+wasmparser = { version = "0.264", optional = true }
+
+[dev-dependencies]
+wat = "1.264"
