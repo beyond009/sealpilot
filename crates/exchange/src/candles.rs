@@ -95,15 +95,56 @@ impl Client {
         if !safe(inst) || !safe(base) || to_ms < from_ms {
             return Err(ExchangeError::Refused("bad instrument or range".into()));
         }
-        let (i, start, end) = window(from_ms, to_ms, now_ms);
         let mut first_err = None;
         if venue == "binance" {
-            match self.binance_klines(inst, i, start, end).await {
+            match self
+                .binance_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                .await
+            {
                 Ok(c) if !c.rows.is_empty() => return Ok(c),
                 Ok(_) => {}
                 Err(e) => first_err = Some(e),
             }
         }
+        match self
+            .okx_trade_candles(venue, inst, base, from_ms, to_ms, now_ms)
+            .await
+        {
+            Ok(c) => Ok(c),
+            Err(e) => Err(first_err.unwrap_or(e)),
+        }
+    }
+
+    /// The Binance half of [`Client::trade_candles`]: Binance's own futures candles.
+    pub async fn binance_trade_candles(
+        &self,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles, ExchangeError> {
+        if !safe(inst) || !safe(base) || to_ms < from_ms {
+            return Err(ExchangeError::Refused("bad instrument or range".into()));
+        }
+        let (i, start, end) = window(from_ms, to_ms, now_ms);
+        self.binance_klines(inst, i, start, end).await
+    }
+
+    /// The OKX half of [`Client::trade_candles`]: the coin's OKX perpetual, scaled for Binance's 1000x coins.
+    pub async fn okx_trade_candles(
+        &self,
+        venue: &str,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles, ExchangeError> {
+        if !safe(inst) || !safe(base) || to_ms < from_ms {
+            return Err(ExchangeError::Refused("bad instrument or range".into()));
+        }
+        let (i, start, end) = window(from_ms, to_ms, now_ms);
         let scale = if venue == "binance" {
             binance_multiplier(inst)
         } else {
@@ -114,10 +155,7 @@ impl Client {
         } else {
             format!("{}-USDT-SWAP", base.to_uppercase())
         };
-        match self.okx_candles(&okx_inst, i, start, end, scale).await {
-            Ok(c) => Ok(c),
-            Err(e) => Err(first_err.unwrap_or(e)),
-        }
+        self.okx_candles(&okx_inst, i, start, end, scale).await
     }
 
     async fn binance_klines(

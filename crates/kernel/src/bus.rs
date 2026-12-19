@@ -119,6 +119,39 @@ pub(crate) struct Listener {
     pub id: u64,
     pub ctx: Ctx,
     pub f: ListenerFn,
+    /// Durable events reach this listener one at a time, in log order.
+    pub order: Arc<InOrder>,
+}
+
+/// Tickets handed out when a durable event is dispatched; a handler runs when its ticket is served.
+#[derive(Default)]
+pub(crate) struct InOrder {
+    next: std::sync::atomic::AtomicU64,
+    serving: std::sync::atomic::AtomicU64,
+    turn: tokio::sync::Notify,
+}
+
+impl InOrder {
+    /// Called synchronously at dispatch, so tickets follow the event log.
+    pub fn ticket(&self) -> u64 {
+        self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub async fn wait(&self, ticket: u64) {
+        loop {
+            let turn = self.turn.notified();
+            if self.serving.load(std::sync::atomic::Ordering::SeqCst) == ticket {
+                return;
+            }
+            turn.await;
+        }
+    }
+
+    pub fn done(&self) {
+        self.serving
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.turn.notify_waiters();
+    }
 }
 
 pub(crate) type StepFn<E> =

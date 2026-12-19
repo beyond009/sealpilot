@@ -1090,6 +1090,7 @@ async fn process_plugins_tokens_and_permissions() {
             trip: serde_json::from_value(trip("k1", 5.0, 0)).unwrap(),
             history_key: None,
             reported: None,
+            seen: None,
         })
         .await
         .unwrap();

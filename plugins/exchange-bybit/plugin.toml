@@ -1,0 +1,20 @@
+id = "exchange.bybit"
+name = { zh = "Bybit", en = "Bybit" }
+description = { zh = "读取 Bybit 统一账户合约，只读。", en = "Reads Bybit unified-account derivatives. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.bybit.com", "stream.bybit.com"]
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:bybit"]
+
+[client]
+entry = "client/index.tsx"

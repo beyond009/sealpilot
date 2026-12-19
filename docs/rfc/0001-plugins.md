@@ -248,7 +248,7 @@ A seam needs a definition, a provider and a consumer. Without all three, keep it
 
 ## 8. UI slots v1
 
-`nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `live.position`, `live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+`nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `live.position`, `live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`, `accounts.exchange` (added with the exchange plugins).
 
 Props the page passes (functions reach in-page plugins only; a sandbox frame gets the JSON part):
 
@@ -257,6 +257,7 @@ Props the page passes (functions reach in-page plugins only; a sandbox frame get
 | `trade.panel` | an open trade's detail on the trades page; key `detail` sits beside the fills, key `notes` straight under the chart, the rest after it | `account`, `trade` (trip key), `trip` (the trade row) |
 | `live.position` | under an open position's row on the live page, when the owner opens its plan column | `pos` (the live position), `maxLoss` |
 | `live.section` | a section of the live page, after the open positions | `label(account id)`, `Chart` (a trade chart component) |
+| `accounts.exchange` | the accounts page, for `exchange.<x>` plugins: key `fields` is the add form's key inputs while `<x>` is picked (its slot label names `<x>` in the picker; inputs carry `name`, and only the shown ones are sent), key `hint` the line under them, key `actions` extra buttons on an `<x>` account's card | `fields`: `form`, `set(field)`; `actions`: `account`, `run(action)`, `setMsg(text)` |
 
 ## 9. Browser plugin API (`@sealpilot/plugin-client`)
 

@@ -90,7 +90,7 @@ pub use stores::{
     HealthSend, HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord,
     JOURNAL_EVENTS, MAX_ROWS, TRADE_EVENTS, WRITE_SERVICES,
 };
-pub use trade_write::{SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
+pub use trade_write::{HistoryJob, SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
 };

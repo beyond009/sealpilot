@@ -3,11 +3,14 @@
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use sealpilot_core::RuleSettings;
-use sealpilot_exchange::{Credentials, Exchange, ExchangeError};
-use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
+use sealpilot_exchange::{Credentials, Exchange};
+use sealpilot_kernel::exchange::{
+    AdapterError, ExchangeAccount, ExchangeAdapter, HistorySync, KeyCheck,
+};
+use sealpilot_notify::ChannelConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -36,15 +39,18 @@ pub async fn list_accounts(
                 (SELECT COUNT(*) FROM trips t WHERE t.account_id = accounts.id) FROM accounts ORDER BY id")
             .fetch_all(&s.db)
             .await?;
+    let sync = s.kernel.service::<dyn HistorySync>();
+    let running = |id: i64| sync.as_ref().map(|h| h.running(id)).unwrap_or_default();
     Ok(Json(json!(rows
         .into_iter()
+        .filter(|r| r.3 != "pending")
         .map(
             |(id, ex, label, kind, ip, created, sync, sync_error, trades)| json!({
                 "id": id, "exchange": ex, "label": label, "account_kind": kind,
                 "ip_restricted": ip.map(|v| v != 0), "created_at": created, "last_sync_at": sync,
                 "sync_error": sync_error, "trades": trades,
-                "syncing": s.syncing.lock().expect("sync lock").contains(&id),
-                "history_running": s.history_running.lock().expect("history lock").contains(&id),
+                "syncing": running(id).0,
+                "history_running": running(id).1,
             })
         )
         .collect::<Vec<_>>())))
@@ -89,7 +95,9 @@ pub async fn add_account(
     };
     let (id, check) = store_account(&s, ex, label, creds).await?;
     s.plug.labels.refresh(&s.db).await;
-    crate::sync::spawn_sync(s.clone(), id);
+    if let Some(h) = s.kernel.service::<dyn HistorySync>() {
+        h.spawn_sync(id);
+    }
     crate::monitor::kick(&s);
     Ok(Json(json!({
         "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
@@ -103,7 +111,7 @@ pub async fn store_account(
     ex: Exchange,
     label: &str,
     mut creds: Credentials,
-) -> Result<(i64, sealpilot_exchange::KeyCheck), ApiError> {
+) -> Result<(i64, KeyCheck), ApiError> {
     if ex == Exchange::Hyperliquid {
         // An address, not a key: nothing secret is stored and nothing can trade with it.
         creds.key =
@@ -128,33 +136,13 @@ pub async fn store_account(
             json!(["OKX keys need the passphrase"]),
         ));
     }
-    let keys = sealpilot_exchange::LocalKeys {
-        account: 0,
-        creds: creds.clone(),
-    };
-    let check = s
-        .exchange
-        .check_key(ex, &keys)
-        .await
-        .map_err(exchange_error)?;
-    if !check.read_only {
-        return Err(ApiError::with_details(
-            StatusCode::BAD_REQUEST,
-            if ex == Exchange::Hyperliquid {
-                "this address cannot be used"
-            } else {
-                "only read-only keys are accepted"
-            },
-            json!(check.problems),
-        ));
-    }
+    // The key is stored sealed first (as `pending`, which neither the monitor nor the sync reads), so the
+    // exchange adapter can sign with it through the vault; it is removed again if the check fails.
     let plain = serde_json::to_vec(&creds).map_err(|_| ApiError::internal())?;
     let mut tx = s.db.begin().await?;
-    let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, ip_restricted, secret, created_at) VALUES (?, ?, ?, ?, '', ?)")
+    let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, secret, created_at) VALUES (?, ?, 'pending', '', ?)")
         .bind(ex.as_str())
         .bind(label)
-        .bind(&check.account_kind)
-        .bind(check.ip_restricted.map(i64::from))
         .bind(now_ms())
         .execute(&mut *tx)
         .await?
@@ -169,7 +157,47 @@ pub async fn store_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    let checked = check_new_key(s, ex, id).await;
+    let check = match checked {
+        Ok(c) if c.read_only => c,
+        other => {
+            sqlx::query("DELETE FROM accounts WHERE id = ?")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+            return Err(match other {
+                Ok(c) => ApiError::with_details(
+                    StatusCode::BAD_REQUEST,
+                    if ex == Exchange::Hyperliquid {
+                        "this address cannot be used"
+                    } else {
+                        "only read-only keys are accepted"
+                    },
+                    json!(c.problems),
+                ),
+                Err(e) => e,
+            });
+        }
+    };
+    sqlx::query("UPDATE accounts SET account_kind = ?, ip_restricted = ? WHERE id = ?")
+        .bind(&check.account_kind)
+        .bind(check.ip_restricted.map(i64::from))
+        .bind(id)
+        .execute(&s.db)
+        .await?;
+    account_changed(s, id).await;
     Ok((id, check))
+}
+
+/// `account.event@1` (`AccountChanged`): an account was added or removed (sealpilot.trial checks its equity floor).
+async fn account_changed(s: &AppState, id: i64) {
+    crate::plug::rules_sink::account_event(
+        s,
+        id,
+        now_ms(),
+        &sealpilot_exchange::stream::Event::AccountChanged,
+    )
+    .await;
 }
 
 pub async fn delete_account(
@@ -186,16 +214,49 @@ pub async fn delete_account(
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such account"));
     }
     s.plug.labels.refresh(&s.db).await;
+    account_changed(&s, id).await;
     Ok(Json(json!({"ok": true})))
 }
 
-fn exchange_error(e: ExchangeError) -> ApiError {
+/// The exchange's adapter (`exchange.<name>` plugin), if it runs.
+pub fn adapter(s: &AppState, ex: &str) -> Option<Arc<dyn ExchangeAdapter>> {
+    s.kernel
+        .services_of::<dyn ExchangeAdapter>()
+        .into_iter()
+        .find(|(n, _)| n == ex)
+        .map(|(_, a)| a)
+}
+
+/// Checks a stored key through the exchange's adapter.
+async fn check_new_key(s: &AppState, ex: Exchange, id: i64) -> Result<KeyCheck, ApiError> {
+    let a = adapter(s, ex.as_str()).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!(
+                "the exchange.{} plugin is off; turn it on under Plugins",
+                ex.as_str()
+            ),
+        )
+    })?;
+    a.check_key(&ExchangeAccount {
+        id,
+        exchange: ex.as_str().into(),
+        kind: "pending".into(),
+    })
+    .await
+    .map_err(|e| match e.downcast_ref::<AdapterError>() {
+        Some(e) => exchange_error(e.clone()),
+        None => ApiError::new(StatusCode::BAD_GATEWAY, format!("{e:#}")),
+    })
+}
+
+fn exchange_error(e: AdapterError) -> ApiError {
     match e {
-        ExchangeError::Restricted => ApiError::new(
+        AdapterError::Restricted => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "the exchange blocks this server's location (HTTP 451); run SealPilot on a server in a supported region",
         ),
-        ExchangeError::Refused(m) => ApiError::new(StatusCode::BAD_REQUEST, format!("the exchange refused the key: {m}")),
+        AdapterError::Refused(m) => ApiError::new(StatusCode::BAD_REQUEST, format!("the exchange refused the key: {m}")),
         other => ApiError::new(StatusCode::BAD_GATEWAY, other.to_string()),
     }
 }
@@ -225,16 +286,6 @@ pub async fn load_rules(s: &AppState) -> Result<RuleSettings, ApiError> {
         r.tz_offset_min = o;
     }
     Ok(r)
-}
-
-/// When the limits a trial reads from the rules (and where the day is cut) last changed.
-pub async fn thresholds_changed_at(s: &AppState) -> Option<i64> {
-    let v: String =
-        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'rule_thresholds_changed_at'")
-            .fetch_optional(&s.db)
-            .await
-            .ok()??;
-    v.parse().ok()
 }
 
 /// Save the rules; note the time if a limit the trial scorecard uses, or the day's cut, changed.
@@ -366,6 +417,7 @@ fn kind_name(kind: &str) -> &'static str {
 pub async fn add_channel(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(b): Json<NewChannel>,
 ) -> Result<Json<Value>, ApiError> {
     let label = match b.label.trim() {
@@ -378,7 +430,8 @@ pub async fn add_channel(
             "label: at most 40 characters",
         ));
     }
-    // A channel is stored only after a test message got through.
+    // A channel is kept only after a test message got through: stored disabled, tested by its plugin
+    // (`notify.<kind>`, which reads the sealed row through the kernel), then enabled or deleted.
     let zh = load_rules(&s)
         .await
         .map(|r| r.alert_lang == "zh")
@@ -388,25 +441,18 @@ pub async fn add_channel(
     } else {
         "SealPilot is connected: alerts will arrive here."
     };
-    HttpChannel::new(b.config.clone())
-        .send("SealPilot", hello)
-        .await
-        .map_err(|e| {
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                format!("the test message did not go through, so nothing was saved: {e}"),
-            )
-        })?;
+    let kind = b.config.kind();
     let plain = serde_json::to_vec(&b.config).map_err(|_| ApiError::internal())?;
     let mut tx = s.db.begin().await?;
-    let id =
-        sqlx::query("INSERT INTO channels (kind, label, secret, created_at) VALUES (?, ?, '', ?)")
-            .bind(b.config.kind())
-            .bind(label)
-            .bind(now_ms())
-            .execute(&mut *tx)
-            .await?
-            .last_insert_rowid();
+    let id = sqlx::query(
+        "INSERT INTO channels (kind, label, enabled, secret, created_at) VALUES (?, ?, 0, '', ?)",
+    )
+    .bind(kind)
+    .bind(label)
+    .bind(now_ms())
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
     let sealed = s
         .sealer
         .seal(&format!("channel:{id}"), &plain)
@@ -417,28 +463,59 @@ pub async fn add_channel(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(json!({"id": id})))
+    let tested = plugin_rpc(
+        &s,
+        &headers,
+        &format!("notify.{kind}"),
+        "test",
+        json!({"id": id, "title": "SealPilot", "text": hello}),
+    )
+    .await;
+    match tested {
+        Ok(_) => {
+            sqlx::query("UPDATE channels SET enabled = 1 WHERE id = ?")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+            crate::alert_sink::changed(&s, "channels").await;
+            Ok(Json(json!({"id": id})))
+        }
+        Err(e) => {
+            sqlx::query("DELETE FROM channels WHERE id = ?")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+            crate::alert_sink::changed(&s, "channels").await;
+            Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "the test message did not go through, so nothing was saved: {}",
+                    e.message
+                ),
+            ))
+        }
+    }
 }
 
 pub async fn test_channel(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let sealed: Option<String> = sqlx::query_scalar("SELECT secret FROM channels WHERE id = ?")
+    let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM channels WHERE id = ?")
         .bind(id)
         .fetch_optional(&s.db)
         .await?;
-    let sealed = sealed.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such channel"))?;
-    let plain = s
-        .sealer
-        .open(&format!("channel:{id}"), &sealed)
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let cfg: ChannelConfig = serde_json::from_slice(&plain).map_err(|_| ApiError::internal())?;
-    HttpChannel::new(cfg)
-        .send("SealPilot", "Test message: this channel works.")
-        .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let kind = kind.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such channel"))?;
+    plugin_rpc(
+        &s,
+        &headers,
+        &format!("notify.{kind}"),
+        "test",
+        json!({"id": id}),
+    )
+    .await?;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -462,6 +539,7 @@ pub async fn patch_channel(
     if n == 0 {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such channel"));
     }
+    crate::alert_sink::changed(&s, "channels").await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -474,12 +552,19 @@ pub struct TelegramLookup {
 pub async fn telegram_lookup(
     _: Authed,
     State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(b): Json<TelegramLookup>,
 ) -> Result<Json<Value>, ApiError> {
-    let (bot, chats) = sealpilot_notify::telegram_lookup(&s.push_http, &b.bot_token)
-        .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(json!({"bot": bot, "chats": chats})))
+    let v = plugin_rpc(
+        &s,
+        &headers,
+        "notify.telegram",
+        "lookup",
+        json!({"bot_token": b.bot_token}),
+    )
+    .await
+    .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.message))?;
+    Ok(Json(json!({"bot": v["bot"], "chats": v["chats"]})))
 }
 
 pub async fn delete_channel(
@@ -495,5 +580,80 @@ pub async fn delete_channel(
     if n == 0 {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such channel"));
     }
+    crate::alert_sink::changed(&s, "channels").await;
     Ok(Json(json!({"ok": true})))
+}
+
+/// Why a plugin rpc did not succeed: the message for the owner, and whether the plugin is off.
+#[derive(Debug)]
+pub struct RpcError {
+    pub message: String,
+    pub off: bool,
+}
+
+impl From<RpcError> for ApiError {
+    fn from(e: RpcError) -> Self {
+        let code = if e.off {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        ApiError::new(code, e.message)
+    }
+}
+
+/// Calls a plugin's rpc (`POST /api/p/<plugin>/rpc/<method>`) through the kernel router, in-process. The kernel
+/// checks the session itself, so the caller's `Cookie` is passed on (and stripped before the plugin sees it).
+pub async fn plugin_rpc(
+    s: &AppState,
+    headers: &HeaderMap,
+    plugin: &str,
+    method: &str,
+    body: Value,
+) -> Result<Value, RpcError> {
+    use tower::ServiceExt;
+    let internal = |why: &str| {
+        tracing::error!("rpc {plugin}/{method}: {why}");
+        RpcError {
+            message: "internal error".into(),
+            off: false,
+        }
+    };
+    let mut req = axum::http::Request::post(format!("/api/p/{plugin}/rpc/{method}"))
+        .header("content-type", "application/json");
+    if let Some(c) = headers.get(axum::http::header::COOKIE) {
+        req = req.header(axum::http::header::COOKIE, c);
+    }
+    let req = req
+        .body(axum::body::Body::from(body.to_string()))
+        .map_err(|_| internal("request"))?;
+    let resp = s
+        .kernel
+        .router()
+        .oneshot(req)
+        .await
+        .map_err(|_| internal("router"))?;
+    let status = resp.status();
+    let bytes = http_body_util::BodyExt::collect(resp.into_body())
+        .await
+        .map_err(|_| internal("body"))?
+        .to_bytes();
+    let v: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    if status == StatusCode::NOT_FOUND {
+        return Err(RpcError {
+            message: format!("the {plugin} plugin is off"),
+            off: true,
+        });
+    }
+    if !status.is_success() {
+        let why = v["error"]
+            .as_str()
+            .unwrap_or("the channel refused the message");
+        let why = why.strip_prefix("invalid configuration: ").unwrap_or(why);
+        return Err(RpcError {
+            message: why.to_string(),
+            off: false,
+        });
+    }
+    Ok(v)
 }

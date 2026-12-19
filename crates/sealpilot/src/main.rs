@@ -1,8 +1,8 @@
 //! SealPilot server: API + embedded web UI + (later) the live monitor, one SQLite file.
 
+mod alert_sink;
 mod api;
 mod auth;
-mod bench;
 mod config;
 mod crypto;
 mod custom_rules;
@@ -12,7 +12,6 @@ mod monitor;
 mod plug;
 mod push;
 mod sync;
-mod trial;
 mod web;
 
 use axum::http::{header, HeaderValue, StatusCode};
@@ -30,6 +29,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 // Built-in plugins register themselves at link time; this keeps them linked.
 use sealpilot_plugin_ai_all as _;
 use sealpilot_plugin_health_ios_shortcut as _;
+use sealpilot_plugin_notify_all as _;
 
 /// The page's Content-Security-Policy. The script hash is the plugin sandbox bootstrap
 /// (`web/packages/plugin-client`, `BOOTSTRAP_SHA256`); `blob:` runs the sandbox runtime and plugin bundles.
@@ -38,18 +38,11 @@ pub const CSP: &str = "default-src 'self'; script-src 'self' 'sha256-xl18r3Hg2ck
 pub struct AppState {
     pub db: SqlitePool,
     pub sealer: crypto::Sealer,
-    pub exchange: sealpilot_exchange::Client,
     pub secure_cookie: bool,
     /// One-time token required by the first-run setup; None once an admin exists.
     pub setup_token: Mutex<Option<String>>,
     pub login_failures: Mutex<Vec<Instant>>,
-    /// Accounts with a sync running.
-    pub syncing: std::sync::Mutex<std::collections::HashSet<i64>>,
-    /// Accounts with a Binance history download running.
-    pub history_running: std::sync::Mutex<std::collections::HashSet<i64>>,
     pub monitor: monitor::Monitor,
-    /// For browser push requests.
-    pub push_http: reqwest::Client,
     /// The plugin kernel (RFC 0001), on the same database.
     pub kernel: Arc<sealpilot_kernel::Kernel>,
     pub plug: plug::Plug,
@@ -272,11 +265,14 @@ async fn main() -> anyhow::Result<()> {
     let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("add-account") {
-        return cli_add_account(&args[1..], new_state(&cfg, db).await?).await;
+        let state = new_state(&cfg, db).await?;
+        plug::ready(&state).await;
+        return cli_add_account(&args[1..], state).await;
     }
     let state = new_state(&cfg, db).await?;
     plug::ready(&state).await;
-    tokio::spawn(sync::scheduler(state.clone()));
+    // Stores and delivers the rules engines' `rule.broken@1`.
+    plug::rules_sink::spawn(state.clone());
     tokio::spawn(monitor::run(state.clone()));
     if !auth::user_exists(&state)
         .await
@@ -318,14 +314,10 @@ async fn build_state(
     Ok(Arc::new(AppState {
         db,
         sealer,
-        exchange: sealpilot_exchange::Client::new(),
         secure_cookie,
         setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
-        syncing: Default::default(),
-        history_running: Default::default(),
         monitor: Default::default(),
-        push_http: Default::default(),
         kernel,
         plug,
     }))
@@ -377,7 +369,11 @@ async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Resul
             None => "IP binding unknown",
         }
     );
-    match sync::sync_account(&state, id).await {
+    let sync = state
+        .kernel
+        .service::<dyn sealpilot_kernel::exchange::HistorySync>()
+        .ok_or_else(|| anyhow::anyhow!("the history sync plugin (sync.history) is off"))?;
+    match sync.sync_now(id).await {
         Ok(()) => {
             let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM trips WHERE account_id = ?")
                 .bind(id)
@@ -396,6 +392,7 @@ async fn shutdown() {
 
 #[cfg(test)]
 mod tests {
+    mod exchange;
     mod plugins;
 
     use super::*;
@@ -637,11 +634,19 @@ mod tests {
         .await;
         assert_eq!(v["tz_name"], "America/New_York");
         // The time zone and the 80 above both count as limit changes for the trial scorecard.
-        assert!(api::thresholds_changed_at(&state).await.is_some());
+        let at: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM settings WHERE key = 'rule_thresholds_changed_at'",
+        )
+        .fetch_optional(&state.db)
+        .await
+        .unwrap();
+        assert!(at.is_some_and(|v| v.parse::<i64>().is_ok()));
     }
 
     #[tokio::test]
     async fn channel_secret_is_sealed_and_never_listed() {
+        // The test message goes through `notify.discord` and the kernel's egress, to the fake transport.
+        let (transport, _smtp) = plug::tests_net::fake_notify_net();
         let (app, state, _d) = app().await;
         let (_, _, cookie) = call(
             &app,
@@ -652,27 +657,40 @@ mod tests {
         )
         .await;
         let c = cookie.unwrap();
-        // A local stand-in for a webhook: /ok accepts, /no refuses.
-        let hook = axum::Router::new()
-            .route("/ok", post(|| async { StatusCode::NO_CONTENT }))
-            .route(
-                "/no",
-                post(|| async { (StatusCode::UNAUTHORIZED, r#"{"message":"bad token"}"#) }),
-            );
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = l.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(l, hook).await.unwrap() });
-        let (st, v, _) = call(&app, "POST", "/api/channels",
-            json!({"config": {"kind": "discord", "webhook_url": format!("http://{addr}/no?t=SECRET-TOKEN")}}), Some(&c)).await;
+        transport.reply(
+            "discord.com",
+            sealpilot_kernel::testing::Reply {
+                status: 401,
+                body: r#"{"message":"bad token"}"#.into(),
+                ..Default::default()
+            },
+        );
+        let url = "https://discord.com/api/webhooks/1/SECRET-TOKEN";
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/channels",
+            json!({"config": {"kind": "discord", "webhook_url": url}}),
+            Some(&c),
+        )
+        .await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
         assert!(v["error"].as_str().unwrap().contains("bad token"), "{v}");
+        assert!(!v.to_string().contains("SECRET-TOKEN"), "{v}");
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM channels")
             .fetch_one(&state.db)
             .await
             .unwrap();
         assert_eq!(n, 0, "a channel whose test failed is not saved");
-        let (st, v, _) = call(&app, "POST", "/api/channels",
-            json!({"config": {"kind": "discord", "webhook_url": format!("http://{addr}/ok?t=SECRET-TOKEN")}}), Some(&c)).await;
+        transport.reply("discord.com", Default::default());
+        let (st, v, _) = call(
+            &app,
+            "POST",
+            "/api/channels",
+            json!({"config": {"kind": "discord", "webhook_url": url}}),
+            Some(&c),
+        )
+        .await;
         assert_eq!(st, StatusCode::OK, "{v}");
         let stored: String = sqlx::query_scalar("SELECT secret FROM channels")
             .fetch_one(&state.db)
@@ -682,8 +700,12 @@ mod tests {
         let (_, v, _) = call(&app, "GET", "/api/channels", json!({}), Some(&c)).await;
         assert!(!v.to_string().contains("SECRET-TOKEN"));
         assert_eq!(
-            (v[0]["kind"].as_str(), v[0]["label"].as_str()),
-            (Some("discord"), Some("Discord")),
+            (
+                v[0]["kind"].as_str(),
+                v[0]["label"].as_str(),
+                v[0]["enabled"].as_bool()
+            ),
+            (Some("discord"), Some("Discord"), Some(true)),
             "default name"
         );
         let id = v[0]["id"].as_i64().unwrap();
@@ -1986,13 +2008,9 @@ mod tests {
         // The stop the monitor saw on a watched position.
         sqlx::query("INSERT INTO accounts (id, exchange, label, account_kind, secret, created_at) VALUES (2, 'okx', 'y', 'okx', '', 0)")
             .execute(&state.db).await.unwrap();
-        let mut lt: sealpilot_core::live::LiveTrip = serde_json::from_value(json!({
-            "key": "k", "account": 2, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "first_seen": 1,
-            "opened_ms": 1, "entry": 100.0, "mark": 100.0, "qty": 1.0, "upl": 0.0, "notional": 100.0, "last_qty": 1.0,
-            "last_upl": 0.0, "max_qty": 1.0, "max_notional": 100.0, "stop_frac": 1.0, "stop_loss": 5.0, "closed_ms": 9
-        })).unwrap();
-        lt.first_stop = Some(95.0);
-        trial::record_cover(&state, &[lt]).await;
+        // (sealpilot.trial records it from `live.pass@1`; seeded here as it writes it.)
+        sqlx::query("INSERT INTO trip_stop_cover (account_id, inst, base, dir, opened_ms, first_seen, first_full_ms, closed_ms, first_stop_px) VALUES (2, 'BTC-USDT-SWAP', 'BTC', 'long', 1, 1, NULL, 9, 95.0)")
+            .execute(&state.db).await.unwrap();
         let (_, v, _) = call(
             &app,
             "GET",

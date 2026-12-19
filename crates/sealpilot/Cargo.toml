@@ -26,10 +26,13 @@ sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortc
 sealpilot-plugin-journal-notes = { path = "../../plugins/journal-notes" }
 sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
+sealpilot-plugin-exchange-all = { path = "../../plugins/exchange-all" }
+sealpilot-plugin-sync-history = { path = "../../plugins/sync-history" }
 sealpilot-plugin-trial = { path = "../../plugins/trial" }
 sealpilot-plugin-bench = { path = "../../plugins/bench" }
 sealpilot-plugin-rules-core = { path = "../../plugins/rules-core" }
 sealpilot-plugin-rules-custom = { path = "../../plugins/rules-custom" }
+sealpilot-plugin-notify-all = { path = "../../plugins/notify-all" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true
@@ -62,3 +65,5 @@ tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 tempfile = "3"
+web-push-native = "0.6"
+base64ct = { version = "1", features = ["alloc"] }

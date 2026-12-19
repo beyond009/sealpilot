@@ -174,6 +174,10 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       return {};
     case "POST /channels/telegram-lookup":
       throw new Refused(demoNote());
+    case "POST /p/notify.telegram/rpc/lookup":
+      throw new Refused(demoNote());
+    case "POST /p/notify.webpush/rpc/key":
+      return { public_key: "BDemoDemoDemo" };
     case "GET /push":
       return [];
     case "GET /push/key":
@@ -197,6 +201,12 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       return { reply: "OK (demo)", ms: 420 };
     case "POST /kernel/llm/models":
       return { models: ["deepseek-chat", "deepseek-reasoner"] };
+  }
+  // The notify.* channel plugins' rpc (the Channels page may call them directly).
+  if (/^POST \/p\/notify\.[a-z]+\/rpc\/test$/.test(key)) return { ok: true };
+  if (/^POST \/p\/notify\.[a-z]+\/rpc\/channels$/.test(key)) {
+    const kind = key.split(".")[1].split("/")[0];
+    return channels.filter((c) => c.kind === kind).map((c) => ({ ...c, live: c.enabled, status: null }));
   }
   // Writes on one item: accept the ones that only change this page, refuse the rest politely.
   if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {

@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-bybit"
+description = "Built-in plugin exchange.bybit: Reads Bybit unified-account derivatives. Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

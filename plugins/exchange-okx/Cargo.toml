@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-okx"
+description = "Built-in plugin exchange.okx: Reads OKX derivatives accounts: positions, stops, orders and history. Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

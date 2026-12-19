@@ -5,10 +5,13 @@ The live monitor (`crates/sealpilot/src/monitor.rs`) tracks positions and publis
 decide what breaks a rule and emit `rule.broken@1`; an app-side sink stores and delivers those alerts. This note
 records the pieces and the order of calls in the monitor.
 
-**Status.** Both engines, the app helpers and the `/api/rules/engines` guard are implemented and tested, and the
-Rules pages live in the engines' browser parts. The monitor itself still runs the engine in-process
-(`sealpilot_core::live::evaluate`, `on_close`, `custom_rules::run_live`) and gives the same alerts; the changes
-under "The monitor's calls" are the integration design that moves it onto `live.pass@1`.
+**Status.** Wired (branch `plug-trading`): the monitor emits `live.pass@1` and `account.event@1` and no longer
+runs the rules itself. Differences from the design below: the monitor takes the engines' `rule.broken@1` after each
+pass and stream event (`rules_sink::take`) and sends them in the old order (the pass's rules, the closes, the
+owner's own rules), so stored alerts and deliveries are unchanged; the spawned sink catches the rest, and
+`store_and_send` runs one at a time so nothing is sent twice. `trade.closed@1` carries `seen` (the position as the
+monitor watched it), which `rules.core` judges. `evaluate` / `on_close` stay in `sealpilot_core` for `rules-core`'s
+equivalence test.
 
 ## What exists
 

@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-gate"
+description = "Built-in plugin exchange.gate: Reads Gate USDT perpetual futures. Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

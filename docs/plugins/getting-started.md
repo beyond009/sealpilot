@@ -146,7 +146,7 @@ a `postMessage` bridge, which checks every operation against the manifest: slots
 maps those imports to the runtime's copies and compiles JSX with the automatic runtime.
 
 Slots in v1: `nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `live.position`,
-`live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+`live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`, `trial.section`, `accounts.exchange`.
 
 ## 6. Permissions
 

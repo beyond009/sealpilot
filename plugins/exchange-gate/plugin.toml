@@ -1,0 +1,20 @@
+id = "exchange.gate"
+name = { zh = "Gate", en = "Gate" }
+description = { zh = "读取 Gate USDT 永续合约，只读。", en = "Reads Gate USDT perpetual futures. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.gateio.ws", "fx-ws.gateio.ws"]
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:gate"]
+
+[client]
+entry = "client/index.tsx"

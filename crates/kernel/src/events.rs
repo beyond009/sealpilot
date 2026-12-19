@@ -120,6 +120,21 @@ pub struct TradeClosed {
     /// The exchange's result for the close, as the live monitor got it (additive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reported: Option<crate::exchange::CloseResult>,
+    /// The position as the live monitor watched it (additive): rules about the close (loss cap, size after a
+    /// win) judge what the owner saw, while `trip` is what the exchange booked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<SeenClose>,
+}
+
+/// The live monitor's view of a closed position: its first and last sighting and its largest size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SeenClose {
+    pub opened_ms: i64,
+    pub closed_ms: i64,
+    /// Largest notional held (USD).
+    pub max_notional: f64,
+    /// The last mark price seen.
+    pub last_px: f64,
 }
 impl Event for TradeClosed {
     const NAME: &'static str = "trade.closed";

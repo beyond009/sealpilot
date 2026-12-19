@@ -1,0 +1,22 @@
+[package]
+name = "sealpilot-plugin-exchange-common"
+description = "Shared machinery of the exchange.* built-in plugins: the exchange library on kernel egress and vault signing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-exchange = { path = "../../crates/exchange" }
+sealpilot-core = { path = "../../crates/core" }
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }
