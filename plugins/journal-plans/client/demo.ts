@@ -21,22 +21,6 @@ let plans: PositionPlan[] = TRIPS.slice(0, 12)
   }));
 
 const demo: PluginDemo = {
-  id: "journal.plans",
-  name: { zh: "持仓计划", en: "Position plans" },
-  description: {
-    zh: "持仓期间写下计划：为什么进、止损在哪、目标在哪。平仓后在交易笔记里对照，计划止损也用于 R。",
-    en: "The plan for an open position: why in, where the stop and the target are. Read back next to the closed trade's notes; its stop also gives the result in R.",
-  },
-  permissions: [
-    { permission: "read:accounts", risk: "medium" },
-    { permission: "read:plans", risk: "medium" },
-    { permission: "write:plans", risk: "medium" },
-    { permission: "route:api", risk: "low" },
-    { permission: "ui:live.position", risk: "low" },
-  ],
-  ui: ["live.position"],
-  remote: [],
-  emit: ["plan.saved@1"],
   route(key, _q, b) {
     if (key === "GET /plans") return plans;
     if (key === "PUT /plans") {

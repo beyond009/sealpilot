@@ -25,24 +25,6 @@ let tripNotes: TripNote[] = TRIPS.slice(0, 40)
 let tagSettings: TagSettings = { tags: ["range fade"], hidden_presets: [] };
 
 const demo: PluginDemo = {
-  id: "journal.notes",
-  name: { zh: "交易笔记", en: "Trade notes" },
-  description: {
-    zh: "为每笔已平仓的交易写笔记、打标签、标记是否按计划，并记下计划止损，让结果以 R 计。交易页和实时页的笔记都来自这里。",
-    en: "Notes, tags, a followed-the-plan mark and the planned stop on each closed trade, so its result reads in R. The notes on the trades and live pages come from here.",
-  },
-  permissions: [
-    { permission: "read:accounts", risk: "medium" },
-    { permission: "read:notes", risk: "medium" },
-    { permission: "read:tags", risk: "medium" },
-    { permission: "write:notes", risk: "medium" },
-    { permission: "route:api", risk: "low" },
-    { permission: "ui:trade.panel", risk: "low" },
-    { permission: "ui:live.section", risk: "low" },
-  ],
-  ui: ["trade.panel", "live.section"],
-  remote: [],
-  emit: ["note.saved@1"],
   route(key, _q, b) {
     switch (key) {
       case "GET /notes":
