@@ -119,6 +119,8 @@
   .metric-value b { font-size: 24px; }
   .metric-foot { flex-direction: column; align-items: flex-start; }
   .checkin-save { flex: 1; }
+  .calm-icon { display: none; }
+  .calm-card > button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .scale-row button, .scale-row button svg, .checkin-save, .health-more summary svg { transition: none; }
