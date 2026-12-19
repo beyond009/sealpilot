@@ -1,15 +1,18 @@
-//! Live rule checks on a snapshot of open positions, stops and orders. Pure: the caller fetches the snapshot,
-//! keeps the state between calls and sends the alerts.
+//! The live monitor's data plane: positions, stops and orders from a snapshot become tracked trips. Pure: the
+//! caller fetches the snapshot, keeps the state between calls and sends the alerts.
 //!
 //! A live trip is one position from the time it appears until it is gone (same account, instrument and side).
+//!
+//! The rule checks belong to the `rules.core` plugin (`sealpilot-rules`, re-exported here). The monitor's pass is
+//! [`track`], then the rules over the tracked trips, then [`advance`]; [`evaluate`] runs all three, as before.
 
 use crate::{Dir, RuleSettings};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const MINUTE: i64 = 60_000;
-pub const HOUR: i64 = 3_600_000;
-pub const DAY: i64 = 86_400_000;
+pub use sealpilot_rules::live::{check_pass, on_stream, Pass, RuleState, StreamFact};
+pub use sealpilot_rules::msg::{render, Alert, Message, PosText, TripText};
+pub use sealpilot_rules::{day_start, LiveTrip, DAY, HOUR, MINUTE};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Position {
@@ -66,42 +69,6 @@ pub struct Snapshot {
     pub failed: BTreeSet<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LiveTrip {
-    pub key: String,
-    pub account: i64,
-    pub inst: String,
-    pub base: String,
-    pub dir: Dir,
-    pub first_seen: i64,
-    pub opened_ms: i64,
-    pub entry: f64,
-    pub mark: f64,
-    pub qty: f64,
-    pub upl: f64,
-    pub notional: f64,
-    pub last_qty: f64,
-    pub last_upl: f64,
-    pub max_qty: f64,
-    pub max_notional: f64,
-    /// Share of the position covered by stops and the loss if they all fill, from the last check.
-    pub stop_frac: f64,
-    pub stop_loss: f64,
-    pub closed_ms: Option<i64>,
-    /// When stops first covered the whole position (None: not yet). Kept for the trial scorecard.
-    #[serde(default)]
-    pub first_full_ms: Option<i64>,
-    /// The first stop price seen on the loss side of the entry (the furthest, if several): the
-    /// trade's planned stop unless the user writes another in its notes.
-    #[serde(default)]
-    pub first_stop: Option<f64>,
-}
-
-impl LiveTrip {
-    fn id(&self) -> String {
-        format!("{}|{}", self.key, self.opened_ms)
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClosedTrip {
@@ -132,166 +99,6 @@ pub struct LiveState {
     pub day_stop_hit: bool,
 }
 
-/// What an alert says; turned into text by `render`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Message {
-    NoStop {
-        pos: PosText,
-        covered: f64,
-        age_ms: i64,
-    },
-    RiskCap {
-        pos: PosText,
-        loss: f64,
-        limit: f64,
-    },
-    AddLoser {
-        pos: PosText,
-        from: f64,
-        to: f64,
-        upl_before: f64,
-    },
-    LongHold {
-        pos: PosText,
-        age_ms: i64,
-        limit_h: f64,
-    },
-    Crowded {
-        pos: PosText,
-        count: usize,
-        limit: u32,
-        others: Vec<String>,
-    },
-    OffList {
-        pos: PosText,
-    },
-    AfterDailyLimit {
-        pos: PosText,
-    },
-    WinRush {
-        pos: PosText,
-        after_ms: i64,
-        size: f64,
-        win_size: f64,
-    },
-    OpenRisk {
-        total: f64,
-        cap: f64,
-        mult: f64,
-    },
-    DailyLimit {
-        day_pnl: f64,
-        limit: f64,
-    },
-    LossCap {
-        trip: TripText,
-        pnl: f64,
-        limit: f64,
-    },
-    Liquidated {
-        trip: TripText,
-        pnl: Option<f64>,
-    },
-    /// From the streams: a liquidation fill, an account risk level, a price near liquidation.
-    LiquidationFill {
-        account: String,
-        inst: String,
-        side: String,
-        qty: f64,
-        px: f64,
-    },
-    RiskLevel {
-        account: String,
-        level: String,
-    },
-    NearLiquidation {
-        account: String,
-        inst: String,
-        mark: f64,
-        liq: f64,
-    },
-    /// Account equity at or below the floor set for the trial period.
-    EquityFloor {
-        account: String,
-        equity: f64,
-        floor: f64,
-    },
-    /// From a rule the user wrote (see docs/custom-rules.md).
-    Custom {
-        rule: String,
-        text: String,
-    },
-    OrderUpdate {
-        account: String,
-        inst: String,
-        side: String,
-        status: String,
-        qty: f64,
-        px: f64,
-        kind: String,
-        reduce_only: bool,
-        pnl: f64,
-    },
-}
-
-/// The position as an alert shows it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PosText {
-    pub account: String,
-    pub inst: String,
-    pub base: String,
-    pub dir: Dir,
-    pub qty: f64,
-    pub entry: f64,
-    pub upl: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TripText {
-    pub account: String,
-    pub inst: String,
-    pub dir: Dir,
-    pub held_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Alert {
-    pub rule: String,
-    pub key: String,
-    pub ts: i64,
-    pub message: Message,
-}
-
-pub fn day_start(ms: i64, offset_min: i32) -> i64 {
-    let off = offset_min as i64 * MINUTE;
-    (ms + off).div_euclid(DAY) * DAY - off
-}
-
-struct Emitter<'a> {
-    sent: &'a mut BTreeMap<String, i64>,
-    now: i64,
-    out: Vec<Alert>,
-}
-
-impl Emitter<'_> {
-    /// Once per key, or again after `remind_ms`.
-    fn emit(&mut self, rule: &str, key: String, remind_ms: Option<i64>, message: Message) {
-        if let Some(last) = self.sent.get(&key) {
-            match remind_ms {
-                Some(r) if self.now - last >= r => {}
-                _ => return,
-            }
-        }
-        self.sent.insert(key.clone(), self.now);
-        self.out.push(Alert {
-            rule: rule.into(),
-            key,
-            ts: self.now,
-            message,
-        });
-    }
-}
 
 /// Of the stops on the loss side of the entry, the trigger furthest from it.
 pub fn first_loss_stop(dir: Dir, entry: f64, stops: &[&Stop]) -> Option<f64> {
@@ -330,21 +137,22 @@ fn trip_key(account: i64, inst: &str, dir: Dir) -> String {
     )
 }
 
-/// Check a snapshot. Returns the alerts to send and the trips that closed since the last check
-/// (their result is not known yet: pass it to `on_close` once the exchange reports it).
-pub fn evaluate(
-    state: &mut LiveState,
-    snap: &Snapshot,
-    r: &RuleSettings,
-    names: &BTreeMap<i64, String>,
-) -> (Vec<Alert>, Vec<LiveTrip>) {
+
+/// What [`track`] found.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tracked {
+    /// Keys of trips first seen in this snapshot.
+    pub new: Vec<String>,
+    /// Trips gone since the last snapshot (their result is not known yet: pass it to `on_close` once the exchange
+    /// reports it).
+    pub closed: Vec<LiveTrip>,
+}
+
+/// The data plane of one pass: updates the tracked trips from the snapshot (new, changed and gone positions,
+/// stop cover, the risk at the stops, the first full cover and the first stop). `last_qty` / `last_upl` keep
+/// the previous pass's values for the rules; [`advance`] moves them on.
+pub fn track(state: &mut LiveState, snap: &Snapshot) -> Tracked {
     let now = snap.ts;
-    let day = day_start(now, r.tz_offset_min);
-    if state.day != day {
-        state.day = day;
-        state.day_stop_hit = false;
-    }
-    let name = |a: i64| names.get(&a).cloned().unwrap_or_default();
     let mut seen = BTreeSet::new();
     let mut new = Vec::new();
     for p in &snap.positions {
@@ -415,207 +223,87 @@ pub fn evaluate(
             .or_default()
             .push(s);
     }
-    let mut e = Emitter {
-        sent: &mut state.sent,
-        now,
-        out: Vec::new(),
-    };
-    let en = &r.enabled;
-    let max_loss = r.max_loss_usd;
-    let mut total_risk = 0.0;
     for (k, t) in state.trips.iter_mut() {
         if snap.failed.contains(&t.account) {
             continue;
         }
-        let (frac, loss) = stop_view(
-            t.dir,
-            t.entry,
-            t.qty,
-            by_trip.get(k).map(Vec::as_slice).unwrap_or(&[]),
-        );
+        let stops = by_trip.get(k).map(Vec::as_slice).unwrap_or(&[]);
+        let (frac, loss) = stop_view(t.dir, t.entry, t.qty, stops);
         t.stop_frac = frac;
         t.stop_loss = loss;
         if frac >= 0.99 && t.first_full_ms.is_none() {
             t.first_full_ms = Some(now);
         }
         if t.first_stop.is_none() {
-            t.first_stop = first_loss_stop(
-                t.dir,
-                t.entry,
-                by_trip.get(k).map(Vec::as_slice).unwrap_or(&[]),
-            );
+            t.first_stop = first_loss_stop(t.dir, t.entry, stops);
         }
-        total_risk += loss;
-        let age = now - t.opened_ms;
-        let tid = t.id();
-        let pos = PosText {
-            account: name(t.account),
-            inst: t.inst.clone(),
-            base: t.base.clone(),
-            dir: t.dir,
-            qty: t.qty,
-            entry: t.entry,
-            upl: t.upl,
-        };
-        if en.no_stop && frac < 0.99 && age as f64 >= r.no_stop_grace_min * MINUTE as f64 {
-            e.emit(
-                "no_stop",
-                format!("no_stop|{tid}"),
-                Some((r.remind_min * MINUTE as f64) as i64),
-                Message::NoStop {
-                    pos: pos.clone(),
-                    covered: frac,
-                    age_ms: age,
-                },
-            );
-        }
-        if en.risk_cap && loss > max_loss * 1.05 {
-            e.emit(
-                "risk_cap",
-                format!("risk_cap|{tid}|{}", (loss / 10.0).round()),
-                None,
-                Message::RiskCap {
-                    pos: pos.clone(),
-                    loss,
-                    limit: max_loss,
-                },
-            );
-        }
-        if en.add_loser && t.qty > t.last_qty * 1.01 && t.last_upl < 0.0 {
-            e.emit(
-                "add_loser",
-                format!("add_loser|{tid}|{:.6}", t.qty),
-                None,
-                Message::AddLoser {
-                    pos: pos.clone(),
-                    from: t.last_qty,
-                    to: t.qty,
-                    upl_before: t.last_upl,
-                },
-            );
-        }
-        if en.long_hold && age as f64 >= r.max_hold_hours * HOUR as f64 {
-            e.emit(
-                "long_hold",
-                format!("long_hold|{tid}"),
-                None,
-                Message::LongHold {
-                    pos,
-                    age_ms: age,
-                    limit_h: r.max_hold_hours,
-                },
-            );
+    }
+    Tracked { new, closed }
+}
+
+/// After the rules ran: this pass's size and result become the "previous" ones, and the largest size grows.
+pub fn advance(state: &mut LiveState, snap: &Snapshot) {
+    for t in state.trips.values_mut() {
+        if snap.failed.contains(&t.account) {
+            continue;
         }
         t.last_qty = t.qty;
         t.last_upl = t.upl;
         t.max_qty = t.max_qty.max(t.qty);
         t.max_notional = t.max_notional.max(t.notional);
     }
-
-    for k in &new {
-        let Some(t) = state.trips.get(k) else {
-            continue;
-        };
-        let tid = t.id();
-        let pos = PosText {
-            account: name(t.account),
-            inst: t.inst.clone(),
-            base: t.base.clone(),
-            dir: t.dir,
-            qty: t.qty,
-            entry: t.entry,
-            upl: t.upl,
-        };
-        let same: Vec<&LiveTrip> = state.trips.values().filter(|x| x.dir == t.dir).collect();
-        if en.crowded && same.len() > r.max_same_direction as usize {
-            let others = same
-                .iter()
-                .filter(|x| x.key != t.key)
-                .map(|x| x.inst.clone())
-                .collect();
-            e.emit(
-                "crowded",
-                format!("crowded|{tid}"),
-                None,
-                Message::Crowded {
-                    pos: pos.clone(),
-                    count: same.len(),
-                    limit: r.max_same_direction,
-                    others,
-                },
-            );
-        }
-        if en.off_list
-            && !r.watchlist.is_empty()
-            && !r.watchlist.iter().any(|w| w.eq_ignore_ascii_case(&t.base))
-        {
-            e.emit(
-                "off_list",
-                format!("off_list|{tid}"),
-                None,
-                Message::OffList { pos: pos.clone() },
-            );
-        }
-        if en.daily_limit && state.day_stop_hit {
-            e.emit(
-                "daily_limit",
-                format!("after_stop|{tid}"),
-                None,
-                Message::AfterDailyLimit { pos: pos.clone() },
-            );
-        }
-        if let Some((win_ts, win_size)) = state.last_win {
-            let after = t.opened_ms - win_ts;
-            if en.win_rush && after < (r.cooldown_after_win_min * MINUTE as f64) as i64 {
-                e.emit(
-                    "win_rush",
-                    format!("win_rush|{tid}"),
-                    None,
-                    Message::WinRush {
-                        pos,
-                        after_ms: after.max(0),
-                        size: t.notional,
-                        win_size,
-                    },
-                );
-            }
-        }
-    }
-
-    let cap = r.max_open_risk_mult * max_loss;
-    if en.open_risk && total_risk > cap * 1.05 {
-        e.emit(
-            "open_risk",
-            format!("open_risk|{day}|{}", (total_risk / 100.0).round()),
-            None,
-            Message::OpenRisk {
-                total: total_risk,
-                cap,
-                mult: r.max_open_risk_mult,
-            },
-        );
-    }
-    let day_total: f64 = snap.day_pnl.values().sum();
-    if snap.failed.is_empty() && day_total <= -r.daily_loss_limit_usd && !state.day_stop_hit {
-        state.day_stop_hit = true;
-        if en.daily_limit {
-            e.emit(
-                "daily_limit",
-                format!("daily_stop|{day}"),
-                None,
-                Message::DailyLimit {
-                    day_pnl: day_total,
-                    limit: r.daily_loss_limit_usd,
-                },
-            );
-        }
-    }
-    let alerts = e.out;
-    state.sent.retain(|_, ts| now - *ts <= 3 * DAY);
-    (alerts, closed)
 }
 
-/// Record a closed trip once its result is known (`pnl` None: the exchange never reported it).
+impl LiveState {
+    /// The rules' memory, taken out of the state (put it back with [`put_rules`](Self::put_rules)).
+    pub fn take_rules(&mut self) -> RuleState {
+        RuleState {
+            sent: std::mem::take(&mut self.sent),
+            last_win: self.last_win.take(),
+            day: self.day,
+            day_stop_hit: self.day_stop_hit,
+        }
+    }
+
+    pub fn put_rules(&mut self, r: RuleState) {
+        self.sent = r.sent;
+        self.last_win = r.last_win;
+        self.day = r.day;
+        self.day_stop_hit = r.day_stop_hit;
+    }
+}
+
+/// Check a snapshot: [`track`], the `rules.core` rules over the trips, [`advance`]. Returns the alerts to send and
+/// the trips that closed since the last check (pass them to `on_close` once the exchange reports the result).
+pub fn evaluate(
+    state: &mut LiveState,
+    snap: &Snapshot,
+    r: &RuleSettings,
+    names: &BTreeMap<i64, String>,
+) -> (Vec<Alert>, Vec<LiveTrip>) {
+    let day = day_start(snap.ts, r.tz_offset_min);
+    let tracked = track(state, snap);
+    let mut rs = state.take_rules();
+    let alerts = check_pass(
+        &mut rs,
+        &Pass {
+            now: snap.ts,
+            day,
+            trips: &state.trips,
+            new: &tracked.new,
+            failed: &snap.failed,
+            day_pnl: &snap.day_pnl,
+        },
+        r,
+        names,
+    );
+    state.put_rules(rs);
+    advance(state, snap);
+    (alerts, tracked.closed)
+}
+
+/// Record a closed trip once its result is known (`pnl` None: the exchange never reported it), and run the
+/// `rules.core` rules on it (loss cap, liquidation, the last win).
 pub fn on_close(
     state: &mut LiveState,
     t: &LiveTrip,
@@ -636,529 +324,10 @@ pub fn on_close(
         liquidated,
     });
     state.closed.retain(|c| closed_ms - c.closed_ms < 8 * DAY);
-    if pnl.is_some_and(|p| p > 0.0) {
-        state.last_win = Some((closed_ms, t.max_notional));
-    }
-    let mut e = Emitter {
-        sent: &mut state.sent,
-        now: closed_ms,
-        out: Vec::new(),
-    };
-    let trip = TripText {
-        account: account_name.into(),
-        inst: t.inst.clone(),
-        dir: t.dir,
-        held_ms: closed_ms - t.opened_ms,
-    };
-    let tid = t.id();
-    if liquidated {
-        if r.enabled.liquidation {
-            e.emit(
-                "liquidation",
-                format!("liquidated|{tid}"),
-                None,
-                Message::Liquidated { trip, pnl },
-            );
-        }
-    } else if let Some(p) = pnl {
-        if r.enabled.loss_cap && p < -r.max_loss_usd {
-            e.emit(
-                "loss_cap",
-                format!("loss_cap|{tid}"),
-                None,
-                Message::LossCap {
-                    trip,
-                    pnl: p,
-                    limit: r.max_loss_usd,
-                },
-            );
-        }
-    }
-    e.out
-}
-
-// ---------------------------------------------------------------- text
-
-fn usd(v: f64) -> String {
-    let sign = if v > 0.0 {
-        "+"
-    } else if v < 0.0 {
-        "-"
-    } else {
-        ""
-    };
-    let a = v.abs();
-    let s = if a >= 100.0 {
-        format!("{a:.0}")
-    } else {
-        format!("{a:.2}")
-    };
-    // thousands separators on the integer part
-    let (int, frac) = s
-        .split_once('.')
-        .map(|(i, f)| (i.to_string(), format!(".{f}")))
-        .unwrap_or((s.clone(), String::new()));
-    let mut grouped = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    format!("{sign}{grouped}{frac}")
-}
-
-fn num(v: f64) -> String {
-    let s = format!("{v:.6}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    // keep about six significant digits
-    if v.abs() >= 1000.0 {
-        format!("{v:.1}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    } else {
-        s.to_string()
-    }
-}
-
-fn dur(ms: i64, zh: bool) -> String {
-    let h = ms as f64 / HOUR as f64;
-    match (h >= 48.0, h >= 1.0, zh) {
-        (true, _, true) => format!("{:.1} 天", h / 24.0),
-        (true, _, false) => format!("{:.1} days", h / 24.0),
-        (false, true, true) => format!("{h:.1} 小时"),
-        (false, true, false) => format!("{h:.1} h"),
-        (false, false, true) => format!("{} 分钟", ms / MINUTE),
-        (false, false, false) => format!("{} min", ms / MINUTE),
-    }
-}
-
-fn dir_text(d: Dir, zh: bool) -> &'static str {
-    match (d, zh) {
-        (Dir::Long, true) => "多",
-        (Dir::Short, true) => "空",
-        (Dir::Long, false) => "long",
-        (Dir::Short, false) => "short",
-    }
-}
-
-fn pos_text(p: &PosText, zh: bool) -> String {
-    if zh {
-        format!(
-            "{} {} {} {} {} @ {}，浮盈 {}",
-            p.account,
-            p.inst,
-            dir_text(p.dir, zh),
-            num(p.qty),
-            p.base,
-            num(p.entry),
-            usd(p.upl)
-        )
-    } else {
-        format!(
-            "{} {} {} {} {} @ {}, unrealized {}",
-            p.account,
-            p.inst,
-            dir_text(p.dir, zh),
-            num(p.qty),
-            p.base,
-            num(p.entry),
-            usd(p.upl)
-        )
-    }
-}
-
-fn trip_text(t: &TripText, zh: bool) -> String {
-    format!("{} {} {}", t.account, t.inst, dir_text(t.dir, zh))
-}
-
-/// The alert as one line of text.
-pub fn render(m: &Message, lang: &str) -> String {
-    let zh = lang == "zh";
-    match m {
-        Message::EquityFloor {
-            account,
-            equity,
-            floor,
-        } => {
-            if zh {
-                format!(
-                    "🛑 {account} 权益 ${} 已到下限 ${}，暂停交易并复盘",
-                    usd(*equity).trim_start_matches('+'),
-                    usd(*floor).trim_start_matches('+')
-                )
-            } else {
-                format!(
-                    "🛑 {account} equity ${} is at the floor ${}: stop trading and review",
-                    usd(*equity).trim_start_matches('+'),
-                    usd(*floor).trim_start_matches('+')
-                )
-            }
-        }
-        Message::Custom { rule, text } => {
-            if zh {
-                format!("{rule}：{text}")
-            } else {
-                format!("{rule}: {text}")
-            }
-        }
-        Message::NoStop {
-            pos,
-            covered,
-            age_ms,
-        } => {
-            let what = match (*covered == 0.0, zh) {
-                (true, true) => "没有止损单".to_string(),
-                (true, false) => "No stop".to_string(),
-                (false, true) => format!("止损只覆盖 {:.0}% 仓位", covered * 100.0),
-                (false, false) => {
-                    format!("Stops cover only {:.0}% of the position", covered * 100.0)
-                }
-            };
-            if zh {
-                format!(
-                    "⚠️ {what}：{}（已开仓 {}）",
-                    pos_text(pos, zh),
-                    dur(*age_ms, zh)
-                )
-            } else {
-                format!(
-                    "⚠️ {what}: {} (open for {})",
-                    pos_text(pos, zh),
-                    dur(*age_ms, zh)
-                )
-            }
-        }
-        Message::RiskCap { pos, loss, limit } => {
-            if zh {
-                format!(
-                    "⚠️ 止损处亏损 {}，超过单笔上限 {}：{}。减仓或把止损挪近",
-                    usd(-loss),
-                    usd(*limit).trim_start_matches('+'),
-                    pos_text(pos, zh)
-                )
-            } else {
-                format!("⚠️ Loss at the stop is {}, above the per-trade limit of {}: {}. Cut the size or move the stop closer", usd(-loss), usd(*limit).trim_start_matches('+'), pos_text(pos, zh))
-            }
-        }
-        Message::AddLoser {
-            pos,
-            from,
-            to,
-            upl_before,
-        } => {
-            if zh {
-                format!(
-                    "⚠️ 浮亏时加仓：{} {} {} 从 {} 加到 {} {}，加仓前浮盈 {}",
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh),
-                    num(*from),
-                    num(*to),
-                    pos.base,
-                    usd(*upl_before)
-                )
-            } else {
-                format!(
-                    "⚠️ Added to a loser: {} {} {} from {} to {} {}, unrealized before {}",
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh),
-                    num(*from),
-                    num(*to),
-                    pos.base,
-                    usd(*upl_before)
-                )
-            }
-        }
-        Message::LongHold {
-            pos,
-            age_ms,
-            limit_h,
-        } => {
-            if zh {
-                format!(
-                    "⏰ 持仓已满 {}（上限 {limit_h} 小时）：{}",
-                    dur(*age_ms, zh),
-                    pos_text(pos, zh)
-                )
-            } else {
-                format!(
-                    "⏰ Held for {} (limit {limit_h} h): {}",
-                    dur(*age_ms, zh),
-                    pos_text(pos, zh)
-                )
-            }
-        }
-        Message::Crowded {
-            pos,
-            count,
-            limit,
-            others,
-        } => {
-            if zh {
-                format!(
-                    "⚠️ 同方向已有 {count} 个{}单（上限 {limit}）：新开 {} {}。现有：{}",
-                    dir_text(pos.dir, zh),
-                    pos.account,
-                    pos.inst,
-                    others.join(", ")
-                )
-            } else {
-                format!(
-                    "⚠️ {count} {} positions open (limit {limit}): new {} {}. Already open: {}",
-                    dir_text(pos.dir, zh),
-                    pos.account,
-                    pos.inst,
-                    others.join(", ")
-                )
-            }
-        }
-        Message::OffList { pos } => {
-            if zh {
-                format!(
-                    "ℹ️ 不在你的品种列表里：{} {} {}",
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh)
-                )
-            } else {
-                format!(
-                    "ℹ️ Not on your instrument list: {} {} {}",
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh)
-                )
-            }
-        }
-        Message::AfterDailyLimit { pos } => {
-            if zh {
-                format!(
-                    "🛑 今天已到单日亏损上限，又开了新仓：{} {} {}",
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh)
-                )
-            } else {
-                format!(
-                    "🛑 Today's loss limit was reached and a new position opened: {} {} {}",
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh)
-                )
-            }
-        }
-        Message::WinRush {
-            pos,
-            after_ms,
-            size,
-            win_size,
-        } => {
-            let bigger = *size > win_size * 1.05;
-            if zh {
-                let extra = if bigger {
-                    format!(
-                        "，仓位 {} 比上一笔 {} 更大",
-                        usd(*size).trim_start_matches('+'),
-                        usd(*win_size).trim_start_matches('+')
-                    )
-                } else {
-                    String::new()
-                };
-                format!(
-                    "⚠️ 盈利平仓后 {} 就开新仓：{} {} {}{extra}",
-                    dur(*after_ms, zh),
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh)
-                )
-            } else {
-                let extra = if bigger {
-                    format!(
-                        ", size {} is bigger than the winner's {}",
-                        usd(*size).trim_start_matches('+'),
-                        usd(*win_size).trim_start_matches('+')
-                    )
-                } else {
-                    String::new()
-                };
-                format!(
-                    "⚠️ New position {} after a winning trade: {} {} {}{extra}",
-                    dur(*after_ms, zh),
-                    pos.account,
-                    pos.inst,
-                    dir_text(pos.dir, zh)
-                )
-            }
-        }
-        Message::OpenRisk { total, cap, mult } => {
-            if zh {
-                format!(
-                    "⚠️ 所有止损合计风险 {}，超过 {}（{mult} 倍单笔上限）",
-                    usd(*total).trim_start_matches('+'),
-                    usd(*cap).trim_start_matches('+')
-                )
-            } else {
-                format!(
-                    "⚠️ All stops together risk {}, above {} ({mult}× the per-trade limit)",
-                    usd(*total).trim_start_matches('+'),
-                    usd(*cap).trim_start_matches('+')
-                )
-            }
-        }
-        Message::DailyLimit { day_pnl, limit } => {
-            if zh {
-                format!(
-                    "🛑 今日已实现 {}，到了单日亏损上限 {}：今天停手",
-                    usd(*day_pnl),
-                    usd(*limit).trim_start_matches('+')
-                )
-            } else {
-                format!(
-                    "🛑 Realized today: {}, at the daily loss limit of {}. Stop for today",
-                    usd(*day_pnl),
-                    usd(*limit).trim_start_matches('+')
-                )
-            }
-        }
-        Message::LossCap { trip, pnl, limit } => {
-            if zh {
-                format!(
-                    "⚠️ 单笔亏损 {} 超过上限 {}：{}，持仓 {}",
-                    usd(*pnl),
-                    usd(*limit).trim_start_matches('+'),
-                    trip_text(trip, zh),
-                    dur(trip.held_ms, zh)
-                )
-            } else {
-                format!(
-                    "⚠️ Loss of {} is above the per-trade limit of {}: {}, held {}",
-                    usd(*pnl),
-                    usd(*limit).trim_start_matches('+'),
-                    trip_text(trip, zh),
-                    dur(trip.held_ms, zh)
-                )
-            }
-        }
-        Message::Liquidated { trip, pnl } => {
-            let r = pnl.map(usd).unwrap_or_else(|| "?".into());
-            if zh {
-                format!(
-                    "💥 被强平：{}，结果 {r}，持仓 {}",
-                    trip_text(trip, zh),
-                    dur(trip.held_ms, zh)
-                )
-            } else {
-                format!(
-                    "💥 Liquidated: {}, result {r}, held {}",
-                    trip_text(trip, zh),
-                    dur(trip.held_ms, zh)
-                )
-            }
-        }
-        Message::LiquidationFill {
-            account,
-            inst,
-            side,
-            qty,
-            px,
-        } => {
-            if zh {
-                format!(
-                    "💥 强平成交：{account} {inst} {} {} @ {}",
-                    if side == "buy" { "买" } else { "卖" },
-                    num(*qty),
-                    num(*px)
-                )
-            } else {
-                format!(
-                    "💥 Liquidation fill: {account} {inst} {side} {} @ {}",
-                    num(*qty),
-                    num(*px)
-                )
-            }
-        }
-        Message::RiskLevel { account, level } => {
-            let zh_level = match level.as_str() {
-                "MARGIN_CALL" => "追加保证金",
-                "SUPPLY_MARGIN" => "保证金不足",
-                "REDUCE_ONLY" => "只能减仓",
-                _ => "强平中",
-            };
-            if zh {
-                format!("🚨 {account} 账户风险等级：{zh_level}")
-            } else {
-                format!("🚨 {account} account risk level: {level}")
-            }
-        }
-        Message::NearLiquidation {
-            account,
-            inst,
-            mark,
-            liq,
-        } => {
-            if zh {
-                format!(
-                    "🚨 接近强平：{account} {inst}，标记价 {}，强平价 {}",
-                    num(*mark),
-                    num(*liq)
-                )
-            } else {
-                format!(
-                    "🚨 Near liquidation: {account} {inst}, mark {}, liquidation price {}",
-                    num(*mark),
-                    num(*liq)
-                )
-            }
-        }
-        Message::OrderUpdate {
-            account,
-            inst,
-            side,
-            status,
-            qty,
-            px,
-            kind,
-            reduce_only,
-            pnl,
-        } => {
-            let st = match (status.as_str(), zh) {
-                ("new", true) => "挂单",
-                ("filled", true) => "成交",
-                ("canceled", true) => "撤单",
-                ("new", false) => "New order",
-                ("filled", false) => "Filled",
-                ("canceled", false) => "Cancelled",
-                (s, _) => s,
-            };
-            let side = match (side.as_str(), zh) {
-                ("buy", true) => "买",
-                ("sell", true) => "卖",
-                (s, _) => s,
-            };
-            let reduce = match (*reduce_only, zh) {
-                (true, true) => "（只减仓）",
-                (true, false) => " (reduce only)",
-                _ => "",
-            };
-            let result = if status == "filled" && *pnl != 0.0 {
-                if zh {
-                    format!("，盈亏 {}", usd(*pnl))
-                } else {
-                    format!(", result {}", usd(*pnl))
-                }
-            } else {
-                String::new()
-            };
-            format!(
-                "{st}{}{account} {inst} {side} {} @ {} {kind}{reduce}{result}",
-                if zh { "：" } else { ": " },
-                num(*qty),
-                num(*px)
-            )
-        }
-    }
+    let mut rs = state.take_rules();
+    let out = sealpilot_rules::live::on_close(&mut rs, t, pnl, liquidated, r, account_name);
+    state.put_rules(rs);
+    out
 }
 
 #[cfg(test)]
@@ -1511,9 +680,19 @@ mod tests {
     }
 
     #[test]
-    fn money_text() {
-        assert_eq!(usd(-1234.5), "-1,234");
-        assert_eq!(usd(12.345), "+12.35");
-        assert_eq!(usd(0.0), "0.00");
+    fn track_keeps_the_previous_size_for_the_rules() {
+        let mut st = LiveState::default();
+        let s1 = snap(T0, vec![pos(2, "SOLUSDT", Dir::Long, 1.0, -5.0, None)], vec![]);
+        let t = track(&mut st, &s1);
+        assert_eq!(t.new, vec!["2|SOLUSDT|long".to_string()]);
+        advance(&mut st, &s1);
+        let s2 = snap(T0 + MINUTE, vec![pos(2, "SOLUSDT", Dir::Long, 2.0, -6.0, None)], vec![]);
+        let t = track(&mut st, &s2);
+        assert!(t.new.is_empty());
+        let trip = st.trips.values().next().unwrap();
+        assert_eq!((trip.qty, trip.last_qty, trip.last_upl), (2.0, 1.0, -5.0));
+        advance(&mut st, &s2);
+        let trip = st.trips.values().next().unwrap();
+        assert_eq!((trip.last_qty, trip.max_qty), (2.0, 2.0));
     }
 }

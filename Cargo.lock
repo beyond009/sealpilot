@@ -4057,6 +4057,7 @@ dependencies = [
 name = "sealpilot-core"
 version = "0.1.0"
 dependencies = [
+ "sealpilot-rules",
  "serde",
  "serde_json",
 ]
@@ -4471,6 +4472,46 @@ name = "sealpilot-plugin-notify-wecom"
 version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-notify-common",
+ "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-rules-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-kernel",
+ "sealpilot-rules",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-rules-custom"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "sealpilot-kernel",
+ "sealpilot-rules",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-rules"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 
