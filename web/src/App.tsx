@@ -172,6 +172,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     await api("POST", "/logout").catch(() => {});
     // The AI chat is kept in this browser; it goes with the session.
     localStorage.removeItem("sealpilot.chat");
+    localStorage.removeItem("sealpilot.calm");
     sessionStorage.removeItem("sealpilot.chat");
     onLogout();
   };

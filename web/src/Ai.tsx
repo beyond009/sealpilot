@@ -22,7 +22,7 @@ export const PRESETS: Preset[] = [
   { id: "custom", name: "", protocol: "openai", base_url: "", model: "" },
 ];
 
-const FEATURES: (keyof AiFeatures)[] = ["ask", "precedent", "rule_coach", "trade_review", "daily_note", "weekly_review", "alert_advice"];
+const FEATURES: (keyof AiFeatures)[] = ["ask", "mind", "precedent", "rule_coach", "trade_review", "daily_note", "weekly_review", "alert_advice"];
 
 export function useAiView() {
   const [view, setView] = useState<AiView | null>(null);
@@ -35,7 +35,7 @@ export function useAiView() {
 export function AiPage() {
   const t = useT();
   const [view, setView] = useAiView();
-  const [tab, setTab] = useState<"ask" | "rules" | "precedent" | "settings" | null>(null);
+  const [tab, setTab] = useState<"ask" | "rules" | "precedent" | "mind" | "settings" | null>(null);
   useEffect(() => {
     if (!view || tab !== null) return;
     // Another page can ask for a tab (the rules page opens the coach).
@@ -62,12 +62,27 @@ export function AiPage() {
           <button className={tab === "precedent" ? "on" : ""} onClick={() => setTab("precedent")}>
             {t("aiTabPrecedent")}
           </button>
+          <button className={tab === "mind" ? "on" : ""} onClick={() => setTab("mind")}>
+            {t("aiTabMind")}
+          </button>
           <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>
             {t("aiTabSettings")}
           </button>
         </div>
       </div>
-      {tab === "precedent" ? (
+      {tab === "mind" ? (
+        view.settings.enabled && view.settings.features.mind ? (
+          <Mind />
+        ) : (
+          <div className="card precedent-off">
+            <h3>{t("mindIntro")}</h3>
+            <p className="muted">{t("mindOff")}</p>
+            <button className="secondary" onClick={() => setTab("settings")}>
+              {t("aiOpenSettings")}
+            </button>
+          </div>
+        )
+      ) : tab === "precedent" ? (
         view.settings.enabled && view.settings.features.precedent ? (
           <Precedents />
         ) : (
@@ -114,6 +129,7 @@ export function AiPage() {
 // ---------- chat ----------
 
 const CHAT_KEY = "sealpilot.chat";
+const CALM_KEY = "sealpilot.calm";
 
 type Lookup = { name: string; args: Record<string, unknown> };
 
@@ -161,12 +177,13 @@ function useLookupText() {
   };
 }
 
-function Chat() {
+function Chat({ mode }: { mode?: "calm" }) {
   const t = useT();
   const lang = useLang();
+  const key = mode === "calm" ? CALM_KEY : CHAT_KEY;
   const [turns, setTurns] = useState<(ChatTurn & { meta?: AiAnswer })[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem(CHAT_KEY) ?? sessionStorage.getItem(CHAT_KEY) ?? "[]");
+      return JSON.parse(localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? "[]");
     } catch {
       return [];
     }
@@ -180,7 +197,7 @@ function Chat() {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Kept until "new chat", across reloads and closed tabs (this browser only).
-    localStorage.setItem(CHAT_KEY, JSON.stringify(turns.slice(-40)));
+    localStorage.setItem(key, JSON.stringify(turns.slice(-40)));
     end.current?.scrollIntoView({ block: "nearest" });
   }, [turns, busy, lookups]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -196,7 +213,7 @@ function Chat() {
     const ctl = new AbortController();
     abort.current = ctl;
     try {
-      const a = await askStream({ messages: next.map(({ role, content }) => ({ role, content })), lang }, ctl.signal, (l) =>
+      const a = await askStream({ messages: next.map(({ role, content }) => ({ role, content })), lang, mode: mode ?? "" }, ctl.signal, (l) =>
         setLookups((x) => [...x, l]),
       );
       setTurns([...next, { role: "assistant", content: a.text || t("aiEmpty"), meta: a }]);
@@ -210,12 +227,12 @@ function Chat() {
       setBusy(false);
     }
   };
-  const examples = [t("aiEx1"), t("aiEx2"), t("aiEx3"), t("aiEx4"), t("aiEx5")];
+  const examples = mode === "calm" ? [t("mindEx1"), t("mindEx2"), t("mindEx3"), t("mindEx4")] : [t("aiEx1"), t("aiEx2"), t("aiEx3"), t("aiEx4"), t("aiEx5")];
   return (
-    <div className="card chat">
+    <div className={mode === "calm" ? "card chat calm" : "card chat"}>
       {turns.length === 0 ? (
         <div className="chat-empty">
-          <p className="muted">{t("aiAskHint")}</p>
+          <p className="muted">{mode === "calm" ? t("mindCalmHint") : t("aiAskHint")}</p>
           <div className="chips">
             {examples.map((e) => (
               <button key={e} className="secondary" onClick={() => send(e)}>
@@ -269,7 +286,7 @@ function Chat() {
         <textarea
           value={input}
           rows={2}
-          placeholder={t("aiPlaceholder")}
+          placeholder={mode === "calm" ? t("mindPlaceholder") : t("aiPlaceholder")}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -287,7 +304,7 @@ function Chat() {
           )}
         </div>
       </form>
-      <p className="muted small">{t("aiDisclaimer")}</p>
+      <p className="muted small">{mode === "calm" ? t("mindSafety") : t("aiDisclaimer")}</p>
     </div>
   );
 }
@@ -308,6 +325,174 @@ function CopyButton({ text }: { text: string }) {
     >
       {done ? t("aiCopied") : t("aiCopy")}
     </button>
+  );
+}
+
+// ---------- state of mind ----------
+
+type Checkin = { day?: number; ts?: number; mood: number; sleep: number; stress: number; tags: string[]; note: string };
+type MindGroup = { by: "sleep" | "stress" | "mood" | "tag"; group: string; days: number; avg_net_per_day: number; trades_per_day: number; rule_break_share: number; enough: boolean };
+type MindView = {
+  today: Checkin | null;
+  recent: Checkin[];
+  insights: { checkin_days: number; all_checkin_days: { avg_net_per_day: number }; groups: MindGroup[] };
+  today_facts: { closed_today: number; net_today: number; losing_streak_now: number };
+  preset_tags: string[];
+};
+
+function Scale({ label, low, high, value, onChange }: { label: string; low: string; high: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <div className="scale">
+      <span className="scale-label">{label}</span>
+      <div className="scale-row" role="radiogroup" aria-label={label}>
+        <span className="muted small">{low}</span>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" role="radio" aria-checked={value === n} className={value === n ? "on" : ""} onClick={() => onChange(n)}>
+            {n}
+          </button>
+        ))}
+        <span className="muted small">{high}</span>
+      </div>
+    </div>
+  );
+}
+
+function Mind() {
+  const t = useT();
+  const [v, setV] = useState<MindView | null>(null);
+  const [c, setC] = useState<Checkin>({ mood: 3, sleep: 3, stress: 3, tags: [], note: "" });
+  const [extra, setExtra] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [calm, setCalm] = useState(() => !!localStorage.getItem(CALM_KEY) && localStorage.getItem(CALM_KEY) !== "[]");
+  const load = () =>
+    api<MindView>("GET", "/mind").then(
+      (r) => {
+        setV(r);
+        if (r.today) setC(r.today);
+      },
+      (e) => setMsg({ ok: false, text: errorText(e) }),
+    );
+  useEffect(() => {
+    load();
+  }, []);
+  const tagName = (x: string) => {
+    const k = `mindTag_${x}`;
+    const n = t(k);
+    return n === k ? x : n;
+  };
+  const toggle = (x: string) => setC({ ...c, tags: c.tags.includes(x) ? c.tags.filter((y) => y !== x) : [...c.tags, x] });
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("PUT", "/mind/checkin", c);
+      setMsg({ ok: true, text: t("mindSaved") });
+      await load();
+    } catch (e) {
+      setMsg({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!v) return msg ? <p className="error">{msg.text}</p> : null;
+  const f = v.today_facts;
+  const rough = f.losing_streak_now >= 3 || f.net_today < 0;
+  const offered = [...v.preset_tags, ...c.tags.filter((x) => !v.preset_tags.includes(x))];
+  const groups = v.insights.groups.filter((g) => g.enough);
+  const groupName = (g: MindGroup) => (g.by === "tag" ? `${t("mindByTag")} · ${tagName(g.group)}` : `${t(`mindBy_${g.by}`)} · ${t(`mindLevel_${g.by}_${g.group.split(" ")[0]}`)}`);
+  return (
+    <div className="mind">
+      <div className={rough ? "card calm-card rough" : "card calm-card"}>
+        <div>
+          <h3>{t("mindCalmTitle")}</h3>
+          <p className="muted small">
+            {f.closed_today > 0 ? t("mindToday", { n: f.closed_today, net: money(f.net_today) }) : t("mindTodayNone")}
+            {f.losing_streak_now >= 2 && ` ${t("mindStreak", { n: f.losing_streak_now })}`}
+          </p>
+        </div>
+        {!calm && <button onClick={() => setCalm(true)}>{t("mindCalmStart")}</button>}
+      </div>
+      {calm && <Chat mode="calm" />}
+
+      <div className="card checkin">
+        <div className="row-between">
+          <h3>{t("mindCheckinTitle")}</h3>
+          {v.today && <span className="chip ok">{t("mindCheckedIn")}</span>}
+        </div>
+        <p className="muted small">{t("mindCheckinWhy")}</p>
+        <Scale label={t("mindMood")} low={t("mindBad")} high={t("mindGood")} value={c.mood} onChange={(n) => setC({ ...c, mood: n })} />
+        <Scale label={t("mindSleep")} low={t("mindBad")} high={t("mindGood")} value={c.sleep} onChange={(n) => setC({ ...c, sleep: n })} />
+        <Scale label={t("mindStress")} low={t("mindLow")} high={t("mindHigh")} value={c.stress} onChange={(n) => setC({ ...c, stress: n })} />
+        <div className="scale">
+          <span className="scale-label">{t("mindFeel")}</span>
+          <div className="mind-tags">
+            {offered.map((x) => (
+              <button key={x} type="button" className={c.tags.includes(x) ? "tag on" : "tag"} onClick={() => toggle(x)}>
+                {tagName(x)}
+              </button>
+            ))}
+            <input
+              className="tag-input"
+              value={extra}
+              maxLength={24}
+              placeholder={t("mindAddTag")}
+              onChange={(e) => setExtra(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && extra.trim()) {
+                  e.preventDefault();
+                  if (!c.tags.includes(extra.trim())) setC({ ...c, tags: [...c.tags, extra.trim()] });
+                  setExtra("");
+                }
+              }}
+            />
+          </div>
+        </div>
+        <textarea className="mind-note" rows={2} maxLength={1000} value={c.note} placeholder={t("mindNote")} onChange={(e) => setC({ ...c, note: e.target.value })} />
+        <div className="inline">
+          <button onClick={save} disabled={busy}>
+            {v.today ? t("mindUpdate") : t("mindSave")}
+          </button>
+          {msg && <span className={msg.ok ? "ok small" : "error small"}>{msg.text}</span>}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>{t("mindInsightTitle")}</h3>
+        {groups.length === 0 ? (
+          <p className="muted small">{t("mindInsightEmpty", { n: v.insights.checkin_days })}</p>
+        ) : (
+          <>
+            <p className="muted small">{t("mindInsightHint", { n: v.insights.checkin_days, avg: money(v.insights.all_checkin_days.avg_net_per_day) })}</p>
+            <div className="table-wrap">
+              <table className="mind-table">
+                <thead>
+                  <tr>
+                    <th>{t("mindState")}</th>
+                    <th className="r">{t("mindDays")}</th>
+                    <th className="r">{t("mindAvgDay")}</th>
+                    <th className="r">{t("mindTradesDay")}</th>
+                    <th className="r">{t("mindBreaks")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.map((g) => (
+                    <tr key={g.by + g.group}>
+                      <td>{groupName(g)}</td>
+                      <td className="r">{g.days}</td>
+                      <td className={`r ${g.avg_net_per_day < 0 ? "neg" : "pos"}`}>{money(g.avg_net_per_day)}</td>
+                      <td className="r">{g.trades_per_day}</td>
+                      <td className="r">{Math.round(g.rule_break_share * 100)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+      {!calm && <p className="muted small mind-safety">{t("mindSafety")}</p>}
+    </div>
   );
 }
 
@@ -887,7 +1072,7 @@ function FeatureCard({ view, onSaved }: { view: AiView; onSaved: (v: AiView) => 
                     disabled={!connected || busy === f}
                     onChange={(e) => {
                       // Turning one on while AI was off starts from a clean slate, so no old switch comes back with it.
-                      const base = s.enabled ? s.features : { ask: false, rule_coach: false, precedent: false, trade_review: false, daily_note: false, weekly_review: false, alert_advice: false };
+                      const base = s.enabled ? s.features : { ask: false, rule_coach: false, precedent: false, mind: false, trade_review: false, daily_note: false, weekly_review: false, alert_advice: false };
                       save({ ...s, features: { ...base, [f]: e.target.checked } }, f);
                     }}
                   />

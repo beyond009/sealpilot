@@ -145,10 +145,14 @@ pub struct AskBody {
     messages: Vec<Turn>,
     #[serde(default)]
     lang: String,
+    /// "calm": the calm-down coach instead of the analyst.
+    #[serde(default)]
+    mode: String,
 }
 
 /// Everything a chat turn needs, checked before any model request.
 struct Prepared {
+    feature: Feature,
     set: super::AiSettings,
     cfg: sealpilot_ai::Config,
     system: String,
@@ -156,7 +160,12 @@ struct Prepared {
 }
 
 async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
-    let (set, cfg) = ready(s, Feature::Ask).await.map_err(off)?;
+    let feature = if b.mode == "calm" {
+        Feature::Mind
+    } else {
+        Feature::Ask
+    };
+    let (set, cfg) = ready(s, feature).await.map_err(off)?;
     if b.messages.is_empty() || b.messages.last().map(|m| m.role) != Some(Role::User) {
         return Err(off("the last message must be a question".into()));
     }
@@ -166,6 +175,34 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
     let rules = load_rules(s).await?;
     let data = Data::load(s, rules.clone()).await.map_err(internal)?;
     let tz = data.tz;
+    if feature == Feature::Mind {
+        let mut checkins = super::mind::load(s, 1).await.map_err(internal)?;
+        let labels = tools::account_labels(s).await;
+        for c in &mut checkins {
+            let mut v = Value::String(std::mem::take(&mut c.note));
+            strip_labels(&mut v, &labels);
+            c.note = v.as_str().unwrap_or_default().to_string();
+        }
+        let system = format!(
+            "{calm}\n\nTimes are local ({tz_name}). Now: {now}.\nToday so far: {today}\nThe user's rules: {rules}\n{glossary}\n\
+             {journal}\nUse my_state for their check-ins and how days in each state went. Plain short Markdown at most. {lang}",
+            calm = super::mind::CALM_PROMPT,
+            tz_name = tz_label(&rules, tz),
+            now = local_time(now_ms(), tz),
+            today = super::mind::today(&data, checkins.first(), now_ms()),
+            rules = rules_json(&rules),
+            glossary = RULE_GLOSSARY,
+            journal = journal_line(&data),
+            lang = lang_line(lang_of(&b.lang)),
+        );
+        return Ok(Prepared {
+            feature,
+            set,
+            cfg,
+            system,
+            data,
+        });
+    }
     let first = data.trips.iter().map(|(_, t)| t.closed_ms).min();
     let last = data.trips.iter().map(|(_, t)| t.closed_ms).max();
     let system = format!(
@@ -192,6 +229,7 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
         lang = lang_line(lang_of(&b.lang)),
     );
     Ok(Prepared {
+        feature,
         set,
         cfg,
         system,
@@ -221,7 +259,7 @@ async fn run_ask(
     messages: &[Turn],
     tx: Option<&mpsc::UnboundedSender<Value>>,
 ) -> Result<sealpilot_ai::Answer, sealpilot_ai::AiError> {
-    let run = Run::new(s, &p.set, Feature::Ask).await;
+    let run = Run::new(s, &p.set, p.feature).await;
     let runner = Runner { s, data: &p.data };
     let progress = Progress { inner: &runner, tx };
     let r = sealpilot_ai::ask(

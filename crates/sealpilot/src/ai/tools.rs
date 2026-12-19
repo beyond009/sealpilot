@@ -437,6 +437,14 @@ pub fn definitions() -> Vec<Tool> {
             }, "required": []}),
         },
         Tool {
+            name: "my_state".into(),
+            description: "The user's daily state check-ins (mood, sleep, stress 1-5, their emotion tags, a note), newest first, \
+                and how their trading went on days in each state (result per day, trades per day, share breaking a rule). \
+                Only if they turned check-ins on."
+                .into(),
+            schema: json!({"type": "object", "properties": {}, "required": []}),
+        },
+        Tool {
             name: "open_positions".into(),
             description: "Positions open right now (from the last live check), with unrealized result and stop coverage, and today's result.".into(),
             schema: json!({"type": "object", "properties": {}, "required": []}),
@@ -502,6 +510,7 @@ impl sealpilot_ai::Tools for Runner<'_> {
             "trade_fills" => self.fills(args(call)?).await?,
             "alerts" => self.alerts(args(call)?).await?,
             "open_positions" => self.positions(),
+            "my_state" => self.my_state().await?,
             other => return Err(format!("unknown tool {other}")),
         };
         Ok(v.to_string())
@@ -509,6 +518,31 @@ impl sealpilot_ai::Tools for Runner<'_> {
 }
 
 impl Runner<'_> {
+    async fn my_state(&self) -> Result<Value, String> {
+        if !super::load(self.s).await.on(super::Feature::Mind) {
+            return Ok(json!({"note": "the user has not turned on state check-ins"}));
+        }
+        let mut cs = super::mind::load(self.s, 60)
+            .await
+            .map_err(|e| e.to_string())?;
+        let labels = account_labels(self.s).await;
+        for c in &mut cs {
+            let mut v = Value::String(std::mem::take(&mut c.note));
+            strip_labels(&mut v, &labels);
+            c.note = v.as_str().unwrap_or_default().to_string();
+        }
+        let insights = super::mind::insights(self.data, &cs);
+        let recent: Vec<Value> = cs
+            .iter()
+            .take(30)
+            .map(|c| {
+                json!({"day": local_time(c.ts, self.data.tz).get(..10), "mood": c.mood, "sleep": c.sleep,
+                    "stress": c.stress, "tags": c.tags, "note": c.note})
+            })
+            .collect();
+        Ok(json!({"checkins": recent, "insights": insights}))
+    }
+
     fn stats(&self, a: StatsArgs) -> Result<Value, String> {
         a.filter.check()?;
         let d = self.data;

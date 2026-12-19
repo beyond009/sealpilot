@@ -169,6 +169,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ai/ask/stream", post(ai::ask_stream))
         .route("/ai/rules/suggest", post(ai::coach::suggest))
         .route("/ai/precedents", get(ai::precedent::list))
+        .route("/mind", get(ai::mind::get))
+        .route("/mind/checkin", axum::routing::put(ai::mind::put_checkin))
         .route("/ai/precedents/preview", post(ai::precedent::preview))
         .route("/ai/review", get(ai::review_get).post(ai::review_post))
         .route("/ai/weekly", post(ai::weekly))
@@ -965,6 +967,60 @@ mod tests {
         )
         .await;
         assert_eq!(v["text"], "BTC longs lost 40.", "saved");
+
+        // State check-in, and the calm-down chat behind its own switch.
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/mind/checkin",
+            json!({"mood": 2, "sleep": 1, "stress": 5, "tags": ["tired", " tired "], "note": "MY-PRIVATE-LABEL is down again"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["tags"], json!(["tired"]));
+        let (st, v, _) = call(
+            &app,
+            "PUT",
+            "/api/mind/checkin",
+            json!({"mood": 9, "sleep": 1, "stress": 1}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        let (_, v, _) = call(&app, "GET", "/api/mind", json!({}), Some(&c)).await;
+        assert_eq!(v["today"]["mood"], 2, "{v}");
+        let calm =
+            json!({"messages": [{"role": "user", "content": "I keep losing"}], "mode": "calm"});
+        let (st, _, _) = call(&app, "POST", "/api/ai/ask", calm.clone(), Some(&c)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "off until switched on");
+        set["features"]["mind"] = json!(true);
+        call(
+            &app,
+            "PUT",
+            "/api/ai/settings",
+            json!({"settings": set}),
+            Some(&c),
+        )
+        .await;
+        seen.lock().unwrap().clear();
+        let (st, v, _) = call(&app, "POST", "/api/ai/ask", calm, Some(&c)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        {
+            let sent = serde_json::to_string(&*seen.lock().unwrap()).unwrap();
+            assert!(
+                sent.contains("calm-down coach") && sent.contains("12356"),
+                "{sent}"
+            );
+            assert!(
+                sent.contains("\\\"sleep\\\":1") || sent.contains("\"sleep\":1"),
+                "{sent}"
+            );
+            assert!(
+                !sent.contains("MY-PRIVATE-LABEL"),
+                "labels stay out of check-in notes"
+            );
+        }
 
         // The saved key is never sent to another address.
         set["base_url"] = json!("https://elsewhere.example/v1");
