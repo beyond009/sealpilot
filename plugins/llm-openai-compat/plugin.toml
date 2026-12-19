@@ -1,0 +1,15 @@
+id = "llm.openai-compat"
+name = { zh = "模型协议：OpenAI 兼容", en = "Model protocol: OpenAI-compatible" }
+description = { zh = "OpenAI Chat Completions 协议，适用于 OpenAI、DeepSeek、通义千问、Kimi、智谱、豆包、硅基流动、OpenRouter、Grok 等大多数服务。密钥由内核在请求时附加，插件本身拿不到。", en = "OpenAI Chat Completions, spoken by OpenAI, DeepSeek, Qwen, Kimi, GLM, Doubao, SiliconFlow, OpenRouter, Grok and most gateways. The kernel attaches the key to each request; the plugin never sees it." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# The kernel attaches the owner's model key for this provider; the plugin never reads it.
+secrets = ["llm"]
+
+[provides]
+services = ["llm:openai-compat"]

@@ -1,0 +1,15 @@
+id = "llm.anthropic"
+name = { zh = "模型协议：Claude（Anthropic）", en = "Model protocol: Claude (Anthropic)" }
+description = { zh = "Anthropic Messages 协议，用于 Claude（在 Anthropic 官方接口上自动启用提示缓存）及兼容的服务。密钥由内核在请求时附加，插件本身拿不到。", en = "Anthropic Messages, for Claude (with prompt caching on Anthropic's own API) and Anthropic-compatible endpoints. The kernel attaches the key to each request; the plugin never sees it." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# The kernel attaches the owner's model key for this provider; the plugin never reads it.
+secrets = ["llm"]
+
+[provides]
+services = ["llm:anthropic"]

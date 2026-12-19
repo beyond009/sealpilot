@@ -1,13 +1,13 @@
 //! iPhone Health, as the app sees it. The work is done by the built-in plugin `health.ios-shortcut`
 //! (`plugins/health-ios-shortcut`): it reads what the Shortcut sends, owns the `health_days` table (adopted in
-//! place) and provides the `health` service that the state-of-mind feature reads here.
+//! place) and provides the `health` service that `ai.mind` reads.
 //!
 //! The Shortcut's old addresses keep working: `POST /hook/health` (token in `Authorization: Bearer`) and
 //! `POST /hook/health/{token}`. The app checks the token set on the iPhone Health page (only a hash is stored,
 //! compared in constant time) and hands the send to the plugin's hook, where the body cap (64 KiB) and the
 //! send limit (30 an hour) apply. The plugin's own address `/hook/health.ios-shortcut/` takes the plugin's hook
 //! token from the Plugins page. The figures are never logged; they reach a model only through the
-//! state-of-mind feature, with the user's switch on.
+//! `ai.mind` plugin, with the owner's switch on.
 
 use crate::auth::Authed;
 use crate::{now_ms, ApiError, AppState};

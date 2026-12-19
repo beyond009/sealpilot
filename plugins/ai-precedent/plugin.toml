@@ -1,0 +1,28 @@
+id = "ai.precedent"
+name = { zh = "AI 前车之鉴", en = "AI: been here before" }
+description = { zh = "开仓时，SealPilot 找出你历史上最相似的交易；如果它们明显比平时差，就发一条简短提醒，附上你当时写的笔记。", en = "When a position opens, SealPilot finds your most similar past trades; if they went clearly worse than usual, a short note goes out with what you wrote then." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# Openings (trade.opened needs read:trades) against the closed history with notes, tags and stops, the open
+# positions and the rules (daily limit, alert language). The note goes out with ctx.notify().
+read = ["trades", "notes", "tags", "plans", "rules"]
+llm = { use = true, purpose = { zh = "为前车之鉴提醒补一句风险提示", en = "Add one sentence on risk to a precedent note" } }
+notify = true
+routes = ["api"]
+ui = ["ai.tab", "settings.section"]
+
+[events]
+listen = ["trade.opened@1"]
+
+[storage]
+# The app's table of judged openings, taken over in place: no data moves.
+adopt = ["ai_precedents"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["feature", "set_feature"]

@@ -147,7 +147,7 @@ pub async fn rules(s: &AppState, alerts: &[Alert], names: &BTreeMap<i64, String>
     labels.sort_by_key(|l| std::cmp::Reverse(l.len()));
     for a in alerts.iter().filter(|a| a.rule != "order") {
         let mut message = serde_json::Value::String(render(&a.message, "en"));
-        crate::ai::tools::strip_labels(&mut message, &labels);
+        crate::plug::strip_labels(&mut message, &labels);
         send(
             s,
             RuleBroken {

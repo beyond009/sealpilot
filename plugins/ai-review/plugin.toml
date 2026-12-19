@@ -1,0 +1,23 @@
+id = "ai.review"
+name = { zh = "AI 单笔复盘", en = "AI: trade review" }
+description = { zh = "在交易页点开一笔交易生成复盘：过程、违规、可以改进的地方。", en = "Review one closed trade from the trades page: what happened, the rules it broke, what to improve." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# The trade, its fills and the trades around it; the owner's notes, tags and planned stop on it; the rules.
+read = ["trades", "notes", "tags", "plans", "rules"]
+llm = { use = true, purpose = { zh = "复盘一笔已平仓的交易", en = "Review one closed trade" } }
+routes = ["api"]
+ui = ["trade.panel", "settings.section"]
+
+[storage]
+# The app's saved AI texts, taken over in place: no data moves.
+adopt = ["ai_notes"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["feature", "set_feature"]

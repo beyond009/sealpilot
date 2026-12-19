@@ -7,23 +7,39 @@
 //! - [`adapters::SealedSecrets`]: exchange account keys and the AI key, opened with [`crate::crypto::Sealer`]
 //!   inside the kernel only (signing, attaching a key); plugins never see them;
 //! - [`AppLabels`]: account labels, which the privacy filter strips;
-//! - [`adapters::AppLlm`]: the configured model through `crates/ai`, so `ctx.llm()` follows the AI settings;
+//! - [`llm::AppLlmPolicy`]: the owner's AI settings, so `ctx.llm()` goes to the `llm.*` provider plugin and
+//!   model service they name, with the per-feature switches, the daily limit and usage accounting;
 //! - the system resolver for egress;
-//! - [`stores`]: `TradeStore`, `AccountStore` and `Locale` over the app's tables and the live monitor.
+//! - [`stores`]: `TradeStore`, `AccountStore` and `Locale` over the app's tables and the live monitor;
+//! - [`journal_store`]: notes, plans, rules, alerts and the live view (`Ctx::journal`);
+//! - [`AppChannel`]: the app's notification channels as a `notify` service, until the `notify.*` plugins are
+//!   wired in (see `docs/rfc/notes/notify-wiring.md`).
+//!
+//! [`health`] keeps the iPhone Health page and the Shortcut's old addresses in front of `health.ios-shortcut`.
 //!
 //! Backends that need the whole [`AppState`] reach it through a [`StateCell`], filled once the state exists. The
 //! kernel starts with `autostart` off and is settled after that, so no plugin runs before the app is ready.
 
 pub mod adapters;
 pub mod api;
+pub mod compat;
 pub mod emit;
+pub mod health;
+pub mod journal_store;
+pub mod llm;
 pub mod stores;
+#[cfg(test)]
+pub mod tests_net;
 pub mod wasm;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock, Weak};
 
-use sealpilot_kernel::{Kernel, KernelConfig, LabelSource, SystemResolver};
+use async_trait::async_trait;
+use axum::response::IntoResponse;
+use sealpilot_kernel::{
+    Kernel, KernelConfig, LabelSource, Notification, NotifyChannel, SystemResolver,
+};
 use sqlx::SqlitePool;
 
 use crate::AppState;
@@ -89,13 +105,18 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     let cell = StateCell::default();
     let labels = Arc::new(AppLabels::default());
     labels.refresh(db).await;
+    // The model providers, the AI features and the MCP connector (built-ins, registered at link time).
+    sealpilot_plugin_ai_all::link();
     let mut cfg = KernelConfig::new(db.clone());
     cfg.include_builtin = true;
     cfg.auth = Arc::new(crate::auth::SessionCheck { db: db.clone() });
     cfg.secrets = Arc::new(adapters::SealedSecrets { cell: cell.clone() });
-    cfg.llm = Some(Arc::new(adapters::AppLlm { cell: cell.clone() }));
+    cfg.llm_policy = Some(llm::policy(db));
+    cfg.journal = Some(Arc::new(journal_store::AppJournal { cell: cell.clone() }));
     cfg.labels = labels.clone();
     cfg.resolver = Arc::new(SystemResolver);
+    #[cfg(test)]
+    tests_net::install(&mut cfg);
     cfg.trades = Some(Arc::new(stores::AppTrades { cell: cell.clone() }));
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
     cfg.autostart = false;
@@ -104,6 +125,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
         sealpilot_kernel::DEFAULT_NAME,
         Arc::new(stores::AppLocale { cell: cell.clone() }),
     )?;
+    kernel
+        .provide::<dyn NotifyChannel>(APP_CHANNEL, Arc::new(AppChannel { cell: cell.clone() }))?;
     for (id, why) in kernel.rejected() {
         tracing::error!(plugin = %id, %why, "plugin refused at start");
     }
@@ -130,4 +153,80 @@ pub async fn ready(state: &Arc<AppState>) {
         }
     }
     state.kernel.settle().await;
+}
+
+/// Labels out of a JSON value the browser or a plugin gets: string `account` fields go, and every label in
+/// free text becomes `[account]`.
+pub fn strip_labels(v: &mut serde_json::Value, labels: &[String]) {
+    sealpilot_kernel::journal::remove_account_fields(v);
+    sealpilot_kernel::journal::strip_value(v, labels);
+}
+
+/// The name of the app's own `notify` provider.
+pub const APP_CHANNEL: &str = "app";
+
+/// The app's notification channels (the `channels` table and browser push) as the kernel's `notify` service,
+/// so plugins' `ctx.notify()` reaches the owner. It sends only while it is the only `notify` provider: once
+/// `notify.*` plugins provide channels, they deliver and this one stands aside (and `monitor::deliver` may then
+/// go through the kernel without a loop).
+pub struct AppChannel {
+    pub cell: StateCell,
+}
+
+#[async_trait]
+impl NotifyChannel for AppChannel {
+    async fn send(&self, n: &Notification) -> sealpilot_kernel::Result<()> {
+        let s = self.cell.get()?;
+        let others = s
+            .kernel
+            .services_of::<dyn NotifyChannel>()
+            .iter()
+            .any(|(name, _)| name != APP_CHANNEL);
+        if others {
+            return Ok(());
+        }
+        let title = if n.title.trim().is_empty() {
+            "SealPilot"
+        } else {
+            n.title.as_str()
+        };
+        if crate::monitor::deliver(&s, title, &n.body).await == 0 {
+            return Err(sealpilot_kernel::KernelError::Unavailable(
+                "no channel accepted the message".into(),
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
+/// The MCP connector's old address, `/mcp` and `/mcp/<token>`: handed to `mcp.server`'s hook, which checks its
+/// own token (the app adds no check of its own). 404 while the plugin is off.
+pub async fn mcp_alias(
+    axum::extract::State(s): axum::extract::State<Arc<AppState>>,
+    path: Option<axum::extract::Path<String>>,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    let p = match path {
+        Some(axum::extract::Path(t)) => format!("/{t}"),
+        None => "/".to_string(),
+    };
+    let Ok(uri) = p.parse::<axum::http::Uri>() else {
+        return (axum::http::StatusCode::NOT_FOUND, "no such address").into_response();
+    };
+    // A fresh request: the app router's extensions (its path parameters) must not reach the plugin's router.
+    let (parts, body) = req.into_parts();
+    let mut fresh = axum::extract::Request::new(body);
+    *fresh.method_mut() = parts.method;
+    *fresh.uri_mut() = uri;
+    *fresh.headers_mut() = parts.headers;
+    s.kernel.call_hook(MCP_PLUGIN, fresh).await
+}
+
+pub const MCP_PLUGIN: &str = "mcp.server";
+
+/// The AI note for the daily report: the `daily-note` service (`ai.daily`), or None when it is off or fails.
+pub async fn daily_note(s: &AppState, now: i64) -> Option<String> {
+    let svc = s.kernel.service::<dyn sealpilot_kernel::DailyNote>()?;
+    svc.note(now).await
 }

@@ -1,0 +1,13 @@
+[package]
+name = "sealpilot-plugin-llm-gemini"
+description = "SealPilot built-in plugin llm.gemini: the Google Gemini model protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-ai = { path = "../../crates/ai" }
+sealpilot-ai-kit = { path = "../../crates/ai-kit" }
+serde_json.workspace = true

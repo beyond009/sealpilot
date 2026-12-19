@@ -1,0 +1,21 @@
+id = "ai.coach"
+name = { zh = "AI 定制规则", en = "AI: tailor rules" }
+description = { zh = "你发起时，AI 读取你的交易历史，建议一套适合你的规则；应用哪些由你决定。", en = "On request, the model reads your trade history and proposes rule settings that fit you; you pick which to apply." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# Facts from the history (trades, notes, tags, stops) against the current rules. It writes the rules only
+# when the owner applies changes they picked (write:rules).
+read = ["trades", "notes", "tags", "plans", "rules"]
+write = ["rules"]
+llm = { use = true, purpose = { zh = "根据你的交易历史建议规则设置", en = "Propose rule settings from your trade history" } }
+routes = ["api"]
+ui = ["ai.tab", "settings.section"]
+
+[client]
+entry = "client/index.tsx"
+remote = ["feature", "set_feature"]

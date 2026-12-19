@@ -1,6 +1,9 @@
 //! Anthropic Messages (`POST {base}/v1/messages`): Claude, and vendors' Anthropic-compatible endpoints.
 
-use crate::{join, post, result_text, AiError, Call, Config, Role, Step, Stop, Tool, Turn, Usage};
+use crate::{
+    join, post, result_text, AiError, Call, Config, Http, KeyAt, Role, Step, Stop, Tool, Turn,
+    Usage,
+};
 use serde_json::{json, Value};
 
 /// Used when the settings leave the output cap at 0; the protocol requires one.
@@ -48,7 +51,7 @@ impl Conv {
         }
     }
 
-    pub async fn step(&mut self, http: &reqwest::Client, cfg: &Config) -> Result<Step, AiError> {
+    pub async fn step(&mut self, http: &dyn Http, cfg: &Config) -> Result<Step, AiError> {
         let max = if cfg.max_tokens > 0 {
             cfg.max_tokens
         } else {
@@ -68,15 +71,13 @@ impl Conv {
         if caches(&cfg.base_url) {
             body["cache_control"] = json!({"type": "ephemeral"});
         }
-        let mut headers = vec![("anthropic-version", "2023-06-01".to_string())];
-        if !cfg.api_key.is_empty() {
-            headers.push(("x-api-key", cfg.api_key.clone()));
-        }
+        let headers = vec![("anthropic-version", "2023-06-01".to_string())];
         let v = post(
             http,
             cfg,
             &join(&cfg.base_url, "/v1/messages"),
-            &headers,
+            headers,
+            KeyAt::Header("x-api-key"),
             &body,
         )
         .await?;
