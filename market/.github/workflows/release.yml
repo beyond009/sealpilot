@@ -1,14 +1,19 @@
 # On merge to main: rebuild every added or updated entry from its pinned
-# commit, attest, sign with the marketplace key (manual approval), publish a
-# GitHub Release, and update index.json on GitHub Pages.
+# commit, attest (when MARKETPLACE_ATTEST is 'true'), sign with the marketplace
+# key, publish a GitHub Release, and commit the signed index.json and
+# revoked.json to the root of main (the published location; GitHub Pages too
+# when MARKETPLACE_PAGES_URL is set).
 #
 # Jobs and their permissions:
 #   plan     contents: read
 #   build    contents: read, id-token + attestations: write (actions/attest)
-#   sign     contents: read, environment `marketplace-signing` (required
-#            reviewers: the owner); the only job that sees the signing key
+#   sign     contents: read, environment `marketplace-signing` (main only;
+#            required reviewers once the plan allows them); the only job that
+#            sees the signing key
 #   release  contents: write (tags and releases)
-#   pages    pages: write, id-token: write, environment `github-pages`
+#   publish  environment `marketplace-publish` (main only): pushes the signed
+#            files to main with the INDEX_DEPLOY_KEY write deploy key
+#   pages    optional; pages: write, id-token: write, environment `github-pages`
 name: release
 
 on:
@@ -91,8 +96,8 @@ jobs:
         entry: ${{ fromJSON(needs.plan.outputs.entries) }}
     env:
       ENTRY: ${{ matrix.entry }}
-      WORK: ${{ github.workspace }}/../work
-      OUT: ${{ github.workspace }}/../out
+      WORK: ${{ github.workspace }}-work
+      OUT: ${{ github.workspace }}-out
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +109,8 @@ jobs:
       - name: Lint the entry
         run: sp-plugin entry lint "$ENTRY" --plugins-dir plugins --format github
       - name: Clone the pinned commit
+        env:
+          GH_FETCH_TOKEN: ${{ github.token }}
         run: .github/scripts/plugin.sh fetch "$ENTRY" "$WORK"
       - name: Build in a container
         run: .github/scripts/plugin.sh build "$WORK"
@@ -125,12 +132,17 @@ jobs:
           SPX: ${{ steps.repro.outputs.spx }}
         run: sp-plugin test "$SPX" --suite all
 
+      # Artifact attestations need a public repository (or GitHub Enterprise
+      # Cloud for a private one): set the MARKETPLACE_ATTEST variable to 'true'
+      # once the repository is public.
       - name: Build provenance
         id: attest
+        if: vars.MARKETPLACE_ATTEST == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.repro.outputs.spx }}
       - name: Keep the attestation bundle next to the package
+        if: vars.MARKETPLACE_ATTEST == 'true'
         env:
           SPX: ${{ steps.repro.outputs.spx }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
@@ -152,8 +164,8 @@ jobs:
       contents: read
       attestations: read
     env:
-      PAGES_URL: ${{ vars.MARKETPLACE_PAGES_URL }}
       REPO: ${{ github.repository }}
+      ATTEST: ${{ vars.MARKETPLACE_ATTEST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,7 +179,7 @@ jobs:
       - name: Tool environment
         run: |
           set -euo pipefail
-          grep -E '^[A-Z_]+=[^[:space:]]*$' .github/tools.env >> "$GITHUB_ENV"
+          grep -E '^[A-Z][A-Z0-9_]*=[^[:space:]]*$' .github/tools.env >> "$GITHUB_ENV"
           chmod +x "$RUNNER_TEMP"/sp-tools/*
           echo "$RUNNER_TEMP/sp-tools" >> "$GITHUB_PATH"
       - name: Packages from this run
@@ -187,39 +199,35 @@ jobs:
           for spx in pkgs/*.spx; do
             [[ -e "$spx" ]] || continue
             sp-plugin lint "$spx" --format github
+            [[ "$ATTEST" == true ]] || { echo "::notice::attestations off (MARKETPLACE_ATTEST): $spx checked by lint and signature only"; continue; }
             gh attestation verify "$spx" --repo "$REPO" \
               --signer-workflow "$REPO/.github/workflows/release.yml" \
               --source-ref refs/heads/main --deny-self-hosted-runners
           done
 
-      - name: Fetch the published index and revocation list
+      - name: Read the published index and revocation list (root of main)
         env:
           BOOTSTRAP: ${{ vars.MARKETPLACE_BOOTSTRAP }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$PAGES_URL" =~ ^https:// ]] || { echo "::error::set the MARKETPLACE_PAGES_URL repository variable"; exit 1; }
           mkdir -p site prev
-          get() { # get <file>; 0 = fetched, 2 = not published yet
-            local code
-            code=$(curl -sS -o "prev/$1" -w '%{http_code}' "$PAGES_URL/$1")
-            case "$code" in 200) return 0 ;; 404) rm -f "prev/$1"; return 2 ;; *) echo "::error::$1: HTTP $code"; exit 1 ;; esac
-          }
           have_index=1
-          get index.json && get index.json.minisig || have_index=0
+          .github/scripts/read-site.sh prev index.json index.json.minisig || { [[ $? == 2 ]] && have_index=0; } || exit 1
           if [[ $have_index == 0 && "$BOOTSTRAP" != true ]]; then
             # Refusing protects against publishing an index that silently drops
-            # every plugin after a fetch problem.
-            echo "::error::no published index.json; set the MARKETPLACE_BOOTSTRAP variable to 'true' for the very first release only"
+            # every plugin after a read problem.
+            echo "::error::no published index.json on main; set the MARKETPLACE_BOOTSTRAP variable to 'true' for the very first release only"
             exit 1
           fi
           if [[ $have_index == 1 ]]; then
             sp-plugin verify prev/index.json --pubkey keys/marketplace.pub
           fi
-          if get revoked.json && get revoked.json.minisig; then
+          if .github/scripts/read-site.sh prev revoked.json revoked.json.minisig; then
             sp-plugin verify prev/revoked.json --pubkey keys/marketplace.pub
             cp prev/revoked.json prev/revoked.json.minisig site/
           else
-            [[ "$BOOTSTRAP" == true ]] || { echo "::error::revoked.json is missing from the site"; exit 1; }
+            [[ "$BOOTSTRAP" == true ]] || { echo "::error::revoked.json is missing from main"; exit 1; }
             sp-plugin revoke init site/revoked.json
           fi
           echo "HAVE_INDEX=$have_index" >> "$GITHUB_ENV"
@@ -239,10 +247,11 @@ jobs:
           set -euo pipefail
           prev=()
           [[ "$HAVE_INDEX" == 1 ]] && prev=(--previous prev/index.json --pubkey keys/marketplace.pub)
+          att=()
+          [[ "$ATTEST" == true ]] && att=(--attestation-url "https://github.com/$REPO/releases/download/{tag}/{file}.sigstore.json")
           sp-plugin index build pkgs \
             --base-url "https://github.com/$REPO/releases/download/{tag}/{file}" \
-            --attestation-url "https://github.com/$REPO/releases/download/{tag}/{file}.sigstore.json" \
-            --entries plugins "${prev[@]}" -o site/index.json
+            "${att[@]}" --entries plugins "${prev[@]}" -o site/index.json
 
       - name: Sign the index (and a new revocation list)
         env:
@@ -316,15 +325,43 @@ jobs:
               exit 1
             fi
             # shellcheck disable=SC2016 # backticks are Markdown
-            printf '%s %s\n\nsha256 `%s`\n\nVerify: `sp-plugin verify %s --pubkey marketplace.pub` and `gh attestation verify %s --repo %s`.\n' \
-              "$id" "$version" "$sha" "$file" "$file" "$REPO" > notes.md
+            printf '%s %s\n\nsha256 `%s`\n\nVerify: `sp-plugin verify %s --pubkey marketplace.pub`' "$id" "$version" "$sha" "$file" > notes.md
+            if [[ -e "$spx.sigstore.json" ]]; then
+              printf ' and `gh attestation verify %s --repo %s`' "$file" "$REPO" >> notes.md
+            fi
+            printf '.\n' >> notes.md
+            assets=("$spx" "$spx.minisig")
+            [[ -e "$spx.sigstore.json" ]] && assets+=("$spx.sigstore.json")
             gh release create "$tag" --repo "$REPO" --target "$TARGET" --title "$id $version" --notes-file notes.md \
-              "$spx" "$spx.minisig" "$spx.sigstore.json"
+              "${assets[@]}"
           done
 
-  pages:
+  publish:
     needs: [sign, release]
     if: always() && needs.sign.result == 'success' && needs.release.result == 'success'
+    runs-on: ubuntu-24.04
+    environment: marketplace-publish
+    permissions:
+      contents: read # checkout of the scripts; the push uses the deploy key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+      - name: Commit the signed index and revocation list to main
+        env:
+          INDEX_DEPLOY_KEY: ${{ secrets.INDEX_DEPLOY_KEY }}
+        run: .github/scripts/publish-site.sh "$RUNNER_TEMP/site" index.json index.json.minisig revoked.json revoked.json.minisig
+
+  # Optional mirror on GitHub Pages: only when MARKETPLACE_PAGES_URL is set.
+  # Pages of a private repository are public on every plan but Enterprise, so
+  # leave it unset until the marketplace is public.
+  pages:
+    needs: [sign, release]
+    if: always() && needs.sign.result == 'success' && needs.release.result == 'success' && vars.MARKETPLACE_PAGES_URL != ''
     runs-on: ubuntu-24.04
     permissions:
       pages: write

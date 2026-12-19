@@ -1,11 +1,14 @@
 name: setup-sp-plugin
 description: >
-  Load .github/tools.env into the environment and build sp-plugin, cargo-deny
-  and cargo-audit as static (musl) binaries into $SP_TOOLS, so they also run
-  inside the plugin build containers. Builds are cached per pinned version.
+  Load .github/tools.env into the environment and put the prebuilt sp-plugin,
+  cargo-deny and cargo-audit (static musl binaries, so they also run inside the
+  plugin build containers) into $SP_TOOLS. The bundle is a release asset of
+  this repository, built by .github/workflows/tools.yml from the pinned
+  SealPilot commit, and is checked against SP_TOOLS_SHA256 before use. No
+  secret is needed: the job's read-only token downloads it.
 inputs:
   cache:
-    description: Use actions/cache. Off in jobs that hold the signing key.
+    description: Unused; kept so callers need not change.
     default: "true"
 runs:
   using: composite
@@ -14,36 +17,30 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        grep -E '^[A-Z_]+=[^[:space:]]*$' .github/tools.env >> "$GITHUB_ENV"
+        grep -E '^[A-Z][A-Z0-9_]*=[^[:space:]]*$' .github/tools.env >> "$GITHUB_ENV"
         echo "SP_TOOLS=$RUNNER_TEMP/sp-tools" >> "$GITHUB_ENV"
-    - name: Refuse an unpinned sp-plugin
+    - name: Refuse unpinned tools
       shell: bash
       run: |
         set -euo pipefail
         [[ "$SP_PLUGIN_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::SP_PLUGIN_REV must be a full commit SHA"; exit 1; }
         [[ "$SP_PLUGIN_REV" != 0000000000000000000000000000000000000000 ]] || { echo "::error::set SP_PLUGIN_REV in .github/tools.env"; exit 1; }
-    - name: Cache tools
-      if: inputs.cache == 'true'
-      id: cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ runner.temp }}/sp-tools
-        key: sp-tools-${{ runner.os }}-${{ hashFiles('.github/tools.env') }}
-    - name: Build tools
-      if: steps.cache.outputs.cache-hit != 'true'
+        [[ "$SP_TOOLS_TAG" == "tools-${SP_PLUGIN_REV:0:12}" ]] || { echo "::error::SP_TOOLS_TAG must be tools-${SP_PLUGIN_REV:0:12}"; exit 1; }
+        [[ "$SP_TOOLS_SHA256" =~ ^[0-9a-f]{64}$ && "$SP_TOOLS_SHA256" != 0000000000000000000000000000000000000000000000000000000000000000 ]] \
+          || { echo "::error::run the tools workflow and set SP_TOOLS_SHA256 in .github/tools.env"; exit 1; }
+    - name: Download and check the prebuilt tools
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        rustup toolchain install "$TOOLS_RUST" --profile minimal --target x86_64-unknown-linux-musl
-        export RUSTUP_TOOLCHAIN="$TOOLS_RUST"
-        mkdir -p "$SP_TOOLS"
-        cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
-          --git "$SEALPILOT_REPO" --rev "$SP_PLUGIN_REV" --features wasm sp-plugin
-        cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
-          --version "$CARGO_DENY_VERSION" cargo-deny
-        cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
-          --version "$CARGO_AUDIT_VERSION" cargo-audit
-        cp "$RUNNER_TEMP"/sp-root/bin/{sp-plugin,cargo-deny,cargo-audit} "$SP_TOOLS/"
+        dl="$RUNNER_TEMP/sp-tools-dl"
+        mkdir -p "$dl" "$SP_TOOLS"
+        gh release download "$SP_TOOLS_TAG" --repo "$GITHUB_REPOSITORY" \
+          --pattern sp-tools-x86_64-linux-musl.tar.gz --dir "$dl" --clobber
+        echo "$SP_TOOLS_SHA256  $dl/sp-tools-x86_64-linux-musl.tar.gz" | sha256sum -c -
+        tar -xzf "$dl/sp-tools-x86_64-linux-musl.tar.gz" -C "$SP_TOOLS" sp-plugin cargo-deny cargo-audit
+        rm -rf "$dl"
     - name: Put tools on PATH
       shell: bash
       run: |

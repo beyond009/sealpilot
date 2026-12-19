@@ -79,9 +79,9 @@ jobs:
         entry: ${{ fromJSON(needs.changes.outputs.entries) }}
     env:
       ENTRY: ${{ matrix.entry }}
-      WORK: ${{ github.workspace }}/../work
-      OUT: ${{ github.workspace }}/../out
-      REPORT: ${{ github.workspace }}/../report
+      WORK: ${{ github.workspace }}-work
+      OUT: ${{ github.workspace }}-out
+      REPORT: ${{ github.workspace }}-report
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,6 +94,8 @@ jobs:
         run: sp-plugin entry lint "$ENTRY" --plugins-dir plugins --format github
 
       - name: 2. Clone the pinned commit
+        env:
+          GH_FETCH_TOKEN: ${{ github.token }}
         run: .github/scripts/plugin.sh fetch "$ENTRY" "$WORK"
 
       - name: 3. Build with the pinned toolchain in a container
@@ -132,6 +134,7 @@ jobs:
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha }}
           PR: ${{ github.event.pull_request.number }}
+          GH_FETCH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$REPORT"
@@ -142,7 +145,7 @@ jobs:
             cp "$RUNNER_TEMP/old-entry.toml" "$RUNNER_TEMP/$id.toml"
             orepo=$(sp-plugin entry get "$RUNNER_TEMP/$id.toml" repo)
             ocommit=$(sp-plugin entry get "$RUNNER_TEMP/$id.toml" commit)
-            sp-plugin fetch "$orepo" "$ocommit" "$RUNNER_TEMP/old"
+            .github/scripts/fetch.sh "$orepo" "$ocommit" "$RUNNER_TEMP/old"
             old="$RUNNER_TEMP/old/plugin.toml"
           fi
           set +e

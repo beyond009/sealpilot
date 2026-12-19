@@ -1,0 +1,140 @@
+# Builds the tool bundle every other workflow uses (sp-plugin from the pinned
+# SealPilot commit, cargo-deny, cargo-audit; static x86_64 musl binaries) and
+# publishes it as the release SP_TOOLS_TAG of this repository.
+#
+# SealPilot is private: the build job reads it with a read-only deploy key
+# (secret SEALPILOT_DEPLOY_KEY of the `sealpilot-read` environment, which only
+# main can use). No other workflow holds a credential for SealPilot; they
+# download this bundle with their read-only token and check its sha256 against
+# SP_TOOLS_SHA256 in .github/tools.env. Run it by hand after bumping
+# SP_PLUGIN_REV (see tools.env), then pin the printed sha256.
+name: tools
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tools
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: sealpilot-read
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load pinned tool versions
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z][A-Z0-9_]*=[^[:space:]]*$' .github/tools.env >> "$GITHUB_ENV"
+      - name: Refuse an unpinned sp-plugin
+        run: |
+          set -euo pipefail
+          [[ "$SP_PLUGIN_REV" =~ ^[0-9a-f]{40}$ && "$SP_PLUGIN_REV" != 0000000000000000000000000000000000000000 ]] \
+            || { echo "::error::set SP_PLUGIN_REV in .github/tools.env"; exit 1; }
+          [[ "$SP_TOOLS_TAG" == "tools-${SP_PLUGIN_REV:0:12}" ]] || { echo "::error::SP_TOOLS_TAG must be tools-${SP_PLUGIN_REV:0:12}"; exit 1; }
+          [[ "$SEALPILOT_REPO" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "::error::SEALPILOT_REPO must be https://github.com/<owner>/<repo>"; exit 1; }
+      - name: Toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+          rustup toolchain install "$TOOLS_RUST" --profile minimal --target x86_64-unknown-linux-musl
+      - name: Build sp-plugin from the pinned SealPilot commit (deploy key)
+        env:
+          SEALPILOT_DEPLOY_KEY: ${{ secrets.SEALPILOT_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SEALPILOT_DEPLOY_KEY" ]] || { echo "::error::the sealpilot-read environment has no SEALPILOT_DEPLOY_KEY secret"; exit 1; }
+          umask 077
+          ssh_dir="$RUNNER_TEMP/ssh"
+          mkdir -p "$ssh_dir"
+          trap 'find "$ssh_dir" -type f -exec shred -u {} + 2>/dev/null; rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$SEALPILOT_DEPLOY_KEY" > "$ssh_dir/key"
+          unset SEALPILOT_DEPLOY_KEY
+          # github.com's published host key (docs: "GitHub's SSH key fingerprints").
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
+          export CARGO_NET_GIT_FETCH_WITH_CLI=true RUSTUP_TOOLCHAIN="$TOOLS_RUST"
+          cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
+            --git "ssh://git@github.com/${SEALPILOT_REPO#https://github.com/}.git" --rev "$SP_PLUGIN_REV" \
+            --features wasm sp-plugin
+      - name: Build cargo-deny and cargo-audit
+        run: |
+          set -euo pipefail
+          export RUSTUP_TOOLCHAIN="$TOOLS_RUST"
+          cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
+            --version "$CARGO_DENY_VERSION" cargo-deny
+          cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
+            --version "$CARGO_AUDIT_VERSION" cargo-audit
+      - name: Pack
+        id: pack
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/sp-root/bin"
+          "$bin/sp-plugin" --version
+          mkdir -p dist
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$bin" \
+            -cf - sp-plugin cargo-deny cargo-audit | gzip -9n > dist/sp-tools-x86_64-linux-musl.tar.gz
+          sha=$(sha256sum dist/sp-tools-x86_64-linux-musl.tar.gz | cut -d' ' -f1)
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "$sha  sp-tools-x86_64-linux-musl.tar.gz" > dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sp-tools-bundle
+          path: dist
+          retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sp-tools-bundle
+          path: dist
+      - name: Publish the release
+        env:
+          TARGET: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Z][A-Z0-9_]*=[^[:space:]]*$' .github/tools.env > "$RUNNER_TEMP/tools.env"
+          # shellcheck disable=SC1091
+          . "$RUNNER_TEMP/tools.env"
+          if gh release view "$SP_TOOLS_TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "::error::$SP_TOOLS_TAG already exists; tool bundles are immutable (bump SP_PLUGIN_REV instead)"
+            exit 1
+          fi
+          # shellcheck disable=SC2016 # backticks are Markdown
+          printf 'sp-plugin from %s@%s (features: wasm), cargo-deny %s, cargo-audit %s; Rust %s, x86_64-unknown-linux-musl.\n\nsha256 `%s`\n\nPin it as `SP_TOOLS_SHA256` in `.github/tools.env`.\n' \
+            "$SEALPILOT_REPO" "$SP_PLUGIN_REV" "$CARGO_DENY_VERSION" "$CARGO_AUDIT_VERSION" "$TOOLS_RUST" "$SHA256" > notes.md
+          gh release create "$SP_TOOLS_TAG" --repo "$REPO" --target "$TARGET" --latest=false \
+            --title "tools ${SP_PLUGIN_REV:0:12}" --notes-file notes.md \
+            dist/sp-tools-x86_64-linux-musl.tar.gz dist/SHA256SUMS
+          {
+            echo "### Tool bundle published"
+            echo
+            echo "Set in \`.github/tools.env\`:"
+            echo
+            echo '```'
+            echo "SP_TOOLS_SHA256=$SHA256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "SP_TOOLS_SHA256=$SHA256"

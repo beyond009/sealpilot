@@ -31,9 +31,10 @@ type T = ReturnType<typeof useT>;
 /** An install refusal in the owner's words. */
 function refusalText(e: unknown, t: T): string {
   if (e instanceof ApiError && e.details && typeof e.details === "object") {
-    const d = e.details as { refused?: string; code?: string };
+    const d = e.details as { refused?: string; code?: string; details?: { reason?: string } };
     if (d.refused) return `${t(`plgRefused_${d.refused}`)} ${e.message}`;
     if (d.code === "consent_required") return t("plgConsentMissing");
+    if (d.code === "fetch" && d.details?.reason === "not_public") return t("plgMarketNotPublic");
   }
   return errorText(e);
 }

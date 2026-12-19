@@ -1,0 +1,5 @@
+[
+  {"name": "maintenance", "color": "6e7781", "description": "Maintainer PR: may touch files other than plugins/<id>.toml"},
+  {"name": "risk:high", "color": "b60205", "description": "Adds or widens a high-risk permission: two reviewers"},
+  {"name": "permissions:widened", "color": "d4a72c", "description": "Adds or widens a permission"}
+]
