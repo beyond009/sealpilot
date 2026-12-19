@@ -32,6 +32,7 @@ GUESTS=crates/wasm-host/guests/Cargo.toml
 build wasm32-unknown-unknown --manifest-path "$GUESTS"
 "$SP_WASM" componentize "$REL/hostile_analyzer.wasm" "$OUT/hostile-analyzer.wasm"
 "$SP_WASM" componentize "$REL/hostile_exchange.wasm" "$OUT/hostile-exchange.wasm"
+"$SP_WASM" componentize "$REL/hostile_leaky.wasm" "$OUT/hostile-leaky.wasm"
 
 # An analyzer that also imports the vault: the host must reject it.
 build wasm32-unknown-unknown --manifest-path "$GUESTS" -p hostile-analyzer --features overreach

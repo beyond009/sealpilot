@@ -11,6 +11,9 @@ default = ["runtime"]
 # The wasmtime runtime: compiling, linking and calling plugins. Without it the
 # crate only offers `inspect` and `Grants`, which is what the fuzz target uses.
 runtime = ["dep:wasmtime", "dep:tokio", "dep:async-trait", "dep:url", "dep:tracing", "dep:serde_json"]
+# The test harness: a recording HostApi, synthetic data, the hostile suite and
+# the privacy probe (`harness` module). Used by `sp-plugin test` and the tests.
+harness = ["runtime"]
 # The `sp-wasm` developer tool (inspect, componentize).
 cli = ["dep:wit-component", "dep:serde_json"]
 
@@ -37,6 +40,8 @@ wasmtime = { version = "51", optional = true, default-features = false, features
 ] }
 
 [dev-dependencies]
+# The integration tests use the harness module.
+sealpilot-wasm-host = { path = ".", features = ["harness"] }
 async-trait = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }
