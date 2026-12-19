@@ -157,13 +157,15 @@ pub(crate) fn plugin_allows(
         | ffi::SQLITE_CREATE_VIEW
         | ffi::SQLITE_DROP_VIEW => main_db(a3) && own(a1),
         ffi::SQLITE_CREATE_INDEX | ffi::SQLITE_DROP_INDEX => main_db(a3) && own(a1) && own(a2),
+        // CREATE INDEX asks for REINDEX of the new index.
+        ffi::SQLITE_REINDEX => main_db(a3) && own(a1),
         // ALTER TABLE: database name, then table name.
         ffi::SQLITE_ALTER_TABLE => main_db(a1) && own(a2),
         ffi::SQLITE_FUNCTION => !matches!(
             lower(a2).as_deref(),
             Some("load_extension" | "fts3_tokenizer" | "readfile" | "writefile" | "edit")
         ),
-        // PRAGMA, ATTACH, DETACH, triggers, temp objects, virtual tables, ANALYZE, REINDEX, and anything new.
+        // PRAGMA, ATTACH, DETACH, triggers, temp objects, virtual tables, ANALYZE, and anything new.
         _ => false,
     }
 }

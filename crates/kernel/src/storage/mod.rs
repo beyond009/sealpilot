@@ -470,11 +470,16 @@ fn bind<'q>(sql: &'q str, args: &[Value]) -> sqlx::query::Query<'q, Sqlite, Sqli
 
 fn map_sql_err(e: sqlx::Error) -> anyhow::Error {
     match &e {
-        sqlx::Error::Database(d) if d.message().contains("not authorized") => {
+        sqlx::Error::Database(d) if is_auth_denial(d.message()) => {
             KernelError::SqlRejected(format!("refused by the authorizer: {}", d.message())).into()
         }
         _ => e.into(),
     }
+}
+
+/// SQLite reports authorizer denials as "not authorized", or "access to t.c is prohibited" for column reads.
+fn is_auth_denial(msg: &str) -> bool {
+    msg.contains("not authorized") || msg.contains("is prohibited")
 }
 
 fn row_json(row: &SqliteRow) -> Map<String, Value> {
@@ -602,5 +607,112 @@ impl Kv {
         .fetch_all(&k.pool)
         .await?;
         Ok(keys)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn exec(conn: &mut sqlx::SqliteConnection, sql: &str) -> Result<(), sqlx::Error> {
+        sqlx::Executor::execute(conn, sqlx::raw_sql(sql))
+            .await
+            .map(|_| ())
+    }
+
+    fn denied(r: Result<(), sqlx::Error>) -> bool {
+        matches!(r, Err(sqlx::Error::Database(d)) if is_auth_denial(d.message()))
+    }
+
+    /// The authorizer alone, without the static check in front of it.
+    #[tokio::test]
+    async fn authorizer_confines_plugin_sql() {
+        let (main, path) = crate::testing::temp_pool().await.unwrap();
+        migrate_kernel(&main).await.unwrap();
+        sqlx::query("CREATE TABLE trades (id INTEGER, secret TEXT)")
+            .execute(&main)
+            .await
+            .unwrap();
+        let pp = plugin_pool(&main).await.unwrap();
+        let mut conn = pp.acquire().await.unwrap();
+
+        // No policy: everything is denied, even the plugin's own tables.
+        assert!(denied(
+            exec(&mut conn, "CREATE TABLE p_a_b__t (id INTEGER)").await
+        ));
+
+        let guard = PolicyGuard::new(&mut conn, Policy::Plugin("p_a_b__".into()))
+            .await
+            .unwrap();
+        exec(
+            &mut conn,
+            "CREATE TABLE p_a_b__t (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)",
+        )
+        .await
+        .unwrap();
+        exec(&mut conn, "CREATE INDEX p_a_b__t_v ON p_a_b__t (v)")
+            .await
+            .unwrap();
+        exec(&mut conn, "INSERT INTO p_a_b__t (v) VALUES ('x')")
+            .await
+            .unwrap();
+        exec(&mut conn, "CREATE VIEW p_a_b__v AS SELECT v FROM p_a_b__t")
+            .await
+            .unwrap();
+        exec(&mut conn, "SELECT * FROM p_a_b__v").await.unwrap();
+        exec(&mut conn, "ALTER TABLE p_a_b__t ADD COLUMN w TEXT")
+            .await
+            .unwrap();
+        exec(&mut conn, "UPDATE p_a_b__t SET w = upper(v)")
+            .await
+            .unwrap();
+
+        for sql in [
+            "SELECT * FROM trades",
+            "SELECT * FROM p_a_b__t WHERE id IN (SELECT id FROM trades)",
+            "INSERT INTO p_a_b__t (v) SELECT secret FROM trades",
+            "DELETE FROM kernel_kv",
+            "CREATE TABLE other (id INTEGER)",
+            "CREATE INDEX p_a_b__i ON trades (id)",
+            "ALTER TABLE trades ADD COLUMN x TEXT",
+            "DROP TABLE trades",
+            "PRAGMA table_info(trades)",
+            "ATTACH DATABASE ':memory:' AS x",
+            "CREATE TEMP TABLE p_a_b__tmp (id INTEGER)",
+            "CREATE TRIGGER p_a_b__trg AFTER INSERT ON p_a_b__t BEGIN SELECT 1; END",
+            "SELECT load_extension('x')",
+        ] {
+            assert!(
+                denied(exec(&mut conn, sql).await),
+                "should be denied: {sql}"
+            );
+        }
+        // SQLite does not check a view's body at CREATE VIEW (the static check does), but reading through it is
+        // checked table by table.
+        exec(&mut conn, "CREATE VIEW p_a_b__w AS SELECT * FROM trades")
+            .await
+            .unwrap();
+        assert!(denied(exec(&mut conn, "SELECT * FROM p_a_b__w").await));
+        // A view made by the kernel over an app table does not lend the plugin its rights.
+        guard.switch(Policy::Kernel);
+        exec(
+            &mut conn,
+            "CREATE VIEW p_a_b__leak AS SELECT secret FROM trades",
+        )
+        .await
+        .unwrap();
+        guard.switch(Policy::Plugin("p_a_b__".into()));
+        assert!(denied(exec(&mut conn, "SELECT * FROM p_a_b__leak").await));
+        drop(guard);
+        assert!(
+            denied(exec(&mut conn, "SELECT * FROM p_a_b__t").await),
+            "cleared on drop"
+        );
+        drop(conn);
+        drop(pp);
+        drop(main);
+        for s in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{s}", path.display()));
+        }
     }
 }
