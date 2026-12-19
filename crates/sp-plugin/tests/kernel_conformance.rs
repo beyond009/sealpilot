@@ -133,8 +133,8 @@ fn sql_lint_is_at_least_as_strict_as_the_kernel() {
     eprintln!("refused by lint only (stricter than the kernel): {lint_only:#?}");
 }
 
-/// Manifests that pass lint parse in the kernel (except the `world` key, see
-/// `world_key_is_not_in_the_kernel_yet`).
+/// Manifests that pass lint parse in the kernel, `world` key included (see
+/// `world_key_is_understood_by_the_kernel`).
 #[test]
 fn clean_manifests_parse_in_the_kernel() {
     let mut texts = vec![common::MANIFEST.to_string()];
@@ -146,21 +146,18 @@ fn clean_manifests_parse_in_the_kernel() {
         }
     }
     assert!(texts.len() >= 3, "expected the example plugins");
-    let world = regex::Regex::new(r#"(?m)^world = "[a-z-]+"\n"#).unwrap();
     for text in &texts {
         let m = manifest::parse(text).unwrap();
         let d = m.validate(text, Profile::default());
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}\n{text}");
-        let text = world.replace_all(text, "");
-        kernel::Manifest::parse(&text).unwrap_or_else(|e| panic!("kernel refuses: {e}\n{text}"));
+        kernel::Manifest::parse(text).unwrap_or_else(|e| panic!("kernel refuses: {e}\n{text}"));
     }
 }
 
-/// Recorded divergence: the WASM host's example manifests carry `world`, the
-/// kernel's parser denies unknown keys. When the kernel learns `world`, this
-/// test fails and should be flipped.
+/// The kernel knows `world` too: the same manifest, with it, parses on both sides.
 #[test]
-fn world_key_is_not_in_the_kernel_yet() {
+fn world_key_is_understood_by_the_kernel() {
     assert!(manifest::parse(common::MANIFEST).is_ok());
-    assert!(kernel::Manifest::parse(common::MANIFEST).is_err());
+    kernel::Manifest::parse(common::MANIFEST)
+        .unwrap_or_else(|e| panic!("kernel refuses world: {e}"));
 }
