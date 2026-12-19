@@ -376,7 +376,7 @@ world = "analyzer"
 default = "off"
 
 [permissions]
-read = ["trades"]
+read = ["trades{accounts=[1]}"]
 routes = ["api"]
 ui = ["dashboard.card"]
 
@@ -592,7 +592,8 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN, "no read:trades: {v}");
 
-    // The event stream: only events a browser plugin may hear, labels stripped, heartbeats.
+    // The event stream: only events a browser plugin may hear (per plugin, by its grants), tagged with who may
+    // receive them, labels stripped, heartbeats.
     let res = app
         .clone()
         .oneshot(
@@ -612,6 +613,16 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
         k.emit(sealpilot_kernel::events::DayClosed {
             day: "2026-01-01".into(),
             tz: "UTC".into(),
+        })
+        .await
+        .unwrap();
+        // Account 2 is outside acme.stats's grant: no browser plugin may receive it.
+        k.emit(TradeClosed {
+            account: 2,
+            key: "OTHER-ACCOUNT".into(),
+            trip: serde_json::from_value(trip("OTHER-ACCOUNT", 1.0, 0)).unwrap(),
+            history_key: None,
+            reported: None,
         })
         .await
         .unwrap();
@@ -646,6 +657,11 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
         "no browser plugin listens to it: {seen}"
     );
     assert!(!seen.contains("MY-PRIVATE-LABEL"), "{seen}");
+    assert!(
+        !seen.contains("OTHER-ACCOUNT"),
+        "outside every browser plugin's grant: {seen}"
+    );
+    assert!(seen.contains("\"to\":[\"acme.stats\"]"), "{seen}");
     assert!(seen.contains("[account] c"), "{seen}");
 
     // Developer mode off: the plugins are gone.
@@ -698,3 +714,116 @@ async fn page_csp_allows_the_plugin_sandbox_only() {
 }
 
 mod install;
+
+/// The iPhone Health card goes through ai.mind's own routes, which reach health.ios-shortcut through the
+/// kernel (`read:health`, `write:health`). The Shortcut's old hook address checks the same token. A token the
+/// app kept before the plugin moves into the plugin at start.
+#[tokio::test]
+async fn health_card_goes_through_ai_mind_and_the_kernel() {
+    use sealpilot_kernel::HealthLink;
+    let dir = tempfile::tempdir().unwrap();
+    let db = open_db(&dir.path().join("t.db")).await.unwrap();
+    let legacy = "sph_from_before_the_plugin";
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('health', ?)")
+        .bind(
+            json!({
+                "token_hash": sealpilot_plugin_health_ios_shortcut::token_hash(legacy),
+                "token_created_at": 5,
+            })
+            .to_string(),
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+    let state = build_state(
+        db,
+        crypto::Sealer::new(&[1; 32]),
+        false,
+        Some("tok".into()),
+        dir.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    plug::ready(&state).await;
+    let app = router(state.clone());
+    let c = login(&app).await;
+
+    // Moved: the app keeps no token, the plugin has it.
+    let kept: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'health'")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert!(!kept.contains("token_hash"), "{kept}");
+    let (st, v, _) = call(&app, "GET", "/api/p/ai.mind/health", json!({}), Some(&c)).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["token_set"], true, "{v}");
+    assert_eq!(v["token_created_at"], 5);
+    let (st, _) = post_raw(
+        &app,
+        "/hook/health",
+        json!({"steps": 10}).to_string(),
+        Some(("authorization", &format!("Bearer {legacy}"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "the old token keeps working");
+    let (_, v, _) = call(&app, "GET", "/api/p/ai.mind/health", json!({}), Some(&c)).await;
+    assert_eq!(v["days"].as_array().unwrap().len(), 1, "{v}");
+    assert!(v["last_at"].is_i64(), "{v}");
+
+    // A new token from the card replaces the old one, on the old hook address too.
+    let (st, v, _) = call(&app, "POST", "/api/p/ai.mind/health/token", json!({}), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "{v}");
+    let (st, v, _) = call(
+        &app,
+        "POST",
+        "/api/p/ai.mind/health/token",
+        json!({}),
+        Some(&c),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let token = v["token"].as_str().unwrap().to_string();
+    let link = state.kernel.service::<dyn HealthLink>().unwrap();
+    assert!(link.check_token(&token).await.unwrap());
+    assert!(!link.check_token(legacy).await.unwrap());
+    let (st, _) = post_raw(&app, &format!("/hook/health/{legacy}"), "{}", None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Disconnect with the data: no token, no days.
+    let (st, v, _) = call(
+        &app,
+        "DELETE",
+        "/api/p/ai.mind/health/token?data=1",
+        json!({}),
+        Some(&c),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (_, v, _) = call(&app, "GET", "/api/p/ai.mind/health", json!({}), Some(&c)).await;
+    assert_eq!(v["token_set"], false, "{v}");
+    assert_eq!(v["days"], json!([]), "{v}");
+    let (st, _) = post_raw(
+        &app,
+        "/hook/health",
+        "{}",
+        Some(("authorization", &format!("Bearer {token}"))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // With the health plugin off, the card's writes say so.
+    state
+        .kernel
+        .disable(sealpilot_plugin_health_ios_shortcut::ID)
+        .await
+        .unwrap();
+    let (st, v, _) = call(
+        &app,
+        "POST",
+        "/api/p/ai.mind/health/token",
+        json!({}),
+        Some(&c),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+}

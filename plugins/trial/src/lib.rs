@@ -455,6 +455,8 @@ async fn floor_pass(ctx: &Ctx, now: i64) -> Result<()> {
                     alert_key: Some(format!("equity_floor|{}", a.id)),
                     ts: Some(now),
                     detail: serde_json::to_value(&message).ok(),
+                    msg_key: Some("equity_floor".into()),
+                    params: Some(serde_json::json!({ "equity": equity, "floor": floor })),
                 })
                 .await?;
             }

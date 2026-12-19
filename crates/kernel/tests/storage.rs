@@ -66,7 +66,10 @@ async fn migrations_apply_once_and_are_tracked() {
         .fetch_one(tk.pool())
         .await
         .unwrap();
-    assert_eq!(kernel, 2, "0001_kernel_init and 0002_table_owner");
+    assert_eq!(
+        kernel, 3,
+        "0001_kernel_init, 0002_table_owner, 0003_migration_down"
+    );
 
     // A changed migration is refused.
     let mut changed = migrations();
@@ -293,4 +296,109 @@ async fn purge_needs_a_stopped_plugin_and_drops_only_its_tables() {
             .await
             .unwrap();
     assert_eq!(migs, 0);
+}
+
+/// Down scripts: kept with the applied migration, run newest first under the plugin's namespace, all or
+/// nothing; an irreversible migration blocks the revert and changes nothing.
+#[tokio::test]
+async fn down_migrations_revert_a_newer_version() {
+    let (tk, ctx) = ctx_for("acme.notes").await;
+    let db = ctx.db();
+    let v2 = vec![
+        migrations()[0].clone(),
+        Migration::new(
+            2,
+            "tags",
+            "ALTER TABLE p_acme_notes__note ADD COLUMN tag TEXT;",
+        )
+        .with_down("ALTER TABLE p_acme_notes__note DROP COLUMN tag;"),
+        Migration::new(
+            3,
+            "extra",
+            "CREATE TABLE p_acme_notes__extra (k TEXT PRIMARY KEY, v TEXT);",
+        )
+        .with_down("DROP TABLE p_acme_notes__extra;"),
+    ];
+    assert_eq!(db.migrate(&v2).await.unwrap(), 3);
+    db.execute(
+        "INSERT INTO p_acme_notes__note (body, tag) VALUES ('x', 't')",
+        &[],
+    )
+    .await
+    .unwrap();
+    let applied = tk.applied_migrations("acme.notes").await.unwrap();
+    assert_eq!(
+        applied
+            .iter()
+            .map(|m| (m.version, m.reversible))
+            .collect::<Vec<_>>(),
+        vec![(1, false), (2, true), (3, true)]
+    );
+    // Not while it runs.
+    assert!(tk.revert_migrations("acme.notes", 1).await.is_err());
+    tk.disable("acme.notes").await.unwrap();
+    // Version 1 has no down script: reverting it is refused, and nothing changes.
+    let e = tk.revert_migrations("acme.notes", 0).await.unwrap_err();
+    assert!(
+        matches!(KernelError::of(&e), Some(KernelError::Conflict(_))),
+        "{e}"
+    );
+    assert_eq!(tk.applied_migrations("acme.notes").await.unwrap().len(), 3);
+    assert_eq!(
+        tk.revert_migrations("acme.notes", 1).await.unwrap(),
+        vec![3, 2]
+    );
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'p_acme_notes__%' ORDER BY name",
+    )
+    .fetch_all(tk.pool())
+    .await
+    .unwrap();
+    assert_eq!(left, vec!["p_acme_notes__note".to_string()]);
+    let cols: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('p_acme_notes__note')")
+            .fetch_all(tk.pool())
+            .await
+            .unwrap();
+    assert!(!cols.contains(&"tag".to_string()), "{cols:?}");
+    assert_eq!(tk.applied_migrations("acme.notes").await.unwrap().len(), 1);
+    // The older version starts on the reverted schema; upgrading again re-applies the newer migrations.
+    tk.enable("acme.notes").await.unwrap();
+}
+
+/// A down script is held to the same namespace as its migration, and file names pair up.
+#[tokio::test]
+async fn down_scripts_are_checked_and_paired() {
+    let (tk, ctx) = ctx_for("acme.notes").await;
+    let bad = vec![
+        Migration::new(1, "init", "CREATE TABLE p_acme_notes__t (v TEXT);")
+            .with_down("DROP TABLE kernel_kv;"),
+    ];
+    assert!(ctx.db().migrate(&bad).await.is_err());
+    assert!(tk
+        .applied_migrations("acme.notes")
+        .await
+        .unwrap()
+        .is_empty());
+    let ms = Migration::from_files([
+        ("0001_init.sql", "A".to_string()),
+        ("0001_init.down.sql", "B".to_string()),
+        ("0002_more.sql", "C".to_string()),
+        ("README.md", "x".to_string()),
+    ])
+    .unwrap();
+    assert_eq!(ms.len(), 2);
+    assert_eq!(ms[0].down.as_deref(), Some("B"));
+    assert_eq!(ms[1].down, None);
+    assert!(Migration::from_files([("0003_x.down.sql", "B".to_string())]).is_err());
+    assert!(Migration::from_files([
+        ("0001_a.sql", "A".to_string()),
+        ("0001_b.down.sql", "B".to_string())
+    ])
+    .is_err());
+    assert!(Migration::from_files([
+        ("0001_a.sql", "A".to_string()),
+        ("0001_b.sql", "B".to_string())
+    ])
+    .is_err());
 }

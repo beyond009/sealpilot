@@ -62,19 +62,19 @@ function calmAnswer(q: string) {
 
 
 const demo: PluginDemo = {
-  id: "ai.mind",
-  name: { zh: "AI 心态教练", en: "AI: state of mind" },
-  description: { zh: "每天 10 秒心态打卡（心情、睡眠、压力），和你的交易结果对照；情绪上头时，可以和 AI 聊几句冷静下来。", en: "A 10-second daily check-in (mood, sleep, stress) set against how your trading went, and a calm-down chat for when the day gets to you." },
-  purpose: { zh: "情绪上头时陪你冷静下来，并参考你自己的历史", en: "Help you calm down when trading gets to you, using your own history" },
-  permissions: [{ permission: "read:trades", risk: "medium" }, { permission: "read:notes", risk: "medium" }, { permission: "read:health", risk: "medium" }, { permission: "llm:use", risk: "medium" }, { permission: "route:api", risk: "low" }, { permission: "ui:ai.tab", risk: "low" }, { permission: "ui:live.banner", risk: "low" }, { permission: "ui:settings.section", risk: "low" }],
-  ui: ["ai.tab", "live.banner", "settings.section"],
-  remote: ["feature", "set_feature"],
-  emit: ["checkin.saved@1"],
   feature: "mind",
   route(key, _q, b, env) {
     switch (key) {
       case "GET /mind":
         return demoMind();
+      case "GET /health":
+        return demoHealth();
+      case "POST /health/token":
+        HEALTH.on = true;
+        return { token: "sph_demo0000000000000000000000000000" };
+      case "DELETE /health/token":
+        HEALTH.on = false;
+        return { ok: true };
       case "PUT /checkin": {
         const c = { ...(b as object), day: Math.floor(Date.now() / 86_400_000), ts: Date.now() } as Record<string, unknown>;
         DEMO_CHECKIN = c;

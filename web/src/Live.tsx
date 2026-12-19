@@ -1,13 +1,23 @@
 import { Slot } from "@sealpilot/plugin-client/host";
-import { Fragment, useEffect, useState } from "react";
-import { api, errorText, type Account, type AlertRow, type Channel, type LiveView } from "./api";
+import { Fragment, Suspense, lazy, useEffect, useState } from "react";
+import { api, errorText, type Account, type AlertRow, type Channel, type LiveView, type TripRow } from "./api";
 import { dateTime, holdText, money, pct, tone, price } from "./format";
 import { useLang, useT } from "./i18n";
 import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
+import { alertText } from "./alertText";
 import { matchOpen, planWritten, useJournal } from "./journal";
-import { PlanEditor, RecentCloses } from "./LiveJournal";
+
+// The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
+const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
+function TripChart({ trip }: { trip: TripRow }) {
+  return (
+    <Suspense fallback={<p className="muted small">…</p>}>
+      <TradeChart trip={trip} />
+    </Suspense>
+  );
+}
 
 /** `#live/plan/<account>/<base>/<dir>/<opened_ms>`: the position whose plan to open (from a message). */
 function planFromHash() {
@@ -24,6 +34,11 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
+  // Running rules engines (rules.core by default); none: positions are watched but no rule is checked.
+  const [engines, setEngines] = useState<string[] | null>(null);
+  useEffect(() => {
+    api<{ active: string[] }>("GET", "/rules/engines").then((r) => setEngines(r.active), () => {});
+  }, []);
   const journal = useJournal();
   // The position whose plan is open (account|key|opened), one at a time.
   const [planOpen, setPlanOpen] = useState<string | null>(null);
@@ -77,6 +92,17 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </button>
         </p>
       )}
+      {engines !== null && engines.length === 0 && (
+        <p className="banner warn no-engine" role="alert">
+          <FlagGlyph size={14} />
+          <span>
+            <b>{t("noEngineTitle")}</b> {t("noEngineText")}{" "}
+            <a className="link" href="#plugins">
+              {t("noEngineFix")}
+            </a>
+          </span>
+        </p>
+      )}
       <Slot name="live.banner" className="plugin-banners" />
       <header className="finding">
         <h1>
@@ -125,7 +151,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                 <th className="r">{t("stopCover")}</th>
                 <th className="r">{t("lossAtStop")}</th>
                 <th className="r">{t("hold")}</th>
-                <th>{t("planCol")}</th>
+                {journal.plansOn && <th>{t("planCol")}</th>}
               </tr>
             </thead>
             <tbody>
@@ -148,16 +174,18 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     <td className="r">{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
                     <td className="r">{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
                     <td className="r nowrap">{holdText(now - p.opened_ms, lang)}</td>
+                    {journal.plansOn && (
                     <td className="nowrap">
                       <button type="button" className={hasPlan ? "link" : "link plan-missing"} aria-expanded={planOpen === pid} onClick={() => setPlanOpen(planOpen === pid ? null : pid)}>
                         {hasPlan ? t("planEdit") : t("planWrite")}
                       </button>
                     </td>
+                    )}
                   </tr>
-                  {planOpen === pid && (
+                  {planOpen === pid && journal.plansOn && (
                     <tr className="detail-row">
                       <td colSpan={10}>
-                        <PlanEditor journal={journal} pos={p} maxLoss={v.max_loss} />
+                        <Slot name="live.position" props={{ pos: p, maxLoss: v.max_loss }} />
                       </td>
                     </tr>
                   )}
@@ -169,7 +197,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         )}
       </div>
 
-      <RecentCloses journal={journal} label={label} />
+      <Slot name="live.section" props={{ label, Chart: TripChart }} />
 
       <div className="log-sec scroll-x">
         <h2>{t("openOrders")}</h2>
@@ -218,7 +246,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                   <FlagGlyph size={14} />
                 </span>
                 <div>
-                  <p>{a.text}</p>
+                  <p>{(a.msg_key && a.params && alertText(a.msg_key, a.params, lang)) || a.text}</p>
                   {a.advice && (
                     <div className="advice">
                       <IconInsight />

@@ -1,19 +1,18 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { api, errorText, type Account, type RuleSettings, type Session } from "./api";
+import { api, errorText, type Account, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
-import { CustomRules } from "./CustomRules";
 import { Live } from "./Live";
 import { Accounts, ExLogo } from "./Accounts";
-import { FlagGlyph } from "./RuleFlag";
 import { Trades } from "./Trades";
 import { AiPage } from "./Ai";
-import { allZones, browserZone } from "./format";
+import { browserZone } from "./format";
+import "./customrules.css";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 import { Plugins } from "./Plugins";
 import { PluginsProvider, usePlugins } from "./plugins/host";
-import { Slot, usePluginHost, useSlotList } from "@sealpilot/plugin-client/host";
+import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -164,7 +163,8 @@ const placed = (c: { pluginId: string; key: string }) => Object.values(PLACED).s
 function PluginNav({ current, collapsed, onOpen }: { current: { plugin: string; key: string } | null; collapsed: boolean; onOpen: (plugin: string, key: string) => void }) {
   const t = useT();
   const host = usePluginHost();
-  const pages = useSlotList("nav.page").filter((c) => !placed(c));
+  // The rules engine's page is mounted at #rules, in the "watch" group; placed built-ins at their own addresses.
+  const pages = useSlotList("nav.page").filter((c) => !isRulesPage(c) && !placed(c));
   if (pages.length === 0) return null;
   const many = (id: string) => pages.filter((c) => c.pluginId === id).length > 1;
   return (
@@ -341,175 +341,35 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-const RULE_KEYS = ["no_stop", "risk_cap", "open_risk", "add_loser", "long_hold", "crowded", "win_rush", "daily_limit", "loss_cap", "liquidation", "off_list"];
-const NUM_FIELDS: (keyof RuleSettings)[] = [
-  "max_loss_usd",
-  "max_open_risk_mult",
-  "daily_loss_limit_usd",
-  "max_hold_hours",
-  "max_same_direction",
-  "cooldown_after_win_min",
-  "no_stop_grace_min",
-  "remind_min",
-];
+/** The rules page of the running rules engine (`rules.*`, slot nav.page key "rules"). */
+const isRulesPage = (c: Contribution) => c.key === "rules" && c.pluginId.startsWith("rules.");
 
-function tzName(m: number): string {
-  const sign = m < 0 ? "−" : "+";
-  const a = Math.abs(m);
-  return `UTC${sign}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
-}
-
-const browserTz = browserZone();
-
+/** #rules: the rules engine's page (rules.core by default), then the plugins' settings cards (rules.custom's
+ * custom rules, iPhone Health). With no engine on, the page says so. */
 function Rules() {
   const t = useT();
-  const [r, setR] = useState<RuleSettings | null>(null);
-  const [watch, setWatch] = useState("");
-  const [msg, setMsgText] = useState("");
-  const [msgOk, setMsgOk] = useState(false);
-  const setMsg = (m: string, ok = false) => {
-    setMsgText(m);
-    setMsgOk(ok);
-  };
-  const [report, setReport] = useState("");
-  useEffect(() => {
-    api<RuleSettings>("GET", "/settings/rules").then((v) => {
-      setR(v);
-      setWatch(v.watchlist.join(", "));
-    }, (e) => setMsg(errorText(e)));
-  }, []);
-  if (!r) return msg ? <p className="error">{msg}</p> : null;
-  const preview = () => api<{ text: string }>("GET", "/report").then((v) => setReport(v.text), (e) => setMsg(errorText(e)));
-  const sendReport = () =>
-    api<{ text: string; delivered: number }>("POST", "/report").then(
-      (v) => {
-        setReport(v.text);
-        setMsg(t("reportSent", { n: v.delivered }), true);
-      },
-      (e) => setMsg(errorText(e)),
-    );
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg("");
-    try {
-      const watchlist = watch.split(/[,\s，]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
-      const v = await api<RuleSettings>("PUT", "/settings/rules", { ...r, watchlist });
-      setR(v);
-      setMsg(t("saved"), true);
-    } catch (err) {
-      setMsg(errorText(err));
-    }
-  };
+  const { loaded } = usePlugins();
+  const pages = useSlotList("nav.page").filter(isRulesPage);
+  if (!loaded) return null;
   return (
     <section>
-      <h2>{t("rulesTitle")}</h2>
-      <p className="muted">{t("rulesIntro")}</p>
-      <button
-        type="button"
-        className="secondary coach-entry"
-        onClick={() => {
-          sessionStorage.setItem("sealpilot.aiTab", "rules");
-          window.location.hash = "ai";
-        }}
-      >
-        <IconSpark />
-        {t("aiCoachEntry")}
-      </button>
-      <form className="stack" onSubmit={save}>
-        <div className="card">
-          <div className="toggles">
-            {RULE_KEYS.map((k) => (
-              <label key={k} className="toggle-row">
-                <span className="rule-name">
-                  <FlagGlyph />
-                  {t(`r_${k}`)}
-                </span>
-                <input type="checkbox" className="switch" checked={!!r.enabled[k]} onChange={(e) => setR({ ...r, enabled: { ...r.enabled, [k]: e.target.checked } })} />
-              </label>
-            ))}
-          </div>
-        </div>
-        <div className="card">
-          <div className="grid">
-            {NUM_FIELDS.map((k) => (
-              <label key={k}>
-                {t(`f_${k}`)}
-                <input type="number" step="any" min="0" value={r[k] as number} onChange={(e) => setR({ ...r, [k]: Number(e.target.value) })} />
-              </label>
-            ))}
-            <label className="wide">
-              {t("f_watchlist")}
-              <input value={watch} onChange={(e) => setWatch(e.target.value)} />
-            </label>
-          </div>
-        </div>
-        <div className="card">
-          <h3>{t("monitorTitle")}</h3>
-          <div className="grid">
-            <label>
-              {t("f_tz")}
-              <select value={r.tz_name ?? ""} onChange={(e) => setR({ ...r, tz_name: e.target.value, tz_source: "manual" })}>
-                {!r.tz_name && <option value="">{tzName(r.tz_offset_min)}</option>}
-                {allZones(r.tz_name, browserTz).map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t("f_alert_lang")}
-              <select value={r.alert_lang} onChange={(e) => setR({ ...r, alert_lang: e.target.value as "en" | "zh" })}>
-                <option value="en">English</option>
-                <option value="zh">中文</option>
-              </select>
-            </label>
-            <p className="muted small wide tz-now">
-              {t("tzNow", { tz: tzName(r.tz_offset_min), zone: r.tz_name ?? "—", src: t(`tzSrc_${r.tz_source}`) })}
-              {r.tz_source === "manual" && r.tz_name !== browserTz && (
-                <>
-                  {" "}
-                  <button type="button" className="link" onClick={() => setR({ ...r, tz_name: browserTz, tz_source: "browser" })}>
-                    {t("useBrowserTz", { tz: browserTz })}
-                  </button>
-                </>
-              )}
+      {pages.length > 0 ? (
+        <Slot name="nav.page" filter={(c) => c === pages[0]} />
+      ) : (
+        <>
+          <h2>{t("rulesTitle")}</h2>
+          <div className="card no-engine" role="alert">
+            <p>
+              <b>{t("noEngineTitle")}</b> {t("noEngineRules")}
             </p>
+            <a className="link" href="#plugins">
+              {t("noEngineFix")}
+            </a>
           </div>
-          <label className="toggle-row">
-            <span>{t("f_note_prompts")}</span>
-            <input type="checkbox" className="switch" checked={r.note_prompts} onChange={(e) => setR({ ...r, note_prompts: e.target.checked })} />
-          </label>
-          <label className="toggle-row">
-            <span>{t("f_push_orders")}</span>
-            <input type="checkbox" className="switch" checked={r.push_orders} onChange={(e) => setR({ ...r, push_orders: e.target.checked })} />
-          </label>
-          <div className="toggle-row">
-            <label className="inline">
-              <span>{t("f_daily_report")}</span>
-              <input type="time" value={r.report_at} onChange={(e) => setR({ ...r, report_at: e.target.value })} disabled={!r.daily_report} />
-            </label>
-            <input type="checkbox" className="switch" aria-label={t("f_daily_report")} checked={r.daily_report} onChange={(e) => setR({ ...r, daily_report: e.target.checked })} />
-          </div>
-          <div className="inline">
-            <button type="button" className="secondary" onClick={preview}>
-              {t("previewReport")}
-            </button>
-            <button type="button" className="secondary" onClick={sendReport}>
-              {t("sendReport")}
-            </button>
-          </div>
-          {report && <pre className="report">{report}</pre>}
-        </div>
-        <div className="savebar">
-          {msg ? <span className={msgOk ? "ok" : "error"}>{msg}</span> : <span />}
-          <button>{t("save")}</button>
-        </div>
-      </form>
-      <CustomRules />
+        </>
+      )}
       {/* The AI plugins' switches ("ai.feature") and the MCP card ("ai.mcp") are on the AI page's settings tab. */}
       <Slot name="settings.section" className="plugin-sections" filter={(c) => !c.key.startsWith("ai.")} />
     </section>
   );
 }
-

@@ -328,6 +328,15 @@ impl Ctx {
     }
 
     fn may_inject<S: ?Sized + Service>(&self) -> bool {
+        // Notes and plans hold the owner's words: plugins read them through `ctx.journal()`, which applies the
+        // grants and masks account labels.
+        if crate::journal::FACADE_ONLY.contains(&S::NAME) {
+            let _ = self.deny(format!(
+                "inject:{} (read it through ctx.journal())",
+                S::NAME
+            ));
+            return false;
+        }
         if !self.manifest().inject.allows(S::NAME) {
             let _ = self.deny(format!("inject:{}", S::NAME));
             return false;
@@ -338,6 +347,26 @@ impl Ctx {
         {
             let _ = self.deny(format!("read:{}", S::NAME));
             return false;
+        }
+        // A service that changes an object (`health.link`) needs `read:` and `write:` on it.
+        if let Some((_, object)) = crate::stores::WRITE_SERVICES
+            .iter()
+            .find(|(kind, _)| *kind == S::NAME)
+        {
+            for p in [
+                Permission::Read {
+                    object: object.to_string(),
+                    accounts: None,
+                },
+                Permission::Write {
+                    object: object.to_string(),
+                },
+            ] {
+                if !self.grants().has(&p) {
+                    let _ = self.deny(p.to_string());
+                    return false;
+                }
+            }
         }
         true
     }
@@ -416,38 +445,42 @@ impl Ctx {
         )
     }
 
-    /// Events that carry trade data need `read:trades`.
+    /// Events that carry trade data need `read:trades`; journal events also need `read:notes` or `read:plans`.
     fn may_hear(&self, name: &str) -> Result<()> {
         if crate::stores::TRADE_EVENTS.contains(&name)
             && crate::stores::trade_scope(self.grants()).is_none()
         {
             return Err(self.deny("read:trades"));
         }
+        if let Some((_, object)) = crate::stores::JOURNAL_EVENTS
+            .iter()
+            .find(|(e, _)| *e == name)
+        {
+            if !self.grants().allows_read(object, None) {
+                return Err(self.deny(format!("read:{object}")));
+            }
+        }
         Ok(())
     }
 
     fn add_listener(&self, name: &str, version: u32, f: crate::bus::ListenerFn) -> Result<()> {
         // A filtered `read:trades` grant hears only its accounts' trade events.
-        let f: crate::bus::ListenerFn = match crate::stores::TRADE_EVENTS
-            .contains(&name)
-            .then(|| crate::stores::trade_scope(self.grants()).flatten())
-            .flatten()
-        {
-            Some(allowed) => Arc::new(move |ctx: Ctx, p: Payload| {
-                let account = p.get_json().and_then(|v| {
-                    v.get("account").map(|a| match a {
-                        Value::Number(n) => n.to_string(),
-                        Value::String(s) => s.clone(),
-                        _ => String::new(),
-                    })
-                });
-                if account.is_some_and(|a| allowed.contains(&a)) {
+        let filtered = crate::stores::TRADE_EVENTS.contains(&name)
+            && crate::stores::trade_scope(self.grants())
+                .flatten()
+                .is_some();
+        let f: crate::bus::ListenerFn = if filtered {
+            let grants = self.grants();
+            let owned: Arc<str> = Arc::from(name);
+            Arc::new(move |ctx: Ctx, p: Payload| {
+                if crate::stores::may_hear(grants, &owned, p.get_json().as_deref()) {
                     f(ctx, p)
                 } else {
                     Box::pin(async {})
                 }
-            }),
-            None => f,
+            })
+        } else {
+            f
         };
         let k = self.kernel()?;
         let id = k.bus.next_id();

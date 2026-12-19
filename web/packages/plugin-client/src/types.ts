@@ -12,6 +12,8 @@ export const SLOTS_V1 = [
   "trade.panel",
   "live.banner",
   "live.action",
+  "live.position",
+  "live.section",
   "settings.section",
   "plugins.detail.section",
   "plugins.detail.badge",
@@ -63,6 +65,11 @@ export interface KernelEvent<P = unknown> {
   seq?: number;
   ts?: number;
   payload: P;
+  /**
+   * Set by the kernel's stream: the plugins that may receive this event (their manifest listens to it and
+   * their grants cover its account). The host delivers it to those plugins only and strips the list.
+   */
+  to?: string[];
 }
 
 export interface ToastOptions {

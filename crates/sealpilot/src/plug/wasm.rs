@@ -249,6 +249,28 @@ async fn register_files(
     .await
 }
 
+/// A package's migrations (`NNNN_name.sql`, with optional `NNNN_name.down.sql`) from its `[storage]
+/// migrations` directory.
+pub fn migrations_of(
+    files: &sp_plugin::spx::Files,
+    m: &Manifest,
+) -> anyhow::Result<Vec<Migration>> {
+    let Some(rel) = &m.migrations else {
+        return Ok(Vec::new());
+    };
+    let prefix = format!("{}/", rel.trim_end_matches('/'));
+    let mut found = Vec::new();
+    for (path, sql) in files.range(prefix.clone()..) {
+        let Some(file) = path.strip_prefix(&prefix) else {
+            break;
+        };
+        if file.ends_with(".sql") && !file.contains('/') {
+            found.push((file, String::from_utf8(sql.clone())?));
+        }
+    }
+    Migration::from_files(found)
+}
+
 /// Registers a verified package from its files (`plugin.toml`, `plugin.wasm`, migrations, `client/`), unpacked
 /// in `dir`. The bytes registered are the verified ones, not re-read from disk.
 pub async fn register_package(
@@ -265,28 +287,7 @@ pub async fn register_package(
         .get(sp_plugin::spx::PLUGIN_WASM)
         .ok_or_else(|| anyhow::anyhow!("plugin.wasm is missing"))?
         .clone();
-    let mut migrations = Vec::new();
-    if let Some(rel) = &m.migrations {
-        let prefix = format!("{}/", rel.trim_end_matches('/'));
-        for (path, sql) in files.range(prefix.clone()..) {
-            let Some(file) = path.strip_prefix(&prefix) else {
-                break;
-            };
-            let Some(stem) = file.strip_suffix(".sql") else {
-                continue;
-            };
-            let (num, name) = stem.split_once('_').unwrap_or((stem, ""));
-            let version: i64 = num
-                .parse()
-                .map_err(|_| anyhow::anyhow!("migration file {file}: expected NNNN_name.sql"))?;
-            migrations.push(Migration::new(
-                version,
-                name,
-                String::from_utf8(sql.clone())?,
-            ));
-        }
-        migrations.sort_by_key(|m| m.version);
-    }
+    let migrations = migrations_of(files, &m)?;
     let client = (m.client_entry.is_some() && files.contains_key(sp_plugin::spx::CLIENT_ENTRY))
         .then(|| sp_plugin::spx::CLIENT_ENTRY.to_string());
     register(

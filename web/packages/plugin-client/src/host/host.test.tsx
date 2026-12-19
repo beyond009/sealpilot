@@ -234,7 +234,12 @@ describe("PluginHost (in-page)", () => {
     await flush();
     expect(f).toHaveBeenCalledTimes(1); // two components, one cached call
     expect([...v.container.querySelectorAll("[data-n]")].map((e) => e.textContent)).toEqual(["1", "1"]);
-    await act(async () => MockEventSource.latest()!.emit("trade.closed@1", { key: "k" }));
+    // Addressed to another plugin, or to nobody: not delivered.
+    await act(async () => MockEventSource.latest()!.emit("trade.closed@1", { key: "x" }, { to: ["acme.other"] }));
+    await act(async () => MockEventSource.latest()!.emit("trade.closed@1", { key: "y" }));
+    await flush();
+    expect(f).toHaveBeenCalledTimes(1);
+    await act(async () => MockEventSource.latest()!.emit("trade.closed@1", { key: "k" }, { to: ["sealpilot.r"] }));
     await flush();
     expect(f).toHaveBeenCalledTimes(2);
     expect(v.container.querySelector("[data-n]")?.textContent).toBe("2");

@@ -14,6 +14,7 @@ use crate::error::{KernelError, Result};
 use crate::permissions::Permission;
 use crate::transport::WireRequest;
 use crate::vault::SecretRef;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Resolves host names. The default uses the system resolver; tests use a fake.
 #[async_trait]
@@ -308,10 +309,8 @@ impl EgressClient {
             };
             match at {
                 SecretPlacement::Bearer => {
-                    secret_headers.push(sensitive(
-                        "authorization",
-                        format!("Bearer {}", text()?).as_bytes(),
-                    )?);
+                    let value = Zeroizing::new(format!("Bearer {}", text()?));
+                    secret_headers.push(sensitive("authorization", value.as_bytes())?);
                 }
                 SecretPlacement::Header(h) => {
                     secret_headers.push(sensitive(&h, text()?.as_bytes())?);
@@ -329,14 +328,7 @@ impl EgressClient {
                     req.url = place_in_path(&req.url, text()?)?;
                 }
                 SecretPlacement::JsonField(field) => {
-                    let mut obj: serde_json::Map<String, serde_json::Value> = match &req.body {
-                        None => serde_json::Map::new(),
-                        Some(b) => serde_json::from_slice(b).map_err(|_| {
-                            KernelError::EgressRefused("the body is not a JSON object".into())
-                        })?,
-                    };
-                    obj.insert(field, serde_json::Value::from(text()?));
-                    req.body = Some(serde_json::to_vec(&obj)?);
+                    req.body = Some(json_with_secret(req.body.as_deref(), &field, text()?)?);
                 }
                 SecretPlacement::WebPush { vapid, contact } => {
                     if !req.url.is_empty() {
@@ -389,7 +381,7 @@ impl EgressClient {
             host: host.clone(),
             addrs,
             headers,
-            body: req.body,
+            body: req.body.map(Zeroizing::new),
             timeout: k.limits.egress_timeout,
             max_response: k.limits.egress_max_response,
         };
@@ -428,9 +420,51 @@ impl EgressClient {
     }
 }
 
+/// The plugin's JSON object body with `field` set to the secret, serialized into one buffer sized up front (so
+/// no reallocation leaves a partial copy behind). The secret's copy inside the JSON value is wiped before
+/// returning, on success and on error; the returned body is wiped when the request is dropped
+/// ([`WireRequest::body`]).
+fn json_with_secret(body: Option<&[u8]>, field: &str, secret: &str) -> Result<Vec<u8>> {
+    let mut obj: serde_json::Map<String, serde_json::Value> = match body {
+        None => serde_json::Map::new(),
+        Some(b) => serde_json::from_slice(b)
+            .map_err(|_| KernelError::EgressRefused("the body is not a JSON object".into()))?,
+    };
+    // Room for the re-serialized body (numbers may grow) and the new field with every byte escaped (\u00XX).
+    let cap = 2 * body.map_or(2, <[u8]>::len) + 6 * (field.len() + secret.len()) + 64;
+    obj.insert(
+        field.to_string(),
+        serde_json::Value::String(secret.to_string()),
+    );
+    let mut out = Vec::with_capacity(cap);
+    let written = serde_json::to_writer(&mut out, &obj);
+    if let Some(serde_json::Value::String(mut s)) = obj.remove(field) {
+        s.zeroize();
+    }
+    if written.is_err() {
+        out.zeroize();
+    }
+    written?;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_secret_is_placed_in_one_buffer() {
+        let secret = "tok\"en\u{1}é";
+        let out = json_with_secret(Some(br#"{"a":1E2,"t":"x"}"#), "token", secret).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["token"], secret);
+        assert_eq!(v["a"], 100.0);
+        // Sized up front: serializing never had to grow (and so free) a buffer holding part of the secret.
+        let cap = 2 * 17 + 6 * ("token".len() + secret.len()) + 64;
+        assert_eq!(out.capacity(), cap);
+        assert!(json_with_secret(Some(b"[1]"), "token", "s").is_err());
+        assert_eq!(json_with_secret(None, "k", "s").unwrap(), br#"{"k":"s"}"#);
+    }
 
     #[test]
     fn ip_filter() {

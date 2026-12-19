@@ -52,8 +52,8 @@ pub use error::{KernelError, Result};
 pub use exchange::{AdapterError, ExchangeAdapter, HistorySync};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
 pub use journal::{
-    AlertQuery, AlertRecord, Journal, JournalStore, LiveView, LiveViewPosition, NoteRecord,
-    StopRecord, StopSource,
+    AlertQuery, AlertRecord, Journal, JournalStatus, JournalStore, LiveView, LiveViewPosition,
+    NoteRecord, NoteStore, PlanRecord, PlanStore, StopRecord, StopSource,
 };
 pub use kernel::{
     system_clock, validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus,
@@ -81,11 +81,14 @@ pub use rules::{RuleEngine, RuleInfo, RuleSet, RULESET_VERSION};
 pub use secret_use::HeldSecret;
 pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInfo, DEFAULT_NAME};
 pub use smtp::{SmtpClient, SmtpRequest, Sourced};
-pub use storage::{check_sql, check_sql_in, Kv, Migration, Namespace, PluginDb, SqlMode};
+pub use storage::{
+    check_sql, check_sql_in, AppliedMigration, Kv, Migration, Namespace, PluginDb, SqlMode,
+};
 pub use stores::{
-    trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore, DailyNote,
-    FillQuery, FillRecord, HealthDayRecord, HealthSend, HealthStore, LivePosition, Locale,
-    TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS, TRADE_EVENTS,
+    may_hear, trade_scope, AccountInfo, AccountStore, Accounts, CheckinRecord, CheckinStore,
+    DailyNote, FillQuery, FillRecord, HealthDayRecord, HealthLink, HealthLinkState, HealthSend,
+    HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord, JOURNAL_EVENTS,
+    MAX_ROWS, TRADE_EVENTS, WRITE_SERVICES,
 };
 pub use trade_write::{SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
 pub use transport::{

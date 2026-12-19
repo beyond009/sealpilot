@@ -154,6 +154,13 @@ pub struct RuleBroken {
     /// owner's language. Account labels in it are masked (additive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
+    /// The message as a translation key (for `rules.core`, the message type: `no_stop`, `risk_cap`, …), so the
+    /// browser and the notifications render it in the reader's language (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg_key: Option<String>,
+    /// The key's parameters (labels masked) (additive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<serde_json::Value>,
 }
 impl Event for RuleBroken {
     const NAME: &'static str = "rule.broken";
@@ -193,6 +200,41 @@ pub struct HealthDay {
 }
 impl Event for HealthDay {
     const NAME: &'static str = "health.day";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `note.saved@1` (durable): the owner saved, changed or cleared the note on a closed trade (`journal.notes`).
+/// Read the note through [`Journal::notes`](crate::Journal::notes); listening needs `read:trades` and
+/// `read:notes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteSaved {
+    pub account: i64,
+    /// The trip key.
+    pub key: String,
+    /// The note was cleared (nothing written any more).
+    #[serde(default)]
+    pub removed: bool,
+}
+impl Event for NoteSaved {
+    const NAME: &'static str = "note.saved";
+    const VERSION: u32 = 1;
+    const DURABLE: bool = true;
+}
+
+/// `plan.saved@1` (durable): the owner saved, changed or cleared the plan of an open position
+/// (`journal.plans`). Listening needs `read:trades` and `read:plans`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanSaved {
+    pub account: i64,
+    pub base: String,
+    pub dir: Dir,
+    pub opened_ms: i64,
+    #[serde(default)]
+    pub removed: bool,
+}
+impl Event for PlanSaved {
+    const NAME: &'static str = "plan.saved";
     const VERSION: u32 = 1;
     const DURABLE: bool = true;
 }

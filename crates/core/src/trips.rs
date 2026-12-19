@@ -22,12 +22,7 @@ pub enum PosSide {
     Short,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Dir {
-    Long,
-    Short,
-}
+pub use sealpilot_rules::Dir;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fill {

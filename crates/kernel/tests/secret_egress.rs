@@ -21,7 +21,7 @@ fn holder(id: &str, extra: &str, slot: Arc<Mutex<Option<Ctx>>>) -> Box<dyn Plugi
     })
 }
 
-const NET: &str = "[permissions]\nnet = [\"api.example.com\", \"smtp.example.com\"]\n[storage]\nadopt = [\"channels\"]";
+const NET: &str = "[permissions]\nnet = [\"api.example.com\", \"smtp.example.com\"]\n[storage]\nadopt = [\"channels\"]\n[secrets]\nfields = [\"password\"]\npublic = [\"smtp_host\", \"smtp_port\", \"username\", \"from\", \"to\"]";
 
 async fn kernel() -> (TestKernel, Ctx) {
     let slot = Arc::new(Mutex::new(None));

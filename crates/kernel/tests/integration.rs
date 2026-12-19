@@ -220,6 +220,92 @@ async fn trade_events_need_read_trades_and_follow_the_filter() {
     assert!(none.lock().unwrap().is_empty());
 }
 
+/// The browser event stream (`Kernel::subscribe` + `Kernel::may_receive`) filters per plugin exactly like
+/// kernel listeners: a filtered grant receives only its accounts' events, no grant receives none, and an
+/// event the manifest does not listen to, or a disabled plugin, receives nothing.
+#[tokio::test]
+async fn tapped_events_follow_each_plugins_grants() {
+    let none = Arc::new(Mutex::new(Vec::new()));
+    let tk = test_kernel()
+        .plugin(listener("acme.all", "\"trades\"", none.clone()))
+        .plugin(listener(
+            "acme.two",
+            "\"trades{accounts=[2]}\"",
+            none.clone(),
+        ))
+        .plugin(listener("acme.none", "", none.clone()))
+        .plugin(listener("acme.off", "\"trades\"", none.clone()))
+        .start()
+        .await
+        .unwrap();
+    tk.settle().await;
+    tk.disable("acme.off").await.unwrap();
+    let mut rx = tk.subscribe();
+    for a in [1, 2] {
+        tk.emit(TradeClosed {
+            account: a,
+            key: format!("k{a}"),
+            trip: trip("k", 5),
+            history_key: None,
+            reported: None,
+        })
+        .await
+        .unwrap();
+    }
+    tk.emit(sealpilot_kernel::events::DayClosed {
+        day: "2026-01-01".into(),
+        tz: "UTC".into(),
+    })
+    .await
+    .unwrap();
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        let ev = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let who: Vec<&str> = [
+            "acme.all",
+            "acme.two",
+            "acme.none",
+            "acme.off",
+            "acme.ghost",
+        ]
+        .into_iter()
+        .filter(|id| tk.may_receive(id, &ev))
+        .collect();
+        got.push((
+            ev.event.clone(),
+            ev.payload["account"].clone(),
+            who.join(","),
+        ));
+    }
+    assert_eq!(
+        got,
+        vec![
+            ("trade.closed".into(), json!(1), "acme.all".into()),
+            ("trade.closed".into(), json!(2), "acme.all,acme.two".into()),
+            // Nobody's manifest listens to day.closed.
+            ("day.closed".into(), Value::Null, String::new()),
+        ]
+    );
+    // A trade event whose payload names no account is withheld from a filtered grant.
+    let bare = sealpilot_kernel::TappedEvent {
+        event: "trade.closed".into(),
+        version: 1,
+        payload: json!({"key": "x"}),
+        seq: None,
+    };
+    assert!(tk.may_receive("acme.all", &bare));
+    assert!(!tk.may_receive("acme.two", &bare));
+    // A string account id matches like a number does.
+    let s = sealpilot_kernel::TappedEvent {
+        payload: json!({"account": "2"}),
+        ..bare
+    };
+    assert!(tk.may_receive("acme.two", &s));
+}
+
 async fn send(app: &Router, uri: &str, body: &str) -> (StatusCode, Value) {
     let res = app
         .clone()

@@ -15,22 +15,6 @@ function trade(account: number, key: string) {
 }
 
 const demo: PluginDemo = {
-  id: "sealpilot.bench",
-  name: { zh: "随机入场对照", en: "Random-entry benchmark" },
-  description: {
-    zh: "把每笔交易和它前后 3 天内同方向、同持仓时长的随机入场相比（OKX 公开 K 线），结果显示在验证期和交易页。",
-    en: "Compares each trade with random entries within 3 days of it, same direction, held as long (public OKX candles). Shown on the trial and trades pages.",
-  },
-  permissions: [
-    { permission: "read:trades", risk: "medium" },
-    { permission: "net:www.okx.com", risk: "high" },
-    { permission: "route:api", risk: "medium" },
-    { permission: "ui:trade.panel", risk: "low" },
-    { permission: "ui:trial.section", risk: "low" },
-  ],
-  ui: ["trade.panel", "trial.section"],
-  remote: ["trade", "request", "status", "pass"],
-  listen: ["trade.closed@1"],
   route(key, _q, b) {
     if (key === "POST /rpc/trade" || key === "POST /rpc/request") return trade(Number(b.account), String(b.key));
     if (key === "POST /rpc/status") return { compared: TRIPS.length, no_prices: 0, queued: 0 };

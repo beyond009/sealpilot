@@ -154,10 +154,16 @@ waterfall = []
 answer = []
 
 [provides]
-services = []                  # ["notify:telegram"]
+services = []                  # ["notify:telegram"]; a bare "notify" means "notify:<own id>:*" only (§7)
 
 [storage]
-migrations = "migrations"      # files NNNN_name.sql, tables must be p_ai_mind_*
+migrations = "migrations"      # files NNNN_name.sql, tables must be p_ai_mind_*; NNNN_name.down.sql undoes one (§11)
+adopt = []                     # existing app tables, official plugins only (§11)
+
+[secrets]                      # with a row-owned adopted table (channels): which fields of the sealed value
+fields = ["bot_token"]         #   the kernel attaches but never hands out, and which the plugin may read;
+public = ["chat_id"]           #   every other field is refused. Public names may not contain token, password,
+                               #   secret, key, webhook, url, auth, cookie, session, credential or private.
 
 [client]
 entry = "client/index.tsx"     # optional browser part
@@ -172,6 +178,7 @@ entry = "client/index.tsx"     # optional browser part
 | `read:accounts` / `read:accounts.labels` | account list / real labels | medium / high |
 | `write:rules` | propose → owner confirms → applied; every change notified and revertible | high |
 | `write:notes` `write:plans` | write journal data | medium |
+| `write:health` | with `read:health`: set up and cut off a health source's link (`health.link`), optionally deleting its days | medium |
 | `secrets:sign:exchange` | kernel signs with the account key (HMAC-SHA256, Ed25519, EIP-712) | high |
 | `secrets:llm` | provider plugins only: the gateway attaches the key | high |
 | `llm:use` | requests through the gateway (privacy filter always on) | medium |
@@ -181,6 +188,13 @@ entry = "client/index.tsx"     # optional browser part
 | `ui:<slot>` | contribute to that slot | low |
 
 There is no `trade:*` permission. The kernel exposes no order API.
+
+A filtered `read:trades{accounts=[..]}` narrows events the same way as reads: a plugin hears `fill`,
+`trade.*` and `rule.broken` only for its accounts, and never one without an account (§6).
+
+Secrets the kernel places into a request (header, URL, path segment, JSON field) live in zeroized buffers: the
+built JSON body and the header value are wiped when the request is dropped, and the transport frees the body
+through the same owner.
 
 ## 6. Events v1
 
@@ -196,10 +210,19 @@ Durable events are marked D.
 | `day.closed@1` (D) | local day, tz | emit |
 | `checkin.saved@1` (D) | day | emit |
 | `health.day@1` (D) | day | emit |
+| `note.saved@1` (D) | account, key, removed (`journal.notes`; listening needs `read:trades` and `read:notes`) | emit |
+| `plan.saved@1` (D) | account, base, dir, opened_ms, removed (`journal.plans`; needs `read:trades` and `read:plans`) | emit |
 | `settings.changed@1` | plugin id | emit |
 | `alert.render@1` | alert text, lang, context | waterfall |
 | `llm.request@1` | messages, tools, purpose, plugin | waterfall (kernel privacy filter fixed last) |
 | `trade.stop_price@1` | account, key, opened_ms | ask (journal 10, plans 20, monitor cover 30) |
+
+Browser parts hear events over one stream per page, `GET /api/kernel/events`. Each event carries
+`to: [plugin ids]`: the enabled plugins with a browser part that listen to it and whose grants cover it, by the
+same check as server-side listeners (`Kernel::may_receive`, `may_hear`). The host gives a plugin only the events
+addressed to it, without the `to` list; an event addressed to nobody is not sent. Account labels are stripped
+before sending, as everywhere else. One stream rather than one per plugin keeps under the browser's
+six-connections-per-host limit.
 
 ## 7. Services v1
 
@@ -209,14 +232,30 @@ Durable events are marked D.
 - `RuleEngine` (`rules.*`): evaluate, `RuleSet@1` schema.
 - `NotifyChannel` (`notify.*`).
 - `LlmProvider` (`llm.*`).
-- `JournalStore` (`journal.notes`).
+- `NoteStore` (kind `notes`, `journal.notes`) and `PlanStore` (kind `plans`, `journal.plans`). Plugins read them only through `Ctx::journal()`, which applies the grants and masks labels; `ctx.get` refuses both kinds. While a journal plugin is off its part of the facade reads as empty and `Journal::status()` says which part is off.
+- `JournalStore` (the app): the stops the monitor saw, the rule settings, the alerts and the live view, until their plugins take them over.
 - `HealthStore` (`health.*`).
+- `HealthLink` (`health.link.*`): a health source's link (state, new token, check, disconnect). Injecting it
+  needs `read:health` and `write:health` (`WRITE_SERVICES`); a denied injection is audited. ai.mind's iPhone
+  Health card reaches it through ai.mind's own routes, not the app's `/api/health`.
+
+A provider names what it provides as `kind:name`. For namespaced kinds (`notify`) a bare kind in
+`[provides] services` allows only `notify:<plugin id>:<name>`, so one channel plugin cannot stand in for
+another's name. Other bare kinds still allow any name.
 
 A seam needs a definition, a provider and a consumer. Without all three, keep it a private function.
 
 ## 8. UI slots v1
 
-`nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+`nav.page`, `ai.tab`, `dashboard.card`, `trade.panel`, `live.banner`, `live.action`, `live.position`, `live.section`, `settings.section`, `plugins.detail.section`, `plugins.detail.badge`, `alert.action`.
+
+Props the page passes (functions reach in-page plugins only; a sandbox frame gets the JSON part):
+
+| slot | where | props |
+|---|---|---|
+| `trade.panel` | an open trade's detail on the trades page; key `detail` sits beside the fills, key `notes` straight under the chart, the rest after it | `account`, `trade` (trip key), `trip` (the trade row) |
+| `live.position` | under an open position's row on the live page, when the owner opens its plan column | `pos` (the live position), `maxLoss` |
+| `live.section` | a section of the live page, after the open positions | `label(account id)`, `Chart` (a trade chart component) |
 
 ## 9. Browser plugin API (`@sealpilot/plugin-client`)
 
@@ -232,6 +271,10 @@ export default definePlugin({
 // ctx: id, slots.register, remote.call(method, args) / useRemote, on(event), t(key), lang, theme,
 //      ui.dialog / ui.toast / ui.open(url), effect(start, stop), invalidate(key)
 ```
+
+A plugin's stylesheet is imported from its client code (`import "./mind.css"`). The bundle adds it to the
+document it runs in as one `<style data-sp-css=<hash>>` at the end of `<head>`, once however many plugins share
+the file. The AI plugins' styles live in their client folders (`plugins/ai-all/client/ai.css` is the shared part).
 
 Two hosts, one API:
 
@@ -281,6 +324,15 @@ Limits:
 - New plugin tables live in the plugin's namespace:
   - each plugin has its own migration sequence in `kernel_plugin_migrations(plugin, version, checksum, applied_at)`;
   - the kernel parses the SQL and refuses statements touching tables outside `p_<id>_`;
+  - at run time a SQLite authorizer confines the plugin to its own tables. It allows the implicit index SQLite
+    makes for a `TEXT PRIMARY KEY` or `UNIQUE` column (exactly `sqlite_autoindex_<own table>_<n>`, on that
+    table), and the reads and writes of `temp.sqlite_temp_master` that `ALTER TABLE` makes; nothing else
+    outside the namespace;
+  - a migration may have a `NNNN_name.down.sql` beside it. It is checked like the up file and stored with the
+    applied migration (`kernel_plugin_migrations.down`);
+  - rolling back to an older version reverts the newer migrations' down scripts, newest first, in one
+    transaction under the plugin's authorizer, with the plugin stopped. If one has no down script, nothing is
+    reverted until the owner confirms that the newer tables stay as they are (the rollback dialog says so);
   - uninstall can drop the plugin's tables.
 
 ## 12. Marketplace
@@ -302,7 +354,8 @@ Limits:
   - two reviewers for high-risk permissions;
   - only the owner merges.
 - **Release**:
-  - CI packs `.spx`;
+  - CI packs `.spx` (at most 16 MiB; the app refuses bigger packages with the same cap, `MAX_SPX_BYTES`, and a
+    test holds it equal to the market's `MAX_SPX_BYTES`);
   - `actions/attest` adds build provenance;
   - the marketplace ed25519 key, held in an environment that needs approval, signs the pack;
   - the GitHub Release is created and `index.json` is updated on Pages.

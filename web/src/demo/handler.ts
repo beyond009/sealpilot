@@ -3,9 +3,8 @@
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
-import { ACCOUNTS, ALERTS, HEALTH, NOW, TRIPS, candles, dashboard, demoHealth, fillsOf, filterTrips, liveView } from "./data";
+import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
-import type { PositionPlan, TagSettings, TripNote } from "../journal";
 
 const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
 
@@ -29,41 +28,6 @@ let rules: RuleSettings = {
   remind_min: 60,
   enabled: { no_stop: true, risk_cap: true, open_risk: true, add_loser: true, long_hold: true, crowded: true, win_rush: true, daily_limit: true, loss_cap: true, liquidation: true, off_list: false },
 };
-// A few notes on recent made-up trades, so the notes part shows something.
-let tripNotes: TripNote[] = TRIPS.slice(0, 40)
-  .filter((_, i) => i % 6 === 1)
-  .map((t, i) => {
-    const off = t.rules.length > 0;
-    return {
-      account_id: t.account_id,
-      key: t.key,
-      note: off
-        ? ["Saw it run and jumped in without a stop. Exactly the trade I keep saying I won't take.", "Down early, added instead of cutting. Waited for it to come back."][i % 2]
-        : ["Clean retest of the range high, stop under the wick, took half at 2R.", ""][i % 2],
-      tags: off ? (i % 2 ? ["addedLoser", "heldTooLong"] : ["chase", "fomo"]) : ["plan", "pullback"],
-      plan: !off,
-      // A planned stop 1% away on the trades marked to plan, so the R figures show.
-      stop: off ? null : Number((t.dir === "long" ? t.entry_px * 0.99 : t.entry_px * 1.01).toPrecision(6)),
-      updated_at: t.closed_ms + 3_600_000,
-    };
-  });
-// A plan on one recent made-up trade, as if written while it was open.
-let plans: PositionPlan[] = TRIPS.slice(0, 12)
-  .filter((t) => t.rules.length === 0)
-  .slice(0, 1)
-  .map((t) => ({
-    account_id: t.account_id,
-    inst: t.inst,
-    base: t.base,
-    dir: t.dir,
-    opened_ms: t.opened_ms,
-    reason: "Range low held twice on the 15m; funding flat. Wrong if it closes back under the range.",
-    stop: Number((t.dir === "long" ? t.entry_px * 0.99 : t.entry_px * 1.01).toPrecision(6)),
-    target: Number((t.dir === "long" ? t.entry_px * 1.02 : t.entry_px * 0.98).toPrecision(6)),
-    updated_at: t.opened_ms + 60_000,
-  }));
-let tagSettings: TagSettings = { tags: ["range fade"], hidden_presets: [] };
-
 let channels: Channel[] = [
   { id: 1, kind: "telegram", label: "My phone (Telegram)", enabled: true },
   { id: 2, kind: "email", label: "Daily report email", enabled: true },
@@ -131,6 +95,13 @@ const env: DemoEnv = {
   },
 };
 
+const JOURNAL_ALIASES: Record<string, string> = {
+  "/trade/notes": "/p/journal.notes/notes",
+  "/journal/tags": "/p/journal.notes/tags",
+  "/journal/tags/rename": "/p/journal.notes/tags/rename",
+  "/plans": "/p/journal.plans/plans",
+};
+
 function tripByQuery(q: URLSearchParams) {
   return TRIPS.find((t) => t.account_id === Number(q.get("account")) && t.key === q.get("key")) ?? TRIPS[0];
 }
@@ -138,7 +109,9 @@ function tripByQuery(q: URLSearchParams) {
 async function route(method: string, path: string, q: URLSearchParams, body: unknown): Promise<unknown> {
   const b = (body ?? {}) as Record<string, unknown>;
   const key = `${method} ${path}`;
-  const plug = pluginRoute(method, path, q, b, env);
+  // The journal plugins' old addresses, as the server keeps them.
+  const alias = JOURNAL_ALIASES[path];
+  const plug = pluginRoute(method, alias ?? path, q, b, env);
   if (plug !== undefined) return plug;
   switch (key) {
     case "GET /session":
@@ -157,15 +130,6 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       const t = TRIPS.find((x) => x.account_id === Number(q.get("account")) && x.inst === q.get("inst") && x.opened_ms === Number(q.get("from")));
       return candles(q.get("base") ?? "BTC", q.get("inst") ?? "", Number(q.get("from")), Number(q.get("to")), t?.entry_px ?? 0, t?.exit_px ?? 0);
     }
-    case "GET /trade/notes":
-      return tripNotes;
-    case "PUT /trade/notes": {
-      const n = b as unknown as TripNote;
-      const rest = tripNotes.filter((x) => !(x.account_id === n.account_id && x.key === n.key));
-      const empty = !n.note?.trim() && !(n.tags ?? []).length && (n.plan ?? null) === null;
-      tripNotes = empty ? rest : [...rest, { ...n, updated_at: Date.now() }];
-      return empty ? null : n;
-    }
     case "GET /trade/observed-stops":
       // Stops "seen" by the monitor on a few recent trades without a written one.
       return TRIPS.slice(0, 30)
@@ -177,29 +141,8 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
           opened_ms: t.opened_ms,
           stop_px: Number((t.dir === "long" ? t.entry_px * 0.985 : t.entry_px * 1.015).toPrecision(6)),
         }));
-    case "GET /plans":
-      return plans;
-    case "PUT /plans": {
-      const p = b as unknown as PositionPlan;
-      const same = (x: PositionPlan) => x.account_id === p.account_id && x.base === p.base && x.dir === p.dir && x.opened_ms === p.opened_ms;
-      const empty = !p.reason?.trim() && !p.stop && !p.target;
-      plans = empty ? plans.filter((x) => !same(x)) : [{ ...p, updated_at: Date.now() }, ...plans.filter((x) => !same(x))];
-      return empty ? null : p;
-    }
     case "PUT /settings/app-url":
       return { kept: false };
-    case "GET /journal/tags":
-      return tagSettings;
-    case "PUT /journal/tags":
-      tagSettings = b as unknown as TagSettings;
-      return tagSettings;
-    case "POST /journal/tags/rename": {
-      const from = String(b.from);
-      const to = String(b.to).trim();
-      tagSettings = { ...tagSettings, tags: tagSettings.tags.map((x) => (x === from ? to : x)) };
-      tripNotes = tripNotes.map((n) => ({ ...n, tags: n.tags.map((x) => (x === from ? to : x)) }));
-      return tagSettings;
-    }
     case "GET /trade/fills":
       return { fills: fillsOf(tripByQuery(q)) };
     case "GET /live":
@@ -273,14 +216,6 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       return { reply: "OK (demo)", ms: 420 };
     case "POST /kernel/llm/models":
       return { models: ["deepseek-chat", "deepseek-reasoner"] };
-    case "GET /health":
-      return demoHealth();
-    case "POST /health/token":
-      HEALTH.on = true;
-      return { token: "sph_demo0000000000000000000000000000" };
-    case "DELETE /health/token":
-      HEALTH.on = false;
-      return { ok: true };
   }
   // Writes on one item: accept the ones that only change this page, refuse the rest politely.
   if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {

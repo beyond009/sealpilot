@@ -84,24 +84,6 @@ export function demoTrial(rules: RuleSettings) {
 }
 
 const demo: PluginDemo = {
-  id: "sealpilot.trial",
-  name: { zh: "验证期", en: "Trial period" },
-  description: {
-    zh: "设定一段验证期：记分卡看规则守住没有、有没有优势；止损是否按时、权益下限提醒、每日报告里的一行。",
-    en: "A trial period: a scorecard of the rules kept and the edge shown, stop timing, an equity-floor alert and a line in the daily report.",
-  },
-  permissions: [
-    { permission: "read:trades", risk: "medium" },
-    { permission: "read:rules", risk: "medium" },
-    { permission: "read:alerts", risk: "medium" },
-    { permission: "read:accounts", risk: "medium" },
-    { permission: "route:api", risk: "medium" },
-    { permission: "ui:nav.page", risk: "low" },
-  ],
-  ui: ["nav.page"],
-  remote: [],
-  listen: ["live.pass@1", "rule.broken@1", "trade.closed@1", "account.event@1"],
-  emit: ["rule.broken@1"],
   route(key, _q, _b, env) {
     if (key === "GET /trial") return demoTrial(env.rules());
     if (key.startsWith("GET /trial/")) return demoTrial(env.rules()).active;

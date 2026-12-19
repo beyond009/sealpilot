@@ -22,7 +22,7 @@ pub const READ_OBJECTS: &[&str] = &[
 ];
 /// Objects that `write:` may name.
 /// `write:trades` is held only by the official plugins in [`crate::TRADE_WRITERS`] (see `trade_write`).
-pub const WRITE_OBJECTS: &[&str] = &["rules", "notes", "plans", "alerts", "trades"];
+pub const WRITE_OBJECTS: &[&str] = &["rules", "notes", "plans", "alerts", "health", "trades"];
 /// UI slots v1 (RFC §8).
 pub const UI_SLOTS: &[&str] = &[
     "nav.page",
@@ -31,6 +31,8 @@ pub const UI_SLOTS: &[&str] = &[
     "trade.panel",
     "live.banner",
     "live.action",
+    "live.position",
+    "live.section",
     "settings.section",
     "plugins.detail.section",
     "plugins.detail.badge",

@@ -21,14 +21,6 @@ function demoPrecedents() {
 
 
 const demo: PluginDemo = {
-  id: "ai.precedent",
-  name: { zh: "AI 前车之鉴", en: "AI: been here before" },
-  description: { zh: "开仓时，SealPilot 找出你历史上最相似的交易；如果它们明显比平时差，就发一条简短提醒，附上你当时写的笔记。", en: "When a position opens, SealPilot finds your most similar past trades; if they went clearly worse than usual, a short note goes out with what you wrote then." },
-  purpose: { zh: "为前车之鉴提醒补一句风险提示", en: "Add one sentence on risk to a precedent note" },
-  permissions: [{ permission: "read:trades", risk: "medium" }, { permission: "read:notes", risk: "medium" }, { permission: "llm:use", risk: "medium" }, { permission: "notify", risk: "medium" }, { permission: "route:api", risk: "low" }, { permission: "ui:ai.tab", risk: "low" }, { permission: "ui:settings.section", risk: "low" }],
-  ui: ["ai.tab", "settings.section"],
-  remote: ["feature", "set_feature"],
-  listen: ["trade.opened@1"],
   feature: "precedent",
   route(key) {
     if (key === "GET /precedents") return { items: demoPrecedents() };

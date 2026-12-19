@@ -185,7 +185,8 @@ export type LiveView = {
   streams: Record<string, boolean>;
 };
 
-export type AlertRow = { id: number; ts: number; rule: string; text: string; advice?: string | null };
+// `text` as it was sent; `msg_key` + `params` (rule.broken's message key) let the page render it in its own language.
+export type AlertRow = { id: number; ts: number; rule: string; text: string; advice?: string | null; msg_key?: string | null; params?: Record<string, unknown> | null };
 
 export type AiProtocol = "openai" | "anthropic" | "gemini";
 export type AiFeatures = { ask: boolean; rule_coach: boolean; precedent: boolean; mind: boolean; trade_review: boolean; daily_note: boolean; weekly_review: boolean; alert_advice: boolean };

@@ -1,0 +1,21 @@
+/* ai.precedent: the 前车之鉴 / Been here before tab.
+   Moved out of web/src/styles.css unchanged; the plugin bundle injects it (bundlePlugin turns a .css import into a
+   <style> element added after the app's stylesheet, once per page). */
+.precedents { display: flex; flex-direction: column; gap: 14px; }
+.prec-intro h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.prec-intro .inline { margin-top: 12px; }
+.prec-intro .prec-list { margin-top: 14px; }
+.prec-head { margin: 6px 0 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+.prec-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.prec-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.prec-card.prec-bad { border-color: color-mix(in srgb, var(--warn, #b7791f) 45%, var(--line)); }
+.prec-card header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.prec-card header .chip { margin-left: auto; }
+.prec-card p { margin: 0; }
+.prec-conds { display: flex; flex-wrap: wrap; gap: 6px; }
+.prec-cond { font-size: 12.5px; padding: 2px 8px; border-radius: 999px; background: var(--card-2); border: 1px solid var(--line); }
+.prec-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.prec-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.prec-stats b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.prec-quote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--line); color: var(--muted); font-size: 13px; }
+.prec-tip { color: var(--text); }

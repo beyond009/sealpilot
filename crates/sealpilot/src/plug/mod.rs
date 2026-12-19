@@ -29,6 +29,7 @@ pub mod install;
 pub mod journal_store;
 pub mod llm;
 pub mod process;
+pub mod rules_sink;
 pub mod stores;
 #[cfg(test)]
 pub mod tests_net;
@@ -116,6 +117,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     // The trial period and the random-entry benchmark.
     sealpilot_plugin_trial::link();
     sealpilot_plugin_bench::link();
+    // The rules engines (rules.core is the default; rules.custom runs the owner's own rules).
+    link_rules();
     let mut cfg = KernelConfig::new(db.clone());
     cfg.include_builtin = true;
     cfg.auth = Arc::new(crate::auth::SessionCheck { db: db.clone() });
@@ -132,6 +135,10 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     // Plugins read the time through the kernel, so they share the app's clock.
     cfg.clock = crate::now_ms;
     let kernel = Kernel::start(cfg).await?;
+    // Before any plugin applies: the Shortcut token the app kept moves into health.ios-shortcut.
+    if let Err(e) = health::migrate_token(db).await {
+        tracing::warn!(error = %e, "iPhone Health token not moved into its plugin");
+    }
     kernel.provide::<dyn sealpilot_kernel::Locale>(
         sealpilot_kernel::DEFAULT_NAME,
         Arc::new(stores::AppLocale { cell: cell.clone() }),
@@ -279,4 +286,24 @@ pub async fn trial_alias(
         Ok(r) => r,
         Err(e) => match e {},
     }
+}
+
+/// Makes sure the rules plugins are linked, so their `BUILTIN` entries exist.
+pub fn link_rules() -> usize {
+    let c: [fn() -> Box<dyn sealpilot_kernel::Plugin>; 2] = [
+        sealpilot_plugin_rules_core::plugin,
+        sealpilot_plugin_rules_custom::plugin,
+    ];
+    std::hint::black_box(c).len()
+}
+
+/// `GET /api/rules/engines`: the running rules engines (plugin ids). Empty: no rule is checked, and the Live
+/// and Rules pages say so.
+pub async fn rule_engines(
+    _: crate::auth::Authed,
+    axum::extract::State(s): axum::extract::State<Arc<AppState>>,
+) -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "active": sealpilot_kernel::rules::active_engines(&s.kernel),
+    }))
 }

@@ -6,8 +6,9 @@
 //!
 //! - which rows belong to which plugin (`channels` rows of `kind = 'telegram'` belong to `notify.telegram`);
 //! - which plain columns the owner may read (`id`, `kind`, `label`, `enabled`, `created_at`);
-//! - the sealed column, and which fields of the sealed JSON are *public* to the owner (a Telegram `chat_id`)
-//!   and which are *secret* (the bot token). Secret fields never reach any plugin: the plugin gets a
+//! - the sealed column. Which fields of the sealed JSON are *public* to the owner (a Telegram `chat_id`) and
+//!   which are *secret* (the bot token) the owning plugin declares in its manifest (`[secrets] fields` and
+//!   `public`, validated by the kernel), so a new channel kind needs no kernel change. Secret fields never reach any plugin: the plugin gets a
 //!   [`SecretRef`] (`adopted/channels/3/bot_token`) and the kernel attaches the value to an egress request,
 //!   an SMTP login or a Web Push message.
 //!
@@ -41,21 +42,13 @@ impl Event for AdoptedChanged {
     const VERSION: u32 = 1;
 }
 
-/// The fields of one channel kind's sealed JSON.
-pub(crate) struct KindFields {
-    pub kind: &'static str,
-    /// Fields the owning plugin may read in plain text.
-    pub public: &'static [&'static str],
-    /// Fields only the kernel reads, to attach them.
-    pub secret: &'static [&'static str],
-}
-
 pub(crate) enum Owner {
     /// Each row belongs to `<prefix><kind column>`; the sealed value is a JSON object read field by field.
+    /// Which fields are public and which are secret is declared by the owning plugin's manifest (`[secrets]`,
+    /// see [`crate::manifest::SecretFields`]), so a new kind needs no kernel change.
     ByKind {
         column: &'static str,
         prefix: &'static str,
-        kinds: &'static [KindFields],
     },
     /// Rows belong to one plugin (all rows, or those whose key is listed); the sealed value is used whole.
     Plugin {
@@ -90,43 +83,6 @@ pub(crate) static CATALOG: &[Rule] = &[
         owner: Owner::ByKind {
             column: "kind",
             prefix: "notify.",
-            kinds: &[
-                KindFields {
-                    kind: "telegram",
-                    public: &["chat_id"],
-                    secret: &["bot_token"],
-                },
-                KindFields {
-                    kind: "discord",
-                    public: &[],
-                    secret: &["webhook_url"],
-                },
-                KindFields {
-                    kind: "wecom",
-                    public: &[],
-                    secret: &["webhook_url"],
-                },
-                KindFields {
-                    kind: "serverchan",
-                    public: &[],
-                    secret: &["send_key"],
-                },
-                KindFields {
-                    kind: "pushplus",
-                    public: &[],
-                    secret: &["token"],
-                },
-                KindFields {
-                    kind: "resend",
-                    public: &["from", "to"],
-                    secret: &["api_key"],
-                },
-                KindFields {
-                    kind: "email",
-                    public: &["smtp_host", "smtp_port", "username", "from", "to"],
-                    secret: &["password"],
-                },
-            ],
         },
     },
     Rule {
@@ -165,9 +121,9 @@ pub(crate) fn check_claim(plugin: &str, table: &str) -> std::result::Result<(), 
         return Err(format!("`{table}` is not an adoptable table"));
     };
     match &r.owner {
-        Owner::ByKind { prefix, kinds, .. } => {
+        Owner::ByKind { prefix, .. } => {
             let kind = plugin.strip_prefix(prefix).unwrap_or("");
-            if kinds.iter().any(|k| k.kind == kind) {
+            if valid_kind(kind) {
                 Ok(())
             } else {
                 Err(format!(
@@ -178,6 +134,20 @@ pub(crate) fn check_claim(plugin: &str, table: &str) -> std::result::Result<(), 
         Owner::Plugin { id, .. } if *id == plugin => Ok(()),
         Owner::Plugin { id, .. } => Err(format!("`{table}` is adopted by {id} only")),
     }
+}
+
+/// A kind value a `<prefix><kind>` plugin owns rows of: one plain lower-case word (no dots).
+fn valid_kind(kind: &str) -> bool {
+    !kind.is_empty()
+        && kind.len() <= 32
+        && kind
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// Does `table` hand out rows by kind, field by field (so the owner must declare `[secrets]`)?
+pub(crate) fn by_kind(table: &str) -> bool {
+    matches!(rule(table).map(|r| &r.owner), Some(Owner::ByKind { .. }))
 }
 
 /// The `[storage] adopt` entries the plugin's SQL may name: all but the catalog tables, which are only ever
@@ -280,11 +250,7 @@ async fn access(ctx: &Ctx, a: &AdoptedRef<'_>) -> Result<Access> {
     }
     let k = ctx.kernel()?;
     match &a.rule.owner {
-        Owner::ByKind {
-            column,
-            prefix,
-            kinds,
-        } => {
+        Owner::ByKind { column, prefix } => {
             let sql = format!("SELECT {column} FROM {table} WHERE {} = ?", a.rule.key);
             let kind: Option<String> = bind_key(sqlx::query(&sql), a.rule, a.key)
                 .fetch_optional(&k.pool)
@@ -296,12 +262,12 @@ async fn access(ctx: &Ctx, a: &AdoptedRef<'_>) -> Result<Access> {
             if format!("{prefix}{kind}") != ctx.id() {
                 return Err(ctx.deny(format!("adopt:{table}:{kind}")));
             }
-            let Some(spec) = kinds.iter().find(|s| s.kind == kind) else {
+            let Some(spec) = &ctx.manifest().secret_fields else {
                 return Err(ctx.deny(format!("adopt:{table}:{kind}")));
             };
             match a.field {
-                Some(f) if spec.public.contains(&f) => Ok(Access::Public),
-                Some(f) if spec.secret.contains(&f) => Ok(Access::Secret),
+                Some(f) if spec.public.iter().any(|p| p == f) => Ok(Access::Public),
+                Some(f) if spec.fields.iter().any(|p| p == f) => Ok(Access::Secret),
                 _ => Err(ctx.deny(format!("adopt:{table}:{kind}:field"))),
             }
         }
@@ -458,18 +424,14 @@ impl Adopted {
     /// Every public field of a row.
     pub async fn public_fields(&self, key: &str) -> Result<Map<String, Value>> {
         let mut out = Map::new();
-        let Owner::ByKind { prefix, kinds, .. } = &self.rule.owner else {
+        let Owner::ByKind { .. } = &self.rule.owner else {
             return Ok(out);
         };
-        let kind = self.ctx.id().strip_prefix(prefix).unwrap_or("");
-        let Some(spec) = kinds.iter().find(|s| s.kind == kind) else {
+        let Some(spec) = &self.ctx.manifest().secret_fields else {
             return Ok(out);
         };
-        for f in spec.public {
-            out.insert(
-                (*f).to_string(),
-                Value::from(self.public_field(key, f).await?),
-            );
+        for f in &spec.public {
+            out.insert(f.clone(), Value::from(self.public_field(key, f).await?));
         }
         Ok(out)
     }
@@ -477,14 +439,18 @@ impl Adopted {
     /// The names of the public and secret fields of this plugin's rows.
     pub fn fields(&self) -> (Vec<&'static str>, Vec<&'static str>) {
         match &self.rule.owner {
-            Owner::ByKind { prefix, kinds, .. } => {
-                let kind = self.ctx.id().strip_prefix(prefix).unwrap_or("");
-                kinds
-                    .iter()
-                    .find(|s| s.kind == kind)
-                    .map(|s| (s.public.to_vec(), s.secret.to_vec()))
-                    .unwrap_or_default()
-            }
+            Owner::ByKind { .. } => self
+                .ctx
+                .manifest()
+                .secret_fields
+                .as_ref()
+                .map(|s| {
+                    (
+                        s.public.iter().map(String::as_str).collect(),
+                        s.fields.iter().map(String::as_str).collect(),
+                    )
+                })
+                .unwrap_or_default(),
             Owner::Plugin { .. } => (Vec::new(), Vec::new()),
         }
     }
@@ -595,7 +561,10 @@ mod tests {
     fn claims() {
         assert!(check_claim("notify.telegram", "channels").is_ok());
         assert!(check_claim("notify.email", "channels").is_ok());
-        assert!(check_claim("notify.sms", "channels").is_err());
+        // A new kind needs no kernel change: its fields come from its manifest's [secrets].
+        assert!(check_claim("notify.sms", "channels").is_ok());
+        assert!(check_claim("notify.", "channels").is_err());
+        assert!(check_claim("notify.a.b", "channels").is_err());
         assert!(check_claim("acme.telegram", "channels").is_err());
         assert!(check_claim("notify.webpush", "push_subscriptions").is_ok());
         assert!(check_claim("notify.telegram", "push_subscriptions").is_err());

@@ -56,14 +56,22 @@ another kind's rows. So the kernel now does it:
 - A secret URL cannot be pointed at another host. `Url` and `PathSegment` are placed before the `net` check, so
   the final host must be on the manifest's list.
 
-## Known limits
+## Known limits, and how they were closed (branch plug-harden)
 
-- The catalog of adoptable shared tables (and each kind's public and secret fields) is kernel code, not
-  manifest data. A new channel kind needs a kernel change. This is deliberate: a plugin must not be able to
-  declare which fields are secret.
-- The SQLite authorizer refuses the implicit `sqlite_autoindex_*` of `TEXT PRIMARY KEY` / `UNIQUE` in plugin
-  tables, because that name lacks the plugin prefix. The plugins use `INTEGER PRIMARY KEY`. This should be
-  fixed in the authorizer separately.
-- JSON field values in requests (`JsonField`) and lettre's credentials are not zeroized after use.
-- `[provides] services = ["notify"]` lets an official plugin provide any `notify:` name. Only official
-  plugins declare it today.
+- *Was:* the catalog of adoptable tables listed each kind's public and secret fields in kernel code, so a new
+  channel kind needed a kernel change. *Now:* the kernel keeps only the table rules (`channels` by `kind`,
+  `push_subscriptions` and the `vapid` row whole). The fields come from the manifest's `[secrets]`
+  (`fields`, `public`), which the kernel validates: required with a row-owned adoption and only then, names
+  `[a-z][a-z0-9_]{0,63}`, no overlap, and no public name with a secret-like part (token, password, key, url,
+  ...). A field in neither list is refused. Only `notify.<kind>` (an official id) may claim `kind='<kind>'`,
+  so a plugin can only describe its own rows.
+- *Was:* the SQLite authorizer refused the implicit `sqlite_autoindex_*` of `TEXT PRIMARY KEY` / `UNIQUE`.
+  *Now:* allowed when the name is exactly `sqlite_autoindex_<table>_<n>` and the table is the plugin's own;
+  a plugin cannot create an index by that name itself (SQLite reserves it). `ALTER TABLE` on own tables
+  works too (temp schema reads/updates are allowed).
+- *Was:* `JsonField` values and the bearer header were not zeroized. *Now:* the body is built in one
+  preallocated buffer, the secret string is wiped out of the parsed value, and the body and header are
+  `Zeroizing`; reqwest owns the body through `Bytes::from_owner`, so the buffer is wiped when it is freed.
+  lettre's credentials are still lettre's own `String`s.
+- *Was:* `[provides] services = ["notify"]` let an official plugin provide any `notify:` name. *Now:* it
+  allows only `notify:<plugin id>:<name>`.

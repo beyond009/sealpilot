@@ -18,9 +18,7 @@ use sealpilot_kernel::exchange::{
     AccountView, CloseResult, ExchangeAccount, ExchangeAdapter, HistoryBatch, HistoryCursor,
     KeyCheck, StreamEvent,
 };
-use sealpilot_kernel::journal::{
-    AlertQuery, AlertRecord, JournalStore, LiveView, NoteRecord, StopRecord,
-};
+use sealpilot_kernel::journal::{AlertQuery, AlertRecord, JournalStore, LiveView, StopRecord};
 use sealpilot_kernel::testing::{test_kernel, Reply, TestKernel};
 use sealpilot_kernel::{
     AccountInfo, AccountStore, FillQuery, FillRecord, LivePosition, PluginState, ReportSection,
@@ -106,9 +104,6 @@ impl AccountStore for App {
 
 #[async_trait]
 impl JournalStore for App {
-    async fn notes(&self) -> Result<Vec<NoteRecord>> {
-        Ok(Vec::new())
-    }
     async fn stops(&self) -> Result<Vec<StopRecord>> {
         Ok(Vec::new())
     }
@@ -339,6 +334,8 @@ async fn trial_routes_events_report_and_bench() {
         alert_key: Some(k1.clone()),
         ts: Some(t0),
         detail: None,
+        msg_key: None,
+        params: None,
     })
     .await
     .unwrap();
@@ -390,6 +387,8 @@ async fn trial_routes_events_report_and_bench() {
     assert_eq!(floor["detail"]["type"], "equity_floor");
     assert_eq!(floor["detail"]["floor"], 500.0);
     assert_eq!(floor["detail"]["equity"], 400.0);
+    assert_eq!(floor["msg_key"], "equity_floor");
+    assert_eq!(floor["params"], json!({"equity": 400.0, "floor": 500.0}));
 
     // The daily report's line.
     let sections = tk.services_of::<dyn ReportSection>();

@@ -1,0 +1,36 @@
+/* ai.mind: the state-of-mind tab, the calm-down card and chat, the check-in and the iPhone Health card.
+   Moved out of web/src/styles.css unchanged; the plugin bundle injects it (bundlePlugin turns a .css import into a
+   <style> element added after the app's stylesheet, once per page). */
+.mind { display: flex; flex-direction: column; gap: 14px; }
+.mind h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.calm-card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.calm-card p { margin: 0; }
+.calm-card > div { flex: 1 1 280px; text-align: left; }
+.mind .table-wrap { overflow-x: auto; max-width: 100%; }
+.calm-card.rough { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--card)); }
+.chat.calm { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.checkin { display: flex; flex-direction: column; gap: 12px; }
+.checkin p { margin: 0; }
+.scale { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 12px; }
+.scale-label { font-weight: 600; font-size: 14px; }
+.scale-row { display: flex; align-items: center; gap: 6px; }
+.scale-row button { width: 36px; height: 32px; padding: 0; border-radius: 8px; background: var(--card-2); color: var(--muted); border: 1px solid var(--line); font-weight: 600; }
+.scale-row button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mind-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mind-tags .tag { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--card-2); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+.mind-tags .tag.on { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.mind-tags .tag-input { width: 110px; height: 30px; border-radius: 999px; padding: 0 12px; }
+.mind-note { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 11px; resize: vertical; }
+.mind-table td:first-child { white-space: nowrap; }
+.mind-safety { margin: 0; }
+.health p { margin: 0; }
+.health-hint { margin: -4px 0 0 76px; }
+@media (max-width: 720px) { .health-hint { margin-left: 0; } }
+.health-setup { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+.health-setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.copy-field { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.copy-field code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
+.health-last { display: flex; flex-direction: column; gap: 6px; }
+.health-figs { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
+.health-figs b { font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .scale { grid-template-columns: minmax(0, 1fr); gap: 6px; } }

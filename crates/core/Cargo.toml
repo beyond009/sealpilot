@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
+sealpilot-rules = { path = "../../plugins/rules-core/engine" }
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -1,6 +1,7 @@
 // Made-up trading history for the public demo. Deterministic (seeded), so every visitor sees the
 // same numbers; nothing here comes from a real account.
 import type { Account, AlertRow, Dashboard, FillView, Group, LiveView, Summary, TripRow } from "../api";
+import { alertText } from "../alertText";
 
 function mulberry32(seed: number) {
   return () => {
@@ -294,13 +295,19 @@ export function liveView(): LiveView {
   };
 }
 
+/** A made-up alert as the server stores it: the message key and parameters, and the text as sent (English). */
+function alert(id: number, ts: number, rule: string, msg_key: string, params: Record<string, unknown>, advice: string | null): AlertRow {
+  return { id, ts, rule, msg_key, params, advice, text: alertText(msg_key, params, "en") ?? "" };
+}
+const SOL_SHORT = { account: "Binance futures", inst: "SOLUSDT", base: "SOL", dir: "short", qty: 30, entry: 182.6, upl: -82.2 };
+
 export const ALERTS: AlertRow[] = [
-  { id: 6, ts: NOW - 0.4 * H, rule: "no_stop", text: "SOL short on Binance futures has no stop loss (opened 26 h ago).", advice: "You held this short through two higher highs. Put the stop above yesterday's high (about 1.5% away), or cut half now." },
-  { id: 5, ts: NOW - 3 * H, rule: "add_loser", text: "Added to a losing SOL short: average entry moved 0.6% against you.", advice: null },
-  { id: 4, ts: NOW - 21 * H, rule: "win_rush", text: "New BTC long 2.1× the usual size, 12 minutes after a winning trade.", advice: "Your trades right after a win have lost money on average. Size back to normal before the next entry." },
-  { id: 3, ts: NOW - 2.2 * DAY, rule: "long_hold", text: "ETH long held for 49 h (limit 48 h).", advice: null },
-  { id: 2, ts: NOW - 4 * DAY, rule: "loss_cap", text: "Closed DOGE long lost 84 (limit 50).", advice: null },
-  { id: 1, ts: NOW - 6 * DAY, rule: "daily_limit", text: "Daily loss limit reached (−152 of 150). New trades today break the rule.", advice: null },
+  alert(6, NOW - 0.4 * H, "no_stop", "no_stop", { pos: SOL_SHORT, covered: 0, age_ms: 26 * H }, "You held this short through two higher highs. Put the stop above yesterday's high (about 1.5% away), or cut half now."),
+  alert(5, NOW - 3 * H, "add_loser", "add_loser", { pos: SOL_SHORT, from: 20, to: 30, upl_before: -41.5 }, null),
+  alert(4, NOW - 21 * H, "win_rush", "win_rush", { pos: { account: "OKX main", inst: "BTC-USDT-SWAP", base: "BTC", dir: "long", qty: 0.12, entry: 97350, upl: 0 }, after_ms: 12 * 60_000, size: 11682, win_size: 5560 }, "Your trades right after a win have lost money on average. Size back to normal before the next entry."),
+  alert(3, NOW - 2.2 * DAY, "long_hold", "long_hold", { pos: { account: "OKX main", inst: "ETH-USDT-SWAP", base: "ETH", dir: "long", qty: 1.5, entry: 3412.5, upl: 38.4 }, age_ms: 49 * H, limit_h: 48 }, null),
+  alert(2, NOW - 4 * DAY, "loss_cap", "loss_cap", { trip: { account: "Binance futures", inst: "DOGEUSDT", dir: "long", held_ms: 5.2 * H }, pnl: -84, limit: 50 }, null),
+  alert(1, NOW - 6 * DAY, "daily_limit", "daily_limit", { day_pnl: -152, limit: 150 }, null),
 ];
 
 /** Whether the demo's iPhone Health is connected (the AI page's Health card turns it off and on). */

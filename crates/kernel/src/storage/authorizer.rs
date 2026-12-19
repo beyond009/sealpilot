@@ -132,6 +132,30 @@ fn lower(s: Option<&str>) -> Option<String> {
     s.map(str::to_ascii_lowercase)
 }
 
+/// Is `index` the implicit index SQLite makes for a `PRIMARY KEY` (other than an INTEGER rowid alias) or
+/// `UNIQUE` constraint of `table`, and is `table` the plugin's own? SQLite names those
+/// `sqlite_autoindex_<table>_<n>` and asks the authorizer about them while it runs `CREATE TABLE` (and
+/// `ALTER TABLE`). Only the exact name for the exact table passes: the table in the name must be the table the
+/// index is on, it must be in the plugin's namespace, and `<n>` must be a number. A plugin cannot create an
+/// index with this name itself: SQLite reserves `sqlite_` names, and the static check refuses names outside the
+/// prefix.
+fn own_autoindex(ns: &Namespace, index: Option<&str>, table: Option<&str>) -> bool {
+    let (Some(index), Some(table)) = (lower(index), lower(table)) else {
+        return false;
+    };
+    let Some(rest) = index.strip_prefix("sqlite_autoindex_") else {
+        return false;
+    };
+    let Some((t, n)) = rest.rsplit_once('_') else {
+        return false;
+    };
+    t == table
+        && ns.owns(&table)
+        && !n.is_empty()
+        && n.len() <= 6
+        && n.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub(crate) fn plugin_allows(
     ns: &Namespace,
     action: c_int,
@@ -150,18 +174,36 @@ pub(crate) fn plugin_allows(
         )
     };
     let main_db = |db: Option<&str>| db.is_none_or(|d| d == "main");
+    // ALTER TABLE ... DROP COLUMN / RENAME also read and rewrite the temp schema's catalogue for objects that
+    // refer to the table. A plugin connection has no temp objects (CREATE TEMP is refused), so this reveals and
+    // changes nothing; the static check keeps plugins from naming the catalogue themselves.
+    let temp_catalogue = |n: Option<&str>, db: Option<&str>| {
+        db == Some("temp")
+            && matches!(
+                lower(n).as_deref(),
+                Some("sqlite_temp_master" | "sqlite_temp_schema")
+            )
+    };
     match action {
         ffi::SQLITE_SELECT | ffi::SQLITE_RECURSIVE => true,
+        ffi::SQLITE_READ | ffi::SQLITE_UPDATE if temp_catalogue(a1, a3) => true,
         ffi::SQLITE_READ | ffi::SQLITE_INSERT | ffi::SQLITE_UPDATE | ffi::SQLITE_DELETE => {
-            main_db(a3) && (own(a1) || adopted(a1) || internal(a1))
+            main_db(a3)
+                && (own(a1)
+                    || adopted(a1)
+                    || internal(a1)
+                    || (action == ffi::SQLITE_READ
+                        && a1.zip(a2).is_some_and(|(t, c)| ns.reads_parent_key(t, c))))
         }
         ffi::SQLITE_CREATE_TABLE
         | ffi::SQLITE_DROP_TABLE
         | ffi::SQLITE_CREATE_VIEW
         | ffi::SQLITE_DROP_VIEW => main_db(a3) && own(a1),
-        ffi::SQLITE_CREATE_INDEX | ffi::SQLITE_DROP_INDEX => main_db(a3) && own(a1) && own(a2),
+        ffi::SQLITE_CREATE_INDEX | ffi::SQLITE_DROP_INDEX => {
+            main_db(a3) && own(a2) && (own(a1) || own_autoindex(ns, a1, a2))
+        }
         // CREATE INDEX asks for REINDEX of the new index.
-        ffi::SQLITE_REINDEX => main_db(a3) && own(a1),
+        ffi::SQLITE_REINDEX => main_db(a3) && (own(a1) || own_autoindex(ns, a1, a2)),
         // ALTER TABLE: database name, then table name.
         ffi::SQLITE_ALTER_TABLE => main_db(a1) && own(a2),
         ffi::SQLITE_FUNCTION => !matches!(
@@ -232,6 +274,84 @@ mod tests {
             ffi::SQLITE_CREATE_INDEX,
             Some("p_a_b__i"),
             Some("health_days"),
+            Some("main")
+        ));
+    }
+
+    #[test]
+    fn foreign_key_parents_of_adopted_tables() {
+        let read = |ns: &Namespace, t: &str, c: &str| {
+            super::plugin_allows(ns, ffi::SQLITE_READ, Some(t), Some(c), Some("main"))
+        };
+        let notes = Namespace::new(P, &["trip_notes".to_string()]);
+        assert!(read(&notes, "accounts", "id"), "the FK check of trip_notes");
+        assert!(!read(&notes, "accounts", "label"));
+        assert!(!read(&notes, "accounts", "secret"));
+        assert!(!super::plugin_allows(
+            &notes,
+            ffi::SQLITE_UPDATE,
+            Some("accounts"),
+            Some("id"),
+            Some("main")
+        ));
+        let other = Namespace::new(P, &["health_days".to_string()]);
+        assert!(!read(&other, "accounts", "id"));
+    }
+
+    #[test]
+    fn temp_catalogue_for_alter_table_only() {
+        let t = |a, n| plugin_allows(P, a, Some(n), None, Some("temp"));
+        assert!(t(ffi::SQLITE_READ, "sqlite_temp_master"));
+        assert!(!t(ffi::SQLITE_INSERT, "sqlite_temp_master"));
+        assert!(t(ffi::SQLITE_UPDATE, "sqlite_temp_master"));
+        assert!(!t(ffi::SQLITE_DELETE, "sqlite_temp_master"));
+        assert!(!t(ffi::SQLITE_READ, "p_a_b__t"));
+        assert!(!plugin_allows(
+            P,
+            ffi::SQLITE_READ,
+            Some("sqlite_temp_master"),
+            None,
+            Some("main")
+        ));
+    }
+
+    #[test]
+    fn autoindexes_of_own_tables_only() {
+        let ns = Namespace::new(P, &["health_days".to_string()]);
+        let ok = |i: &str, t: &str| {
+            super::plugin_allows(
+                &ns,
+                ffi::SQLITE_CREATE_INDEX,
+                Some(i),
+                Some(t),
+                Some("main"),
+            )
+        };
+        assert!(ok("sqlite_autoindex_p_a_b__t_1", "p_a_b__t"));
+        assert!(ok("sqlite_autoindex_p_a_b__t_12", "p_a_b__t"));
+        assert!(ok("SQLITE_AUTOINDEX_P_A_B__T_2", "p_a_b__T"));
+        assert!(ok("sqlite_autoindex_p_a_b__t_x_1", "p_a_b__t_x"));
+        // Another table's name, a foreign or adopted table, a missing or odd number, another database.
+        assert!(!ok("sqlite_autoindex_p_a_b__u_1", "p_a_b__t"));
+        assert!(!ok("sqlite_autoindex_trades_1", "trades"));
+        assert!(!ok("sqlite_autoindex_health_days_1", "health_days"));
+        assert!(!ok("sqlite_autoindex_p_a_b__t_", "p_a_b__t"));
+        assert!(!ok("sqlite_autoindex_p_a_b__t_1x", "p_a_b__t"));
+        assert!(!ok("sqlite_autoindex_p_a_b__t", "p_a_b__t"));
+        assert!(!ok("sqlite_autoindex_p_a_b__t_1", "trades"));
+        assert!(!ok("sqlite_autoindexp_a_b__t_1", "p_a_b__t"));
+        assert!(!super::plugin_allows(
+            &ns,
+            ffi::SQLITE_CREATE_INDEX,
+            Some("sqlite_autoindex_p_a_b__t_1"),
+            Some("p_a_b__t"),
+            Some("temp")
+        ));
+        assert!(super::plugin_allows(
+            &ns,
+            ffi::SQLITE_REINDEX,
+            Some("sqlite_autoindex_p_a_b__t_1"),
+            Some("p_a_b__t"),
             Some("main")
         ));
     }
