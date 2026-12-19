@@ -6,6 +6,8 @@ import { rich } from "./rich";
 import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { TradeDetail, useAiView } from "./Ai";
+import { isReviewed, noteId, useJournal } from "./journal";
+import { TradeNotes, useTagLabel } from "./TradeNotes";
 
 const RULES = ["loss_cap", "long_hold", "add_loser", "crowded", "win_rush", "daily_limit", "liquidation", "off_list"];
 type SortKey = "closed_ms" | "net" | "hold";
@@ -22,6 +24,10 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const [err, setErr] = useState("");
   const [search, setSearch] = useState("");
   const [rule, setRule] = useState("");
+  // Notes filter: "", "written", "unwritten", "plan_yes", "plan_no" or "tag:<tag>".
+  const [noted, setNoted] = useState("");
+  const journal = useJournal();
+  const tagLabel = useTagLabel();
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "closed_ms", desc: true });
   // A long history renders a page at a time; any filter or sort change starts again at the top.
   const [limit, setLimit] = useState(PAGE);
@@ -29,21 +35,39 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [ai] = useAiView();
   const reviewOn = !!ai?.settings.enabled && !!ai.settings.features.trade_review;
-  useEffect(() => setLimit(PAGE), [view, search, rule, sort]);
+  useEffect(() => setLimit(PAGE), [view, search, rule, noted, sort]);
   useEffect(() => {
     api<TripRow[]>("GET", `/trips?${viewQuery(view)}`).then(setRows, (e) => setErr(errorText(e)));
   }, [view]);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
   const shown = useMemo(() => {
     const q = search.trim().toUpperCase();
+    const notes = journal.notes;
+    const matchesNote = (r: TripRow) => {
+      const n = notes.get(noteId(r.account_id, r.key));
+      if (!noted) return true;
+      if (noted === "written") return isReviewed(n);
+      if (noted === "unwritten") return !isReviewed(n);
+      if (noted === "plan_yes") return n?.plan === true;
+      if (noted === "plan_no") return n?.plan === false;
+      return !!n?.tags.includes(noted.slice(4));
+    };
+    // The search box also finds words in a note and tags ("#fomo").
+    const searchNote = (r: TripRow) => {
+      const n = notes.get(noteId(r.account_id, r.key));
+      if (!n) return false;
+      const hay = `${n.note} ${n.tags.map((x) => `#${x} #${tagLabel(x)}`).join(" ")}`.toUpperCase();
+      return hay.includes(q);
+    };
     const out = (rows ?? []).filter(
       (r) =>
-        (!q || r.inst.toUpperCase().includes(q)) &&
-        (rule === "" || (rule === "none" ? r.rules.length === 0 : rule === "any" ? r.rules.length > 0 : r.rules.includes(rule))),
+        (!q || r.inst.toUpperCase().includes(q) || searchNote(r)) &&
+        (rule === "" || (rule === "none" ? r.rules.length === 0 : rule === "any" ? r.rules.length > 0 : r.rules.includes(rule))) &&
+        matchesNote(r),
     );
     const val = (r: TripRow) => (sort.key === "hold" ? r.closed_ms - r.opened_ms : r[sort.key]);
     return out.sort((a, b) => (sort.desc ? val(b) - val(a) : val(a) - val(b)));
-  }, [rows, search, rule, sort]);
+  }, [rows, search, rule, noted, sort, journal.notes]);
   if (err) return <p className="error">{err}</p>;
   const head = (key: SortKey, text: string) => (
     <th className="r sortable" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
@@ -56,6 +80,14 @@ export function Trades({ accounts }: { accounts: Account[] }) {
   const total = shown.reduce((s, r) => s + r.net, 0);
   const broken = shown.filter((r) => r.rules.length > 0);
   const brokenNet = broken.reduce((s, r) => s + r.net, 0);
+  // Followed the plan or not, as the user marked it: how many and what they made.
+  const byPlan = (v: boolean) => {
+    const xs = shown.filter((r) => journal.notes.get(noteId(r.account_id, r.key))?.plan === v);
+    return { n: xs.length, net: xs.reduce((s, r) => s + r.net, 0) };
+  };
+  const planYes = byPlan(true);
+  const planNo = byPlan(false);
+  const usedTags = [...new Set([...journal.shownTags, ...[...journal.notes.values()].flatMap((n) => n.tags)])];
   return (
     <section className="log">
       <ViewFilters view={view} setView={setView} accounts={accounts} />
@@ -65,10 +97,20 @@ export function Trades({ accounts }: { accounts: Account[] }) {
           {broken.length > 0 &&
             rich(t("find_trades_broken"), { b: <b className="fig">{String(broken.length)}</b>, bnet: <b className={`fig ${tone(brokenNet)}`}>{money(brokenNet)}</b> })}
         </h1>
+        {planYes.n + planNo.n > 0 && (
+          <p className="plan-line">
+            {rich(t("notesPlanLine"), {
+              yn: <b className="fig">{String(planYes.n)}</b>,
+              ynet: <b className="fig">{money(planYes.net)}</b>,
+              nn: <b className="fig">{String(planNo.n)}</b>,
+              nnet: <b className="fig">{money(planNo.net)}</b>,
+            })}
+          </p>
+        )}
         <p className="finding-sub">{t("clickForChart")}</p>
       </header>
       <div className="filters">
-        <input placeholder={t("search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder={t("notesSearch")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={rule} onChange={(e) => setRule(e.target.value)}>
           <option value="">{t("rule")}: —</option>
           <option value="any">{t("anyRule")}</option>
@@ -79,7 +121,18 @@ export function Trades({ accounts }: { accounts: Account[] }) {
             </option>
           ))}
         </select>
-        
+        <select value={noted} onChange={(e) => setNoted(e.target.value)} aria-label={t("notesFilter")}>
+          <option value="">{t("notesFilter")}: —</option>
+          <option value="written">{t("notesWritten")}</option>
+          <option value="unwritten">{t("notesUnwritten")}</option>
+          <option value="plan_yes">{t("notesPlanYes")}</option>
+          <option value="plan_no">{t("notesPlanNo")}</option>
+          {usedTags.map((x) => (
+            <option key={x} value={`tag:${x}`}>
+              #{tagLabel(x)}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="card scroll table-card">
         <table>
@@ -106,6 +159,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
           <tbody>
             {shown.slice(0, limit).map((r) => {
               const id = `${r.account_id}-${r.key}`;
+              const n = journal.notes.get(noteId(r.account_id, r.key));
               return (
               <Fragment key={id}>
               <tr className={open === id ? "trip-row open" : "trip-row"} onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id}>
@@ -115,6 +169,12 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                 </td>
                 <td className="nowrap" title={r.inst}>
                   {r.base} <span className="muted small">{label(r.account_id)}</span>
+                  {n?.note.trim() ? (
+                    <span className="note-mark" title={n.note.slice(0, 200)} aria-label={t("notesHasNote")}>
+                      ✎
+                    </span>
+                  ) : null}
+                  {n && n.tags.length > 0 ? <span className="trip-tags">{n.tags.map((x) => `#${tagLabel(x)}`).join(" ")}</span> : null}
                 </td>
                 <td className="nowrap">
                   <span className={`dir-pill dir-${r.dir}`}>{t(r.dir)}</span>
@@ -152,9 +212,12 @@ export function Trades({ accounts }: { accounts: Account[] }) {
                       tradeKey={r.key}
                       reviewOn={reviewOn}
                       chart={(marks) => (
-                        <Suspense fallback={<p className="muted small">…</p>}>
-                          <TradeChart trip={r} marks={marks} />
-                        </Suspense>
+                        <>
+                          <Suspense fallback={<p className="muted small">…</p>}>
+                            <TradeChart trip={r} marks={marks} />
+                          </Suspense>
+                          <TradeNotes journal={journal} account={r.account_id} tradeKey={r.key} />
+                        </>
                       )}
                     />
                   </td>

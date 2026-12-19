@@ -1,0 +1,28 @@
+/* Trade notes: calm, writing first. Figures stay quiet; no colour on money here. */
+.notes { display: flex; flex-direction: column; gap: 10px; margin: 14px 4px 4px; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.notes-head { display: flex; align-items: baseline; gap: 12px; }
+.notes h4 { margin: 0; font-size: 14px; }
+.notes-state { font-size: 12.5px; color: var(--muted); }
+.notes-state.failed { color: var(--neg); }
+.plan-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
+.plan-choice span { margin-right: 4px; }
+.notes button[aria-pressed]:where(:not(.ch button)) { height: 28px; padding: 0 11px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  background: transparent; color: var(--muted); border: 1px solid var(--line); }
+.notes button[aria-pressed]:hover:not(:disabled) { filter: none; color: var(--text); border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
+.notes button[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.tag-manager button.off { text-decoration: line-through; opacity: 0.7; }
+.note-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.add-tag input { height: 28px; width: 130px; padding: 0 10px; font-size: 13px; border-radius: 999px; }
+.notes button.manage-tags { font-size: 13px; font-weight: 500; color: var(--muted); }
+.notes textarea { font: inherit; font-size: 14.5px; line-height: 1.55; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); padding: 10px 12px; resize: vertical; min-height: 96px; }
+.notes textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.tag-manager { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius-sm); }
+.tag-manager p { margin: 0; }
+.own-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.own-tags li, .own-tags form { display: flex; align-items: center; gap: 4px; }
+.own-tags input { height: 28px; width: 160px; font-size: 13px; }
+/* In the trade list: the trade's tags under the instrument, and a quiet mark for a written note. */
+.trip-tags { display: block; color: var(--muted); font-size: 12px; max-width: 16em; white-space: normal; line-height: 1.4; }
+.note-mark { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.plan-line { color: var(--muted); font-size: 14px; }
