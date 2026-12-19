@@ -55,7 +55,8 @@ pub use journal::{
     StopRecord, StopSource,
 };
 pub use kernel::{
-    validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent,
+    system_now_ms, validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus,
+    TappedEvent,
 };
 pub use legacy::LegacySetting;
 pub use llm::{

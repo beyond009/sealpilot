@@ -66,6 +66,8 @@ pub async fn start(dir: &std::path::Path, mock_url: &str) -> Arc<AppState> {
     ] {
         *base = mock_url.to_string();
     }
+    // The exchange plugins reach the exchanges through the kernel's egress: send their hosts to the mock.
+    state.plug.exchange_mock.set(mock_url.to_string()).unwrap();
     crate::plug::ready(&state).await;
     state
 }
@@ -118,8 +120,17 @@ pub async fn login(h: &Harness) -> String {
 
 /// Wait until no account sync is running (syncs are spawned by adding accounts and by the monitor).
 pub async fn wait_syncs(h: &Harness) {
+    let sync = h
+        .state
+        .kernel
+        .service::<dyn sealpilot_kernel::exchange::HistorySync>()
+        .expect("sync.history runs");
     for _ in 0..6000 {
-        if h.state.syncing.lock().unwrap().is_empty() {
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM accounts")
+            .fetch_all(&h.state.db)
+            .await
+            .unwrap();
+        if ids.iter().all(|id| !sync.running(*id).0) {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

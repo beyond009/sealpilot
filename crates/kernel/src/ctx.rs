@@ -601,6 +601,13 @@ impl Ctx {
         EgressClient::new(self.clone())
     }
 
+    /// The app's clock, ms since the epoch (fixed in tests). Use it instead of the system time.
+    pub fn now_ms(&self) -> i64 {
+        self.kernel()
+            .map(|k| k.now_ms())
+            .unwrap_or_else(|_| crate::kernel::system_now_ms())
+    }
+
     /// WebSocket egress with the same rules as [`Ctx::http`] (`wss://` to `net:` hosts only).
     pub fn ws(&self) -> crate::ws::WsClient {
         crate::ws::WsClient::new(self.clone())

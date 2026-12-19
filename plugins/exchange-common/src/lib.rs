@@ -36,13 +36,6 @@ mod history;
 
 const DAY: i64 = 86_400_000;
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 // ------------------------------------------------------------------------------------------------- errors
 
 fn kernel_err(e: anyhow::Error) -> ExchangeError {

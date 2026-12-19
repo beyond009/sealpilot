@@ -105,6 +105,9 @@ pub struct Plug {
     pub install: install::Installer,
     /// Process plugins (developer mode).
     pub process: process::Processes,
+    /// Tests: where exchange requests go (see `tests_net`).
+    #[cfg(test)]
+    pub exchange_mock: tests_net::ExchangeMock,
 }
 
 /// Starts the kernel on the app database, with the app's backends. Plugins start later, in [`ready`].
@@ -126,7 +129,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     cfg.labels = labels.clone();
     cfg.resolver = Arc::new(SystemResolver);
     #[cfg(test)]
-    tests_net::install(&mut cfg);
+    let exchange_mock = tests_net::install(&mut cfg);
+    cfg.clock = Arc::new(crate::now_ms);
     cfg.trades = Some(Arc::new(stores::AppTrades { cell: cell.clone() }));
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
     cfg.trade_writer = Some(Arc::new(trade_writer::AppTradeWriter { db: db.clone() }));
@@ -154,6 +158,8 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
             wasm,
             install,
             process,
+            #[cfg(test)]
+            exchange_mock,
         },
     ))
 }

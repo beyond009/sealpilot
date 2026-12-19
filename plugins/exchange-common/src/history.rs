@@ -31,7 +31,7 @@ pub(crate) async fn history(
     let now = if cur.now_ms > 0 {
         cur.now_ms
     } else {
-        crate::now_ms()
+        ad.ctx.now_ms()
     };
     match ad.exchange {
         Exchange::Okx => {

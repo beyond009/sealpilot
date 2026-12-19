@@ -139,6 +139,16 @@ pub struct KernelConfig {
     /// The app's trade storage, write side; `sync.history` writes through `Ctx::trade_writer`
     /// (`write:trades`).
     pub trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
+    /// The app's clock, ms since the epoch (`Ctx::now_ms`). Tests fix it.
+    pub clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+/// The system clock, ms since the epoch.
+pub fn system_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 impl KernelConfig {
@@ -163,6 +173,7 @@ impl KernelConfig {
             journal: None,
             ws: Arc::new(crate::ws::TungsteniteWs),
             trade_writer: None,
+            clock: Arc::new(system_now_ms),
         }
     }
 }
@@ -255,6 +266,7 @@ pub struct Kernel {
     pub(crate) journal: Option<Arc<dyn crate::journal::JournalStore>>,
     pub(crate) ws: Arc<dyn crate::ws::WsTransport>,
     pub(crate) trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
+    pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     reconcile: Arc<Notify>,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
@@ -301,6 +313,7 @@ impl Kernel {
             journal: cfg.journal,
             ws: cfg.ws,
             trade_writer: cfg.trade_writer,
+            clock: cfg.clock,
             reconcile: Arc::new(Notify::new()),
             tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),
@@ -882,6 +895,11 @@ impl Kernel {
     /// The default provider of a service, for the app.
     pub fn service<S: ?Sized + Service>(&self) -> Option<Arc<S>> {
         self.services.get::<S>()
+    }
+
+    /// The app's clock (see `KernelConfig::clock`).
+    pub fn now_ms(&self) -> i64 {
+        (self.clock)()
     }
 
     pub fn services(&self) -> Vec<ServiceInfo> {

@@ -39,13 +39,6 @@ pub const SYNCED_KINDS: &[&str] = &[
     "hyperliquid",
 ];
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -108,7 +101,9 @@ impl Syncer {
         let w = self.ctx.trade_writer();
         let source = source_of(&a.kind);
         let mut cursor = w.cursor(id, source).await?;
-        cursor.now_ms = now_ms();
+        if cursor.now_ms == 0 {
+            cursor.now_ms = self.ctx.now_ms();
+        }
         let batch = ad.history(&a, &cursor).await?;
         let new = w.insert_fills(id, &batch.fills).await?;
         w.insert_income(id, &batch.income).await?;
@@ -185,7 +180,7 @@ impl Syncer {
                 id,
                 &SyncStatus {
                     error,
-                    at_ms: now_ms(),
+                    at_ms: self.ctx.now_ms(),
                 },
             )
             .await?;
@@ -205,7 +200,7 @@ impl Syncer {
             anyhow::bail!("only Binance futures accounts have history downloads");
         }
         let ad = self.adapter(&a)?;
-        let mut end = now_ms();
+        let mut end = self.ctx.now_ms();
         loop {
             let start = (end - YEAR + 1).max(BINANCE_FUTURES_START);
             if end <= BINANCE_FUTURES_START {
@@ -244,7 +239,7 @@ impl Syncer {
                     kind: kind.into(),
                     start_ms: start,
                     end_ms: end,
-                    requested_at: now_ms(),
+                    requested_at: self.ctx.now_ms(),
                     ..Default::default()
                 };
                 match ad.history_file_request(a, kind, start, end).await {
@@ -341,7 +336,7 @@ impl HistorySync for Service {
                         kind: "note".into(),
                         status: "stopped".into(),
                         message: Some(format!("{e:#}")),
-                        requested_at: now_ms(),
+                        requested_at: s.ctx.now_ms(),
                         ..Default::default()
                     })
                     .await;
