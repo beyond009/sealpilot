@@ -20,6 +20,8 @@ url = "2"
 toml = "0.8"
 sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortcut" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
+sealpilot-plugin-exchange-all = { path = "../../plugins/exchange-all" }
+sealpilot-plugin-sync-history = { path = "../../plugins/sync-history" }
 async-trait.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 anyhow.workspace = true

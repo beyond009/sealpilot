@@ -33,6 +33,25 @@ pub struct SyncStatus {
     pub at_ms: i64,
 }
 
+/// A Binance history file request (`history_jobs`). Binance allows only a few requests a month, so each is
+/// recorded before waiting and resumed after a restart.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HistoryJob {
+    /// Assigned by the store.
+    pub id: i64,
+    pub account: i64,
+    /// `trade`, `income`, or `note` (a message about the download as a whole).
+    pub kind: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub download_id: Option<String>,
+    /// `waiting`, `done`, `failed`, `stopped`.
+    pub status: String,
+    pub rows: Option<i64>,
+    pub message: Option<String>,
+    pub requested_at: i64,
+}
+
 /// The app's trade storage, write side. Unfiltered; plugins go through [`TradeWrites`].
 #[async_trait]
 pub trait TradeWriter: Send + Sync + 'static {
@@ -61,6 +80,20 @@ pub trait TradeWriter: Send + Sync + 'static {
     async fn set_income_cursor(&self, account: i64, at_ms: i64) -> Result<()>;
     /// Records a sync's outcome on the account.
     async fn set_sync_status(&self, account: i64, status: &SyncStatus) -> Result<()>;
+    /// The account's history file jobs, newest first (at most 50).
+    async fn jobs(&self, account: i64) -> Result<Vec<HistoryJob>>;
+    /// The newest job of this kind covering `start_ms..=end_ms` (within a day) that did not fail.
+    async fn find_job(
+        &self,
+        account: i64,
+        kind: &str,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<Option<HistoryJob>>;
+    /// Records a job; returns its id.
+    async fn add_job(&self, job: &HistoryJob) -> Result<i64>;
+    /// Marks a job done (or another status) with its row count.
+    async fn set_job(&self, id: i64, status: &str, rows: Option<i64>) -> Result<()>;
 }
 
 /// A plugin's write access to trade storage. Every method needs `write:trades` and is audited.
@@ -126,5 +159,25 @@ impl TradeWrites {
     }
     pub async fn set_sync_status(&self, account: i64, status: &SyncStatus) -> Result<()> {
         self.store()?.set_sync_status(account, status).await
+    }
+    pub async fn jobs(&self, account: i64) -> Result<Vec<HistoryJob>> {
+        self.store()?.jobs(account).await
+    }
+    pub async fn find_job(
+        &self,
+        account: i64,
+        kind: &str,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<Option<HistoryJob>> {
+        self.store()?
+            .find_job(account, kind, start_ms, end_ms)
+            .await
+    }
+    pub async fn add_job(&self, job: &HistoryJob) -> Result<i64> {
+        self.store()?.add_job(job).await
+    }
+    pub async fn set_job(&self, id: i64, status: &str, rows: Option<i64>) -> Result<()> {
+        self.store()?.set_job(id, status, rows).await
     }
 }

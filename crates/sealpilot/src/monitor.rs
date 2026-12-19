@@ -322,8 +322,13 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     // A closed trade shows up in the history and dashboard after a sync.
     resync.sort_unstable();
     resync.dedup();
-    for id in resync {
-        sync::spawn_sync(state.clone(), id);
+    if let Some(h) = state
+        .kernel
+        .service::<dyn sealpilot_kernel::exchange::HistorySync>()
+    {
+        for id in resync {
+            h.spawn_sync(id);
+        }
     }
     Ok(())
 }

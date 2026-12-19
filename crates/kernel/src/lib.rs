@@ -84,7 +84,7 @@ pub use stores::{
     FillQuery, FillRecord, HealthDayRecord, HealthSend, HealthStore, LivePosition, Locale,
     TradeQuery, TradeStore, Trades, TripRecord, MAX_ROWS, TRADE_EVENTS,
 };
-pub use trade_write::{SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
+pub use trade_write::{HistoryJob, SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
 };

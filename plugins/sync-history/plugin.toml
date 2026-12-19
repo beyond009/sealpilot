@@ -1,0 +1,22 @@
+id = "sync.history"
+name = { zh = "历史同步", en = "History sync" }
+description = { zh = "每小时从交易所下载成交、资金费和平仓记录，重建交易列表。", en = "Downloads fills, funding and closed positions from the exchanges every hour and rebuilds the trade list." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[inject]
+optional = ["exchange"]
+
+[permissions]
+read = ["accounts"]
+write = ["trades"]
+
+[events]
+emit = ["fill@1"]
+
+[provides]
+services = ["history.sync"]
+

@@ -4000,7 +4000,9 @@ dependencies = [
  "sealpilot-kernel",
  "sealpilot-notify",
  "sealpilot-plugin-ai-all",
+ "sealpilot-plugin-exchange-all",
  "sealpilot-plugin-health-ios-shortcut",
+ "sealpilot-plugin-sync-history",
  "sealpilot-wasm-host",
  "semver",
  "serde",
@@ -4535,6 +4537,20 @@ version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-sync-history"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -32,6 +32,7 @@ pub mod process;
 pub mod stores;
 #[cfg(test)]
 pub mod tests_net;
+pub mod trade_writer;
 pub mod wasm;
 
 use std::path::PathBuf;
@@ -113,6 +114,9 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     labels.refresh(db).await;
     // The model providers, the AI features and the MCP connector (built-ins, registered at link time).
     sealpilot_plugin_ai_all::link();
+    // The exchange adapters and the history sync.
+    sealpilot_plugin_exchange_all::link();
+    std::hint::black_box(sealpilot_plugin_sync_history::plugin as fn() -> _);
     let mut cfg = KernelConfig::new(db.clone());
     cfg.include_builtin = true;
     cfg.auth = Arc::new(crate::auth::SessionCheck { db: db.clone() });
@@ -125,6 +129,7 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     tests_net::install(&mut cfg);
     cfg.trades = Some(Arc::new(stores::AppTrades { cell: cell.clone() }));
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
+    cfg.trade_writer = Some(Arc::new(trade_writer::AppTradeWriter { db: db.clone() }));
     cfg.autostart = false;
     let kernel = Kernel::start(cfg).await?;
     kernel.provide::<dyn sealpilot_kernel::Locale>(

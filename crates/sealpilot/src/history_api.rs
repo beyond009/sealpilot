@@ -13,6 +13,20 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+/// The history sync (`sync.history`), or 503 while it is off.
+fn history_sync(
+    s: &AppState,
+) -> Result<Arc<dyn sealpilot_kernel::exchange::HistorySync>, ApiError> {
+    s.kernel
+        .service::<dyn sealpilot_kernel::exchange::HistorySync>()
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the history sync plugin (sync.history) is off; turn it on under Plugins",
+            )
+        })
+}
+
 async fn account_exists(s: &AppState, id: i64) -> Result<String, ApiError> {
     let kind: Option<String> = sqlx::query_scalar("SELECT account_kind FROM accounts WHERE id = ?")
         .bind(id)
@@ -27,7 +41,7 @@ pub async fn sync_now(
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
     account_exists(&s, id).await?;
-    let started = sync::spawn_sync(s.clone(), id);
+    let started = history_sync(&s)?.spawn_sync(id);
     Ok(Json(json!({"started": started})))
 }
 
@@ -43,28 +57,26 @@ pub async fn start_history_download(
             "history downloads are for Binance futures accounts",
         ));
     }
-    let started = sync::spawn_full_history(s.clone(), id);
+    let started = history_sync(&s)?
+        .spawn_full_history(id)
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(json!({"started": started})))
 }
-
-/// kind, start_ms, end_ms, status, rows, message, requested_at
-type JobRow = (String, i64, i64, String, Option<i64>, Option<String>, i64);
 
 pub async fn history_jobs(
     _: Authed,
     State(s): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    let rows: Vec<JobRow> = sqlx::query_as(
-        "SELECT kind, start_ms, end_ms, status, rows, message, requested_at FROM history_jobs WHERE account_id = ? ORDER BY id DESC LIMIT 50",
-    )
-    .bind(id)
-    .fetch_all(&s.db)
-    .await?;
-    Ok(Json(json!(rows
+    let jobs = history_sync(&s)?
+        .jobs(id)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")))?;
+    Ok(Json(json!(jobs
         .into_iter()
-        .map(|(kind, start, end, status, rows, message, at)| json!({
-            "kind": kind, "start_ms": start, "end_ms": end, "status": status, "rows": rows, "message": message, "requested_at": at,
+        .map(|j| json!({
+            "kind": j.kind, "start_ms": j.start_ms, "end_ms": j.end_ms, "status": j.status, "rows": j.rows,
+            "message": j.message, "requested_at": j.requested_at,
         }))
         .collect::<Vec<_>>())))
 }
@@ -93,7 +105,28 @@ pub async fn import_files(
         all.income.extend(p.income);
         all.skipped_files.extend(p.skipped_files);
     }
-    let (fills, income) = sync::import_parsed(&s, id, &all)
+    let batch = sealpilot_kernel::exchange::HistoryBatch {
+        fills: all
+            .fills
+            .iter()
+            .map(|f| serde_json::from_value(json!(f)))
+            .collect::<Result<_, _>>()
+            .map_err(|_| ApiError::internal())?,
+        income: all
+            .income
+            .iter()
+            .map(|(i, tx)| {
+                serde_json::from_value(json!({
+                    "ts": i.ts, "kind": i.kind, "inst": i.inst, "amount": i.amount, "tx_id": tx,
+                }))
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|_| ApiError::internal())?,
+        source: "fills".into(),
+        ..Default::default()
+    };
+    let (fills, income) = history_sync(&s)?
+        .import(id, batch)
         .await
         .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(

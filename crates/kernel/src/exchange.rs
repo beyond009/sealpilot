@@ -335,6 +335,26 @@ pub trait HistorySync: Send + Sync + 'static {
     fn spawn_sync(&self, account: i64) -> bool;
     /// Is a sync (`.0`) or a full history download (`.1`) running for the account?
     fn running(&self, account: i64) -> (bool, bool);
+
+    /// Starts the full history download in the background (Binance futures: yearly history files, walking
+    /// back until a year has no fills) unless one is running. False when one was running.
+    fn spawn_full_history(&self, account: i64) -> Result<bool> {
+        let _ = account;
+        unsupported("history downloads")
+    }
+
+    /// The account's history download jobs, newest first.
+    async fn jobs(&self, account: i64) -> Result<Vec<crate::trade_write::HistoryJob>> {
+        let _ = account;
+        Ok(Vec::new())
+    }
+
+    /// Stores history the owner imported (parsed by the adapter) and rebuilds the account's trips. Returns
+    /// the numbers of new fills and income rows.
+    async fn import(&self, account: i64, batch: HistoryBatch) -> Result<(usize, usize)> {
+        let _ = (account, batch);
+        unsupported("history import")
+    }
 }
 
 impl Service for dyn HistorySync {

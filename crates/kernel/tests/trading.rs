@@ -255,6 +255,24 @@ impl TradeWriter for MemWriter {
     async fn set_sync_status(&self, _: i64, _: &SyncStatus) -> Result<()> {
         Ok(())
     }
+    async fn jobs(&self, _: i64) -> Result<Vec<sealpilot_kernel::HistoryJob>> {
+        Ok(vec![])
+    }
+    async fn find_job(
+        &self,
+        _: i64,
+        _: &str,
+        _: i64,
+        _: i64,
+    ) -> Result<Option<sealpilot_kernel::HistoryJob>> {
+        Ok(None)
+    }
+    async fn add_job(&self, _: &sealpilot_kernel::HistoryJob) -> Result<i64> {
+        Ok(1)
+    }
+    async fn set_job(&self, _: i64, _: &str, _: Option<i64>) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[tokio::test]

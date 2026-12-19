@@ -43,10 +43,6 @@ pub struct AppState {
     /// One-time token required by the first-run setup; None once an admin exists.
     pub setup_token: Mutex<Option<String>>,
     pub login_failures: Mutex<Vec<Instant>>,
-    /// Accounts with a sync running.
-    pub syncing: std::sync::Mutex<std::collections::HashSet<i64>>,
-    /// Accounts with a Binance history download running.
-    pub history_running: std::sync::Mutex<std::collections::HashSet<i64>>,
     pub monitor: monitor::Monitor,
     /// For browser push requests.
     pub push_http: reqwest::Client,
@@ -257,11 +253,12 @@ async fn main() -> anyhow::Result<()> {
     let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("add-account") {
-        return cli_add_account(&args[1..], new_state(&cfg, db).await?).await;
+        let state = new_state(&cfg, db).await?;
+        plug::ready(&state).await;
+        return cli_add_account(&args[1..], state).await;
     }
     let state = new_state(&cfg, db).await?;
     plug::ready(&state).await;
-    tokio::spawn(sync::scheduler(state.clone()));
     tokio::spawn(monitor::run(state.clone()));
     tokio::spawn(bench::run(state.clone()));
     if !auth::user_exists(&state)
@@ -308,8 +305,6 @@ async fn build_state(
         secure_cookie,
         setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
-        syncing: Default::default(),
-        history_running: Default::default(),
         monitor: Default::default(),
         push_http: Default::default(),
         kernel,
@@ -363,7 +358,11 @@ async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Resul
             None => "IP binding unknown",
         }
     );
-    match sync::sync_account(&state, id).await {
+    let sync = state
+        .kernel
+        .service::<dyn sealpilot_kernel::exchange::HistorySync>()
+        .ok_or_else(|| anyhow::anyhow!("the history sync plugin (sync.history) is off"))?;
+    match sync.sync_now(id).await {
         Ok(()) => {
             let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM trips WHERE account_id = ?")
                 .bind(id)
@@ -382,6 +381,7 @@ async fn shutdown() {
 
 #[cfg(test)]
 mod tests {
+    mod exchange;
     mod plugins;
 
     use super::*;

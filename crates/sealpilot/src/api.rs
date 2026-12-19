@@ -6,7 +6,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use sealpilot_core::RuleSettings;
-use sealpilot_exchange::{Credentials, Exchange, ExchangeError};
+use sealpilot_exchange::{Credentials, Exchange};
+use sealpilot_kernel::exchange::{
+    AdapterError, ExchangeAccount, ExchangeAdapter, HistorySync, KeyCheck,
+};
 use sealpilot_notify::{Channel, ChannelConfig, HttpChannel};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -36,15 +39,18 @@ pub async fn list_accounts(
                 (SELECT COUNT(*) FROM trips t WHERE t.account_id = accounts.id) FROM accounts ORDER BY id")
             .fetch_all(&s.db)
             .await?;
+    let sync = s.kernel.service::<dyn HistorySync>();
+    let running = |id: i64| sync.as_ref().map(|h| h.running(id)).unwrap_or_default();
     Ok(Json(json!(rows
         .into_iter()
+        .filter(|r| r.3 != "pending")
         .map(
             |(id, ex, label, kind, ip, created, sync, sync_error, trades)| json!({
                 "id": id, "exchange": ex, "label": label, "account_kind": kind,
                 "ip_restricted": ip.map(|v| v != 0), "created_at": created, "last_sync_at": sync,
                 "sync_error": sync_error, "trades": trades,
-                "syncing": s.syncing.lock().expect("sync lock").contains(&id),
-                "history_running": s.history_running.lock().expect("history lock").contains(&id),
+                "syncing": running(id).0,
+                "history_running": running(id).1,
             })
         )
         .collect::<Vec<_>>())))
@@ -89,7 +95,9 @@ pub async fn add_account(
     };
     let (id, check) = store_account(&s, ex, label, creds).await?;
     s.plug.labels.refresh(&s.db).await;
-    crate::sync::spawn_sync(s.clone(), id);
+    if let Some(h) = s.kernel.service::<dyn HistorySync>() {
+        h.spawn_sync(id);
+    }
     crate::monitor::kick(&s);
     Ok(Json(json!({
         "id": id, "account_kind": check.account_kind, "ip_restricted": check.ip_restricted,
@@ -103,7 +111,7 @@ pub async fn store_account(
     ex: Exchange,
     label: &str,
     mut creds: Credentials,
-) -> Result<(i64, sealpilot_exchange::KeyCheck), ApiError> {
+) -> Result<(i64, KeyCheck), ApiError> {
     if ex == Exchange::Hyperliquid {
         // An address, not a key: nothing secret is stored and nothing can trade with it.
         creds.key =
@@ -128,33 +136,13 @@ pub async fn store_account(
             json!(["OKX keys need the passphrase"]),
         ));
     }
-    let keys = sealpilot_exchange::LocalKeys {
-        account: 0,
-        creds: creds.clone(),
-    };
-    let check = s
-        .exchange
-        .check_key(ex, &keys)
-        .await
-        .map_err(exchange_error)?;
-    if !check.read_only {
-        return Err(ApiError::with_details(
-            StatusCode::BAD_REQUEST,
-            if ex == Exchange::Hyperliquid {
-                "this address cannot be used"
-            } else {
-                "only read-only keys are accepted"
-            },
-            json!(check.problems),
-        ));
-    }
+    // The key is stored sealed first (as `pending`, which neither the monitor nor the sync reads), so the
+    // exchange adapter can sign with it through the vault; it is removed again if the check fails.
     let plain = serde_json::to_vec(&creds).map_err(|_| ApiError::internal())?;
     let mut tx = s.db.begin().await?;
-    let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, ip_restricted, secret, created_at) VALUES (?, ?, ?, ?, '', ?)")
+    let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, secret, created_at) VALUES (?, ?, 'pending', '', ?)")
         .bind(ex.as_str())
         .bind(label)
-        .bind(&check.account_kind)
-        .bind(check.ip_restricted.map(i64::from))
         .bind(now_ms())
         .execute(&mut *tx)
         .await?
@@ -169,6 +157,34 @@ pub async fn store_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    let checked = check_new_key(s, ex, id).await;
+    let check = match checked {
+        Ok(c) if c.read_only => c,
+        other => {
+            sqlx::query("DELETE FROM accounts WHERE id = ?")
+                .bind(id)
+                .execute(&s.db)
+                .await?;
+            return Err(match other {
+                Ok(c) => ApiError::with_details(
+                    StatusCode::BAD_REQUEST,
+                    if ex == Exchange::Hyperliquid {
+                        "this address cannot be used"
+                    } else {
+                        "only read-only keys are accepted"
+                    },
+                    json!(c.problems),
+                ),
+                Err(e) => e,
+            });
+        }
+    };
+    sqlx::query("UPDATE accounts SET account_kind = ?, ip_restricted = ? WHERE id = ?")
+        .bind(&check.account_kind)
+        .bind(check.ip_restricted.map(i64::from))
+        .bind(id)
+        .execute(&s.db)
+        .await?;
     Ok((id, check))
 }
 
@@ -189,13 +205,45 @@ pub async fn delete_account(
     Ok(Json(json!({"ok": true})))
 }
 
-fn exchange_error(e: ExchangeError) -> ApiError {
+/// The exchange's adapter (`exchange.<name>` plugin), if it runs.
+pub fn adapter(s: &AppState, ex: &str) -> Option<Arc<dyn ExchangeAdapter>> {
+    s.kernel
+        .services_of::<dyn ExchangeAdapter>()
+        .into_iter()
+        .find(|(n, _)| n == ex)
+        .map(|(_, a)| a)
+}
+
+/// Checks a stored key through the exchange's adapter.
+async fn check_new_key(s: &AppState, ex: Exchange, id: i64) -> Result<KeyCheck, ApiError> {
+    let a = adapter(s, ex.as_str()).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!(
+                "the exchange.{} plugin is off; turn it on under Plugins",
+                ex.as_str()
+            ),
+        )
+    })?;
+    a.check_key(&ExchangeAccount {
+        id,
+        exchange: ex.as_str().into(),
+        kind: "pending".into(),
+    })
+    .await
+    .map_err(|e| match e.downcast_ref::<AdapterError>() {
+        Some(e) => exchange_error(e.clone()),
+        None => ApiError::new(StatusCode::BAD_GATEWAY, format!("{e:#}")),
+    })
+}
+
+fn exchange_error(e: AdapterError) -> ApiError {
     match e {
-        ExchangeError::Restricted => ApiError::new(
+        AdapterError::Restricted => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "the exchange blocks this server's location (HTTP 451); run SealPilot on a server in a supported region",
         ),
-        ExchangeError::Refused(m) => ApiError::new(StatusCode::BAD_REQUEST, format!("the exchange refused the key: {m}")),
+        AdapterError::Refused(m) => ApiError::new(StatusCode::BAD_REQUEST, format!("the exchange refused the key: {m}")),
         other => ApiError::new(StatusCode::BAD_GATEWAY, other.to_string()),
     }
 }
