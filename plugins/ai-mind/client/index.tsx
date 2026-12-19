@@ -9,7 +9,7 @@ import { CALM_OPEN, Mind, type MindView } from "./mind";
 function MindTab() {
   const t = useT();
   return (
-    <FeatureTab off={{ title: t("mindIntro"), text: t("mindOff"), wide: true }}>
+    <FeatureTab off={{ title: t("mindIntro"), text: t("mindOff"), icon: "mind" }}>
       <Mind />
     </FeatureTab>
   );

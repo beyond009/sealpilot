@@ -4,6 +4,7 @@ import { definePlugin, usePlugin, useT } from "@sealpilot/plugin-client";
 import { useEffect, useState } from "react";
 import { dateTime } from "../../../web/src/format";
 import { strings } from "./i18n";
+import { AiIcon, ErrorState, Skeleton } from "../../ai-all/client/ui";
 import "./mcp.css";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -21,7 +22,12 @@ function McpCard() {
   useEffect(() => {
     call("settings").then(setV, (e) => setErr(errText(e)));
   }, []);
-  if (!v) return err ? <p className="error">{err}</p> : null;
+  if (!v)
+    return (
+      <div className="card mcp">
+        {err ? <ErrorState text={err} onRetry={() => call("settings").then(setV, (e) => setErr(errText(e)))} /> : <Skeleton lines={3} />}
+      </div>
+    );
   const url = `${location.origin}/mcp`;
   const run = async (f: () => Promise<McpView>) => {
     setErr("");
@@ -45,8 +51,15 @@ function McpCard() {
   };
   return (
     <div className="card mcp">
-      <h3>{t("mcpTitle")}</h3>
-      <p className="muted small">{t("mcpIntro")}</p>
+      <div className="mcp-head">
+        <span className="mcp-icon" aria-hidden="true">
+          <AiIcon name="plug" size={20} />
+        </span>
+        <div>
+          <h3>{t("mcpTitle")}</h3>
+          <p className="muted small">{t("mcpIntro")}</p>
+        </div>
+      </div>
       <label className="toggle-row mcp-toggle">
         <span>
           <strong>{t("mcpEnable")}</strong>

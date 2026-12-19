@@ -15,6 +15,8 @@ import "./ai.css";
 export { api, ApiError, errorText };
 export { dateTime, money, price } from "../../../web/src/format";
 export { Markdown } from "./md";
+export { AiIcon, BusyButton, EmptyState, ErrorState, Skeleton, SkeletonCards, Sparkline, Spinner, useKt } from "./ui";
+import { AiIcon, EmptyState, ErrorState, SkeletonCards, Spinner, useKt } from "./ui";
 
 /** The feature switch and its settings in the owner's AI settings (rpc `feature`). */
 export interface Feature {
@@ -43,30 +45,47 @@ export function openAiTab(tab: string) {
 }
 
 /** What a tab shows while its feature is off: why, and the way to the settings. */
-export function FeatureOff({ title, text, wide }: { title?: string; text: string; wide?: boolean }) {
+export function FeatureOff({ title, text, icon }: { title?: string; text: string; wide?: boolean; icon?: string }) {
   const t = useT();
   return (
-    <div className={wide ? "card precedent-off" : "card"}>
-      {title && <h3>{title}</h3>}
-      <p className="muted">{text}</p>
-      <button className="secondary" onClick={() => openAiTab("settings")}>
-        {t("aiOpenSettings")}
-      </button>
-    </div>
+    <EmptyState
+      icon={icon ?? "sparkle"}
+      title={title}
+      text={text}
+      action={
+        <button className="secondary" onClick={() => openAiTab("settings")}>
+          {t("aiOpenSettings")}
+        </button>
+      }
+    />
   );
 }
 
 /** A tab that shows `children` while the feature is on. */
-export function FeatureTab({ off, children }: { off: { title?: string; text: string; wide?: boolean }; children: ReactNode }) {
+export function FeatureTab({ off, children }: { off: { title?: string; text: string; wide?: boolean; icon?: string }; children: ReactNode }) {
   const f = useFeature();
-  if (!f) return null;
+  if (!f) return <SkeletonCards n={2} />;
   return f.on ? <>{children}</> : <FeatureOff {...off} />;
 }
 
 export interface RowProps {
   connected?: boolean;
   rev?: number;
+  /** Requests in the last 30 days, by feature name (the AI page passes them from its usage). */
+  usage?: Record<string, number>;
 }
+
+/** The icon of each feature's switch row. */
+export const FEATURE_ICONS: Record<string, string> = {
+  ask: "chat",
+  mind: "mind",
+  precedent: "precedent",
+  rule_coach: "coach",
+  trade_review: "review",
+  daily_note: "daily",
+  weekly_review: "weekly",
+  alert_advice: "alert",
+};
 
 /**
  * One feature's switch in the AI settings: the name and what it does, saved as soon as it is switched. `extra`
@@ -76,28 +95,52 @@ export function FeatureRow({
   name,
   connected,
   rev,
+  usage,
   extra,
 }: RowProps & { name: string; extra?: (f: Feature, save: (settings: Record<string, unknown>) => Promise<void>, busy: boolean) => ReactNode }) {
   const t = useT();
+  const kt = useKt();
   const ctx = usePlugin();
   const r = useRemote<Feature>("feature");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(false);
   const [err, setErr] = useState("");
+  const [last, setLast] = useState<{ on?: boolean; settings?: Record<string, unknown> } | null>(null);
   useEffect(() => {
     if (rev) r.refresh();
     // On a new connection only.
   }, [rev]);
   const f = r.data;
-  if (!f) return r.error ? <p className="error">{r.error.message}</p> : null;
+  if (!f)
+    return r.error ? (
+      <div className="ai-feature">
+        <ErrorState compact text={r.error.message} onRetry={() => r.refresh()} />
+      </div>
+    ) : (
+      <div className="ai-feature is-loading">
+        <div className="ai-frow">
+          <span className="ai-frow-icon">
+            <AiIcon name={FEATURE_ICONS[name] ?? "sparkle"} />
+          </span>
+          <span className="ai-frow-text">
+            <strong>{t(`aiF_${name}`)}</strong>
+            <span className="ai-skel-line" style={{ width: "70%", marginTop: 6 }} />
+          </span>
+          <span className="ai-frow-ctl">
+            <Spinner />
+          </span>
+        </div>
+      </div>
+    );
   const set = async (body: { on?: boolean; settings?: Record<string, unknown> }) => {
     setErr("");
     setBusy(true);
+    setLast(body);
     try {
       await ctx.remote.call("set_feature", body);
       ctx.invalidate("feature");
       setNote(true);
-      setTimeout(() => setNote(false), 1500);
+      setTimeout(() => setNote(false), 1600);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -105,20 +148,39 @@ export function FeatureRow({
     }
   };
   const ok = connected !== false;
+  const n = usage?.[name];
+  const id = `ai-f-${name}`;
   return (
-    <div className={ok ? "ai-feature" : "ai-feature off"}>
-      <label className="toggle-row">
-        <span>
+    <div className={["ai-feature", ok ? "" : "off is-disabled", f.on ? "is-on" : "is-off"].filter(Boolean).join(" ")}>
+      <div className="ai-frow">
+        <span className="ai-frow-icon">
+          <AiIcon name={FEATURE_ICONS[name] ?? "sparkle"} />
+        </span>
+        <label className="ai-frow-text" htmlFor={id}>
           <strong>{t(`aiF_${name}`)}</strong>
-          <span className="muted small block">{t(`aiF_${name}_desc`)}</span>
+          <span className="ai-frow-desc">{t(`aiF_${name}_desc`)}</span>
+          {usage && f.on && <span className="ai-frow-meta">{n ? kt("kUsage30", { n }) : kt("kNoUsage")}</span>}
+        </label>
+        <span className="ai-frow-ctl">
+          {busy ? (
+            <Spinner label={kt("kSaving")} />
+          ) : (
+            note && (
+              <span className="ai-saved" role="status">
+                <AiIcon name="check" size={14} />
+                {kt("kSaved")}
+              </span>
+            )
+          )}
+          <input id={id} type="checkbox" role="switch" className="switch" checked={f.on} disabled={!ok || busy} onChange={(e) => set({ on: e.target.checked })} />
         </span>
-        <span className="inline">
-          {note && <span className="ok small">{t("aiAutoSaved")}</span>}
-          <input type="checkbox" className="switch" checked={f.on} disabled={!ok || busy} onChange={(e) => set({ on: e.target.checked })} />
-        </span>
-      </label>
-      {f.on && extra?.(f, (settings) => set({ settings }), busy)}
-      {err && <p className="error">{err}</p>}
+        {f.on && extra && <div className="ai-frow-extra">{extra(f, (settings) => set({ settings }), busy)}</div>}
+        {err && (
+          <div className="ai-frow-err">
+            <ErrorState compact text={err} onRetry={last ? () => set(last) : undefined} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

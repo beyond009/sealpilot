@@ -235,7 +235,9 @@ export function installDemo() {
       }
     }
     // A short delay, so loading states show as they would against a server.
-    await new Promise((r) => setTimeout(r, 120));
+    // Calls that wait on a model take longer, so their spinners and skeletons show too.
+    const slow = /^\/api\/(kernel\/llm\/(test|models)|p\/ai\.coach\/(suggest|apply)|p\/ai\.precedent\/preview|p\/ai\.mind\/checkin)$/.test(url.pathname);
+    await new Promise((r) => setTimeout(r, slow ? 900 : 120));
     try {
       const data = await route(method, url.pathname.slice(4), url.searchParams, body);
       if (data instanceof Ndjson) {

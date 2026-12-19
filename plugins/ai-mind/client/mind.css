@@ -1,36 +1,130 @@
-/* ai.mind: the state-of-mind tab, the calm-down card and chat, the check-in and the iPhone Health card.
-   Moved out of web/src/styles.css unchanged; the plugin bundle injects it (bundlePlugin turns a .css import into a
-   <style> element added after the app's stylesheet, once per page). */
-.mind { display: flex; flex-direction: column; gap: 14px; }
-.mind h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+/* ai.mind: the state-of-mind tab, the calm-down card and chat, the check-in, the two-week trend, how each state
+   went, and the iPhone Health card. The plugin bundle injects it after the app's stylesheet. */
+.mind { display: flex; flex-direction: column; gap: 16px; }
+.mind h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.mind .card { gap: 16px; }
+.mind-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .mind-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Calm-down card. */
 .calm-card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.calm-card p { margin: 0; }
+.calm-card p { margin: 4px 0 0; }
 .calm-card > div { flex: 1 1 280px; text-align: left; }
-.mind .table-wrap { overflow-x: auto; max-width: 100%; }
+.calm-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .calm-card.rough { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--card)); }
 .chat.calm { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
-.checkin { display: flex; flex-direction: column; gap: 12px; }
+.mind .table-wrap { overflow-x: auto; max-width: 100%; }
+
+/* Check-in: each scale is five chips with a face or a level and a word. */
 .checkin p { margin: 0; }
-.scale { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 12px; }
-.scale-label { font-weight: 600; font-size: 14px; }
-.scale-row { display: flex; align-items: center; gap: 6px; }
-.scale-row button { width: 36px; height: 32px; padding: 0; border-radius: 8px; background: var(--card-2); color: var(--muted); border: 1px solid var(--line); font-weight: 600; }
-.scale-row button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.scale { display: flex; flex-direction: column; gap: 8px; }
+.scale-label { font-weight: 600; font-size: 13.5px; color: var(--text); }
+.scale-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.scale-row button:where(:not(.ch button)) { height: auto; min-height: 60px; flex-direction: column; gap: 4px; padding: 8px 4px; border-radius: 10px; white-space: normal;
+  background: var(--card); color: var(--muted); border: 1px solid var(--line); font-weight: 550; font-size: 12px; line-height: 1.2;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s, transform 0.15s; }
+.scale-row button:hover:not(:disabled) { filter: none; color: var(--text); border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
+.scale-row button svg { transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.scale-row button.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--card)); box-shadow: 0 0 0 1px var(--accent); }
+.scale-row button.on svg { transform: scale(1.12); }
+.scale-row button:active:not(:disabled) { transform: scale(0.97); }
+.health-hint { display: flex; align-items: flex-start; gap: 6px; margin: -6px 0 0 !important; }
+.health-hint svg { margin-top: 2px; }
 .mind-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mind-tags .tag { height: 30px; padding: 0 12px; border-radius: 999px; background: var(--card-2); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
-.mind-tags .tag.on { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-.mind-tags .tag-input { width: 110px; height: 30px; border-radius: 999px; padding: 0 12px; }
-.mind-note { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 11px; resize: vertical; }
-.mind-table td:first-child { white-space: nowrap; }
-.mind-safety { margin: 0; }
+.mind-tags .tag:where(:not(.ch button)) { height: 32px; padding: 0 12px; gap: 5px; border-radius: 999px; background: var(--card); color: var(--text); border: 1px solid var(--line); font-weight: 500; font-size: 13.5px; }
+.mind-tags .tag:hover:not(:disabled) { filter: none; border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
+.mind-tags .tag.on { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.mind-tags .tag-input { width: 120px; height: 32px; border-radius: 999px; padding: 0 12px; font-size: 13.5px; }
+.mind-note { font: inherit; font-size: 14px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; resize: vertical; min-height: 64px; }
+.mind-note:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.checkin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.checkin-actions .ai-error { flex: 1 1 240px; }
+.checkin-save { min-width: 140px; transition: background-color 0.25s, filter 0.12s; }
+.checkin-save.is-done { background: var(--ok); }
+.done-check { display: inline-grid; place-items: center; }
+.done-check svg { stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 24; animation: mind-draw 0.4s 0.05s ease-out forwards; }
+.checkin-save.is-done > span:last-child { animation: mind-rise 0.25s ease-out; }
+@keyframes mind-draw { to { stroke-dashoffset: 0; } }
+@keyframes mind-rise { from { opacity: 0; transform: translateY(3px); } }
+.chip .ai-icon { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+
+/* Two-week trend: label, a sparkline on the fixed 1–5 scale, the latest level, the average. */
+.trend-rows { display: flex; flex-direction: column; gap: 4px; }
+.trend-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; column-gap: 12px; padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.trend-label { grid-row: 1 / 3; font-size: 13.5px; font-weight: 600; }
+.trend-spark { grid-row: 1 / 3; width: 100%; height: 34px; }
+.trend-now { display: inline-flex; align-items: center; gap: 4px; justify-self: end; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.trend-now svg { width: 16px; height: 16px; color: var(--muted); }
+.trend-avg { justify-self: end; font-size: 12px; font-variant-numeric: tabular-nums; }
+.trend-stress .ai-spark { color: color-mix(in srgb, var(--neg) 75%, var(--muted)); }
+.trend-sleep .ai-spark { color: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+.trend-axis { display: flex; justify-content: space-between; padding: 2px 0 0 68px; font-size: 11.5px; }
+
+/* Your state and your results: a diverging bar around zero. */
+.insight-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.insight-list li { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(120px, 1.6fr) 84px; grid-template-rows: auto auto; column-gap: 16px; row-gap: 2px; align-items: center; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.insight-name { display: flex; flex-direction: column; min-width: 0; grid-row: 1 / 3; }
+.insight-by { font-size: 12px; color: var(--muted); }
+.insight-name strong { font-size: 14px; font-weight: 600; }
+.insight-bar { position: relative; height: 8px; border-radius: 4px; background: var(--card-2); }
+.insight-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--faint); }
+.insight-bar > span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.insight-bar .neg-bar { background: var(--neg); }
+.insight-bar .pos-bar { background: var(--pos); }
+.insight-net { grid-column: 3; grid-row: 1; text-align: right; font-variant-numeric: tabular-nums; font-size: 15px; font-stretch: var(--cond); }
+.insight-meta { grid-column: 2 / 4; grid-row: 2; font-size: 12px; }
+
+/* iPhone Health: four metric tiles, each with its week. */
 .health p { margin: 0; }
-.health-hint { margin: -4px 0 0 76px; }
-@media (max-width: 720px) { .health-hint { margin-left: 0; } }
+.health-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 16px; flex-wrap: wrap; }
+.health-head > div { flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; }
+.health-head .chip { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.chip-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.health-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.metric { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--card-2) 30%, var(--card)); min-width: 0; }
+.metric-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; font-weight: 550; }
+.metric-head svg { color: var(--accent); }
+.metric-value { display: flex; align-items: baseline; gap: 4px; min-height: 34px; }
+.metric-value b { font-size: 28px; font-weight: 700; font-stretch: var(--cond); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.metric-unit { font-size: 13px; color: var(--muted); }
+.metric-none { font-size: 13px; color: var(--faint); }
+.metric.is-empty { border-style: dashed; }
+.metric-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; min-height: 26px; font-variant-numeric: tabular-nums; }
+.metric-foot .ai-spark { flex: none; }
+.health-more { display: flex; flex-direction: column; gap: 8px; }
+.health-more summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; color: var(--muted); font-size: 13px; font-weight: 550; }
+.health-more summary::-webkit-details-marker { display: none; }
+.health-more summary:hover { color: var(--text); }
+.health-more summary svg { transition: transform 0.2s; }
+.health-more details[open] summary svg { transform: rotate(90deg); }
+.health-more details > :not(summary) { margin-top: 8px; }
+.health-actions button.link { display: inline-flex; gap: 6px; align-items: center; }
 .health-setup { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
 .health-setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .copy-field { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
 .copy-field code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
-.health-last { display: flex; flex-direction: column; gap: 6px; }
-.health-figs { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
-.health-figs b { font-variant-numeric: tabular-nums; }
-@media (max-width: 720px) { .scale { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+.mind-table td:first-child { white-space: nowrap; }
+.mind-safety { margin: 0; max-width: 80ch; }
+
+@media (max-width: 900px) { .health-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .scale-row { gap: 4px; }
+  .scale-row button:where(:not(.ch button)) { min-height: 56px; font-size: 11px; padding: 6px 2px; }
+  .insight-list li { grid-template-columns: minmax(0, 1fr) 84px; }
+  .insight-name { grid-row: 1; grid-column: 1; }
+  .insight-net { grid-column: 2; }
+  .insight-bar { grid-column: 1 / -1; grid-row: 2; margin: 6px 0 2px; }
+  .insight-meta { grid-column: 1 / -1; grid-row: 3; }
+  .metric { padding: 12px; }
+  .metric-value b { font-size: 24px; }
+  .metric-foot { flex-direction: column; align-items: flex-start; }
+  .checkin-save { flex: 1; }
+  .calm-icon { display: none; }
+  .calm-card > button { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scale-row button, .scale-row button svg, .checkin-save, .health-more summary svg { transition: none; }
+  .scale-row button.on svg { transform: none; }
+  .done-check svg { animation: none; stroke-dashoffset: 0; }
+  .checkin-save.is-done > span:last-child { animation: none; }
+}
