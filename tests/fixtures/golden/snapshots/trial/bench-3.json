@@ -1,0 +1,242 @@
+[
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00217744445054,
+    "key": "7002-1770018000200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00222209103794,
+    "key": "7003-1770171000200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.0207594094037,
+    "key": "7004-1770890400200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": 0.00569233284024,
+    "key": "7005-1771210800200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00054102492116,
+    "key": "7006-1771264800200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00077411713399,
+    "key": "7007-1771270200200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": 0.0015033149068,
+    "key": "7008-1771290000200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.00370788993913,
+    "key": "7009-1772296200200",
+    "note": ""
+  },
+  {
+    "account": 1,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.0085230550355,
+    "key": "7010-1772535600200",
+    "note": ""
+  },
+  {
+    "account": 2,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": 0.00141595947704,
+    "key": "3000033",
+    "note": ""
+  },
+  {
+    "account": 2,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": 0.00145952110395,
+    "key": "3000066",
+    "note": ""
+  },
+  {
+    "account": 2,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00335188707172,
+    "key": "3000077~",
+    "note": ""
+  },
+  {
+    "account": 2,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": 0.00450886525002,
+    "key": "3000099",
+    "note": ""
+  },
+  {
+    "account": 2,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.000676538869827,
+    "key": "3000132",
+    "note": ""
+  },
+  {
+    "account": 2,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.00564116029231,
+    "key": "3000154",
+    "note": ""
+  },
+  {
+    "account": 3,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00272534330481,
+    "key": "3000187",
+    "note": ""
+  },
+  {
+    "account": 3,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": 0.00739490273762,
+    "key": "3000198",
+    "note": ""
+  },
+  {
+    "account": 3,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.00746482863544,
+    "key": "3000231",
+    "note": ""
+  },
+  {
+    "account": 3,
+    "bar_ms": 900000,
+    "computed_at": 1773025800000,
+    "control": 0.000334409602938,
+    "key": "3000264",
+    "note": ""
+  },
+  {
+    "account": 4,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.00670711884229,
+    "key": "e-btcusdt-40169",
+    "note": ""
+  },
+  {
+    "account": 4,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.00602872495718,
+    "key": "e-dogeusdt-40091",
+    "note": ""
+  },
+  {
+    "account": 4,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.00213931771442,
+    "key": "e-ethusdt-40065",
+    "note": ""
+  },
+  {
+    "account": 4,
+    "bar_ms": 60000,
+    "computed_at": 1773025200000,
+    "control": -0.000160021866708,
+    "key": "e-solusdt-40039",
+    "note": ""
+  },
+  {
+    "account": 5,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.00146850455454,
+    "key": "BTC_USDT:long:1771444800500",
+    "note": ""
+  },
+  {
+    "account": 5,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.00201745650972,
+    "key": "ETH_USDT:short:1771538400500",
+    "note": ""
+  },
+  {
+    "account": 5,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.00108357729688,
+    "key": "PEPE_USDT:long:1772560800500",
+    "note": ""
+  },
+  {
+    "account": 6,
+    "bar_ms": 900000,
+    "computed_at": 1773025200000,
+    "control": -0.00788340416401,
+    "key": "910000017",
+    "note": ""
+  },
+  {
+    "account": 6,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.00181279033231,
+    "key": "910000051",
+    "note": ""
+  },
+  {
+    "account": 6,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": 0.000806040098069,
+    "key": "910000136",
+    "note": ""
+  },
+  {
+    "account": 6,
+    "bar_ms": 900000,
+    "computed_at": 1773025500000,
+    "control": -0.0020989502271,
+    "key": "910000153~",
+    "note": ""
+  }
+]

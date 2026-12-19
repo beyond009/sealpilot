@@ -1,0 +1,353 @@
+{
+  "alerts": [
+    {
+      "key": "order|6|66002|canceled",
+      "message": {
+        "account": "HL wallet",
+        "inst": "ETH",
+        "kind": "limit",
+        "pnl": 0,
+        "px": 3200,
+        "qty": 0.5,
+        "reduce_only": false,
+        "side": "buy",
+        "status": "canceled",
+        "type": "order_update"
+      },
+      "rule": "order",
+      "text": "撤单：HL wallet ETH 买 0.5 @ 3200 limit",
+      "ts": 1773077400000
+    },
+    {
+      "key": "equity_floor|1",
+      "message": {
+        "account": "OKX main",
+        "equity": 4800,
+        "floor": 5000,
+        "type": "equity_floor"
+      },
+      "rule": "equity_floor",
+      "text": "🛑 OKX main 权益 $4,800 已到下限 $5,000，暂停交易并复盘",
+      "ts": 1773077400000
+    }
+  ],
+  "check_error": null,
+  "clock": 1773077400000,
+  "delivered": [
+    "SealPilot\n撤单：HL wallet ETH 买 0.5 @ 3200 limit",
+    "SealPilot\n🛑 OKX main 权益 $4,800 已到下限 $5,000，暂停交易并复盘",
+    "SealPilot\nSOL 多单已平仓（BN hedge），-33.92。趁还记得，写两句笔记。"
+  ],
+  "live": {
+    "daily_limit": 150,
+    "day_pnl": {
+      "1": 0,
+      "2": 0,
+      "3": -33.9235,
+      "4": -161.9295,
+      "5": -4.5,
+      "6": -522.492
+    },
+    "day_start": 1773072000000,
+    "failed": {},
+    "max_loss": 50,
+    "orders": [],
+    "streams": {
+      "1": false,
+      "2": false,
+      "3": false,
+      "4": false,
+      "5": false,
+      "6": false
+    },
+    "trips": [
+      {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 97800,
+        "first_full_ms": 1773071520000,
+        "first_seen": 1773070800000,
+        "first_stop": 97000,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.15,
+        "last_upl": -15,
+        "mark": 97700,
+        "max_notional": 14655,
+        "max_qty": 0.15,
+        "notional": 14655,
+        "opened_ms": 1773070680000,
+        "qty": 0.15,
+        "stop_frac": 1,
+        "stop_loss": 45,
+        "upl": -15
+      },
+      {
+        "account": 5,
+        "base": "DOGE",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 0.3,
+        "first_full_ms": 1773073500000,
+        "first_seen": 1773073500000,
+        "first_stop": 0.29,
+        "inst": "DOGE_USDT",
+        "key": "5|DOGE_USDT|long",
+        "last_qty": 30000,
+        "last_upl": -120,
+        "mark": 0.296,
+        "max_notional": 8985,
+        "max_qty": 30000,
+        "notional": 8880,
+        "opened_ms": 1773073200000,
+        "qty": 30000,
+        "stop_frac": 1,
+        "stop_loss": 300,
+        "upl": -120
+      }
+    ],
+    "ts": 1773077400000
+  },
+  "live_state": {
+    "closed": [
+      {
+        "account": 4,
+        "closed_ms": 1773072120000,
+        "dir": "short",
+        "inst": "SOLUSDT",
+        "liquidated": false,
+        "max_notional": 5685,
+        "opened_ms": 1773069000000,
+        "pnl": -161.9295
+      },
+      {
+        "account": 2,
+        "closed_ms": 1773072600000,
+        "dir": "long",
+        "inst": "XRPUSDT",
+        "liquidated": false,
+        "max_notional": 4820,
+        "opened_ms": 1773070800000,
+        "pnl": 22.5875
+      },
+      {
+        "account": 6,
+        "closed_ms": 1773072600000,
+        "dir": "short",
+        "inst": "ETH",
+        "liquidated": true,
+        "max_notional": 6620,
+        "opened_ms": 1773070800000,
+        "pnl": -522.492
+      },
+      {
+        "account": 3,
+        "closed_ms": 1773077400000,
+        "dir": "long",
+        "inst": "SOLUSDT",
+        "liquidated": false,
+        "max_notional": 1895,
+        "opened_ms": 1773070800000,
+        "pnl": -33.9235
+      }
+    ],
+    "day": 1773072000000,
+    "day_stop_hit": true,
+    "last_win": [
+      1773072600000,
+      4820
+    ],
+    "pending": [],
+    "sent": {
+      "add_loser|1|BTC-USDT-SWAP|long|1773070680000|0.150000": 1773071520000,
+      "after_stop|5|DOGE_USDT|long|1773073200000": 1773073500000,
+      "crowded|1|BTC-USDT-SWAP|long|1773070680000": 1773070800000,
+      "crowded|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "crowded|3|SOLUSDT|long|1773070800000": 1773070800000,
+      "crowded|5|DOGE_USDT|long|1773073200000": 1773073500000,
+      "custom:1:1773070680000": 1773073500000,
+      "custom:1:1773070800000": 1773073500000,
+      "custom:1:1773073200000": 1773073500000,
+      "daily_stop|1773072000000": 1773072120000,
+      "equity_floor|1": 1773077400000,
+      "liquidated|6|ETH|short|1773070800000": 1773072600000,
+      "loss_cap|4|SOLUSDT|short|1773069000000": 1773072120000,
+      "no_stop|1|BTC-USDT-SWAP|long|1773070680000": 1773071220000,
+      "no_stop|6|ETH|short|1773070800000": 1773071220000,
+      "off_list|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "open_risk|1772985600000|4": 1773070800000,
+      "open_risk|1772985600000|6": 1773071520000,
+      "open_risk|1773072000000|3": 1773072120000,
+      "open_risk|1773072000000|4": 1773073500000,
+      "risk_cap|1|BTC-USDT-SWAP|long|1773070680000|12": 1773071520000,
+      "risk_cap|2|XRPUSDT|long|1773070800000|20": 1773070800000,
+      "risk_cap|4|SOLUSDT|short|1773069000000|15": 1773070800000,
+      "risk_cap|5|DOGE_USDT|long|1773073200000|30": 1773073500000,
+      "win_rush|5|DOGE_USDT|long|1773073200000": 1773073500000
+    },
+    "trips": {
+      "1|BTC-USDT-SWAP|long": {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 97800,
+        "first_full_ms": 1773071520000,
+        "first_seen": 1773070800000,
+        "first_stop": 97000,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.15,
+        "last_upl": -15,
+        "mark": 97700,
+        "max_notional": 14655,
+        "max_qty": 0.15,
+        "notional": 14655,
+        "opened_ms": 1773070680000,
+        "qty": 0.15,
+        "stop_frac": 1,
+        "stop_loss": 45,
+        "upl": -15
+      },
+      "5|DOGE_USDT|long": {
+        "account": 5,
+        "base": "DOGE",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 0.3,
+        "first_full_ms": 1773073500000,
+        "first_seen": 1773073500000,
+        "first_stop": 0.29,
+        "inst": "DOGE_USDT",
+        "key": "5|DOGE_USDT|long",
+        "last_qty": 30000,
+        "last_upl": -120,
+        "mark": 0.296,
+        "max_notional": 8985,
+        "max_qty": 30000,
+        "notional": 8880,
+        "opened_ms": 1773073200000,
+        "qty": 30000,
+        "stop_frac": 1,
+        "stop_loss": 300,
+        "upl": -120
+      }
+    }
+  },
+  "rules": {
+    "body": {
+      "alert_lang": "zh",
+      "cooldown_after_win_min": 30,
+      "daily_loss_limit_usd": 150,
+      "daily_report": true,
+      "enabled": {
+        "add_loser": true,
+        "crowded": true,
+        "daily_limit": true,
+        "liquidation": true,
+        "long_hold": true,
+        "loss_cap": true,
+        "no_stop": true,
+        "off_list": true,
+        "open_risk": true,
+        "risk_cap": true,
+        "win_rush": true
+      },
+      "max_hold_hours": 48,
+      "max_loss_usd": 50,
+      "max_open_risk_mult": 3,
+      "max_same_direction": 2,
+      "no_stop_grace_min": 5,
+      "note_prompts": true,
+      "push_orders": true,
+      "remind_min": 60,
+      "report_at": "23:55",
+      "tz_name": "Asia/Shanghai",
+      "tz_offset_min": 480,
+      "tz_source": "manual",
+      "watchlist": [
+        "BTC",
+        "ETH",
+        "SOL",
+        "DOGE",
+        "PEPE"
+      ]
+    },
+    "status": 200
+  },
+  "step": "lang-zh",
+  "stop_cover": [
+    {
+      "account": 2,
+      "base": "XRP",
+      "closed_ms": 1773072600000,
+      "dir": "long",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 2.3,
+      "inst": "XRPUSDT",
+      "opened_ms": 1773070800000
+    },
+    {
+      "account": 3,
+      "base": "SOL",
+      "closed_ms": 1773077400000,
+      "dir": "long",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 185,
+      "inst": "SOLUSDT",
+      "opened_ms": 1773070800000
+    },
+    {
+      "account": 4,
+      "base": "SOL",
+      "closed_ms": 1773072120000,
+      "dir": "short",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 195,
+      "inst": "SOLUSDT",
+      "opened_ms": 1773069000000
+    },
+    {
+      "account": 6,
+      "base": "ETH",
+      "closed_ms": 1773072600000,
+      "dir": "short",
+      "first_full_ms": null,
+      "first_seen": 1773070800000,
+      "first_stop_px": 3350,
+      "inst": "ETH",
+      "opened_ms": 1773070800000
+    }
+  ],
+  "stream": [
+    {
+      "events": [
+        {
+          "order": {
+            "avg": 3200,
+            "filled": 0,
+            "id": "66002",
+            "inst": "ETH",
+            "kind": "limit",
+            "liquidation": false,
+            "pnl": 0,
+            "px": 3200,
+            "qty": 0.5,
+            "reduce_only": false,
+            "side": "buy",
+            "status": "canceled",
+            "ts": 1773077340000
+          }
+        }
+      ]
+    },
+    {
+      "error": "listen key expired"
+    }
+  ]
+}

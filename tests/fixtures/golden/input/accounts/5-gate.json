@@ -1,0 +1,203 @@
+{
+ "add": {
+  "exchange": "gate",
+  "key": "golden-gate-key",
+  "label": "Gate perp",
+  "secret": "golden-gate-secret"
+ },
+ "auth": "golden-gate-key",
+ "objects": {
+  "main_keys": [
+   {
+    "ip_whitelist": [],
+    "key": "golden-ga****",
+    "mode": 1,
+    "perms": [
+     {
+      "name": "futures",
+      "read_only": true
+     },
+     {
+      "name": "wallet",
+      "read_only": true
+     }
+    ]
+   }
+  ]
+ },
+ "tables": {
+  "account_book": [],
+  "my_trades": [
+   {
+    "contract": "BTC_USDT",
+    "create_time": 1771398000.125,
+    "fee": "0.975",
+    "id": 61009,
+    "order_id": "61010",
+    "point_fee": "0",
+    "price": "97500",
+    "role": "taker",
+    "size": 200,
+    "text": "web",
+    "trade_id": "61009"
+   },
+   {
+    "contract": "BTC_USDT",
+    "create_time": 1771444800.125,
+    "fee": "0.3936",
+    "id": 61018,
+    "order_id": "61019",
+    "point_fee": "0",
+    "price": "98400",
+    "role": "maker",
+    "size": -200,
+    "text": "web",
+    "trade_id": "61018"
+   },
+   {
+    "contract": "ETH_USDT",
+    "create_time": 1771495200.125,
+    "fee": "2.475",
+    "id": 61027,
+    "order_id": "61028",
+    "point_fee": "0",
+    "price": "3300",
+    "role": "taker",
+    "size": -150,
+    "text": "web",
+    "trade_id": "61027"
+   },
+   {
+    "contract": "ETH_USDT",
+    "create_time": 1771538400.125,
+    "fee": "2.52",
+    "id": 61036,
+    "order_id": "61037",
+    "point_fee": "0",
+    "price": "3360",
+    "role": "taker",
+    "size": 150,
+    "text": "web",
+    "trade_id": "61036"
+   },
+   {
+    "contract": "DOGE_USDT",
+    "create_time": 1771646400.125,
+    "fee": "1.55",
+    "id": 61045,
+    "order_id": "61046",
+    "point_fee": "0",
+    "price": "0.31",
+    "role": "taker",
+    "size": -1000,
+    "text": "web",
+    "trade_id": "61045"
+   },
+   {
+    "contract": "PEPE_USDT",
+    "create_time": 1772499600.125,
+    "fee": "1.25",
+    "id": 61054,
+    "order_id": "61055",
+    "point_fee": "0",
+    "price": "0.0000125",
+    "role": "taker",
+    "size": 20,
+    "text": "web",
+    "trade_id": "61054"
+   },
+   {
+    "contract": "PEPE_USDT",
+    "create_time": 1772514000.125,
+    "fee": "0.24",
+    "id": 61063,
+    "order_id": "61064",
+    "point_fee": "0",
+    "price": "0.000012",
+    "role": "maker",
+    "size": 10,
+    "text": "web",
+    "trade_id": "61063"
+   },
+   {
+    "contract": "PEPE_USDT",
+    "create_time": 1772560800.125,
+    "fee": "1.785",
+    "id": 61072,
+    "order_id": "61073",
+    "point_fee": "0",
+    "price": "0.0000119",
+    "role": "taker",
+    "size": -30,
+    "text": "web",
+    "trade_id": "61072"
+   }
+  ],
+  "orders": [],
+  "position_close": [
+   {
+    "accum_size": "0",
+    "contract": "BTC_USDT",
+    "first_open_time": 1771398000,
+    "long_price": "97500",
+    "max_size": "200",
+    "pnl": "16.4114",
+    "pnl_fee": "-1.3686",
+    "pnl_fund": "-0.22",
+    "pnl_pnl": "18",
+    "short_price": "98400",
+    "side": "long",
+    "text": "web",
+    "time": 1771444800.5
+   },
+   {
+    "accum_size": "0",
+    "contract": "ETH_USDT",
+    "first_open_time": 1771495200,
+    "long_price": "3360",
+    "max_size": "150",
+    "pnl": "-94.995",
+    "pnl_fee": "-4.995",
+    "pnl_fund": "0",
+    "pnl_pnl": "-90",
+    "short_price": "3300",
+    "side": "short",
+    "text": "liq-77310",
+    "time": 1771538400.5
+   },
+   {
+    "accum_size": "0",
+    "contract": "DOGE_USDT",
+    "first_open_time": 0,
+    "long_price": "0.2988",
+    "max_size": "1000",
+    "pnl": "10.45",
+    "pnl_fee": "-1.55",
+    "pnl_fund": "0",
+    "pnl_pnl": "12",
+    "short_price": "0.31",
+    "side": "long",
+    "text": "web",
+    "time": 1771646400.5
+   },
+   {
+    "accum_size": "0",
+    "contract": "PEPE_USDT",
+    "first_open_time": 1772499600,
+    "long_price": "0.000012333333",
+    "max_size": "30",
+    "pnl": "-133.275",
+    "pnl_fee": "-3.275",
+    "pnl_fund": "0",
+    "pnl_pnl": "-130",
+    "short_price": "0.0000119",
+    "side": "long",
+    "text": "web",
+    "time": 1772560800.5
+   }
+  ],
+  "positions": [],
+  "price_orders": []
+ },
+ "venue": "gate"
+}
