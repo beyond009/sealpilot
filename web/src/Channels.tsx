@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BusyLabel } from "@sealpilot/ui";
+import { BusyLabel, Skeleton } from "@sealpilot/ui";
 import { ChannelsSkeleton } from "./loading";
 import { api, errorText, type AlertRow, type Channel, type ChannelKind } from "./api";
 import "./channels.css";
@@ -69,6 +69,7 @@ export function Channels() {
           <h2>{t("channelsTitle")}</h2>
           <p className="muted">{t("chSubtitle")}</p>
         </div>
+        {channels === null && <Skeleton shape="block" width={250} height={34} className="ch-pill-skel" />}
         {channels !== null && total > 0 && (
           <span className={`ch-pill ${active ? "on" : "off"}`}>
             <span className="dot" aria-hidden />

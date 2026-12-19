@@ -12,7 +12,8 @@ function FindingSkel({ sub = true }: { sub?: boolean }) {
   return (
     <header className="finding skel-finding">
       <h1>
-        <SkeletonText lines={2} widths={["92%", "54%"]} />
+        {/* A third line only on a phone, where the headline wraps to three. */}
+        <SkeletonText lines={3} widths={["92%", "54%", "40%"]} />
       </h1>
       {sub && <Skeleton className="finding-sub" width={180} />}
     </header>
@@ -147,13 +148,16 @@ export function AccountsSkeleton({ n = 2 }: { n?: number }) {
         {Array.from({ length: n }, (_, i) => (
           <li className="acct-card" key={i}>
             <div className="acct-head">
-              <Skeleton shape="circle" width={34} height={34} />
+              <Skeleton shape="block" width={34} height={34} />
               <div className="acct-title skel-grow">
                 <Skeleton width="46%" />
                 <Skeleton width="30%" />
               </div>
             </div>
-            <Skeleton width="70%" />
+            <div className="acct-stats">
+              <Skeleton width="62%" className="skel-stat-line" />
+            </div>
+            <Skeleton shape="block" width={84} height={26} className="ch-pill-skel" />
             <div className="acct-actions">
               <Skeleton shape="block" width={96} height={38} />
             </div>
@@ -168,7 +172,9 @@ export function ChannelsSkeleton() {
   const t = useT();
   return (
     <Loading label={t("ldChannels")} className="skel-stack-sm">
-      <Skeleton width={110} className="ch-label" />
+      <h3 className="ch-label">
+        <Skeleton width={110} />
+      </h3>
       <ul className="ch-list">
         {[0, 1].map((i) => (
           <li className="ch-row" key={i}>
@@ -177,7 +183,11 @@ export function ChannelsSkeleton() {
               <Skeleton width={i ? "40%" : "52%"} />
               <Skeleton width="28%" />
             </div>
-            <Skeleton shape="block" width={38} height={22} />
+            <div className="ch-row-actions">
+              <Skeleton shape="block" width={84} height={34} />
+              <Skeleton shape="block" width={60} height={34} className="skel-ghost" />
+              <Skeleton shape="block" width={38} height={22} />
+            </div>
           </li>
         ))}
       </ul>

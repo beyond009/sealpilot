@@ -8,6 +8,7 @@ import { RuleFlag } from "./RuleFlag";
 import { useLang, useT } from "./i18n";
 import { formatR, isReviewed, matchOpen, noteId, riskOf, useJournal } from "./journal";
 import { Loading, SkeletonRows, useStaggerOnce } from "@sealpilot/ui";
+import { usePlugins } from "./plugins/host";
 import { ChartSkeleton, LoadError, TradesHeadSkeleton, TradesRowsSkeleton } from "./loading";
 
 /** `#trades/t/<account>/<base>/<dir>/<opened_ms>`: the trade to open (from a "closed" message). */
@@ -60,6 +61,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
   useEffect(() => setLimit(PAGE), [view, search, rule, noted, sort]);
+  const plugins = usePlugins();
   const [loading, setLoading] = useState(true);
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -172,7 +174,7 @@ export function Trades({ accounts }: { accounts: Account[] }) {
     <section className={loading && !first ? "log is-refreshing" : "log"}>
       <ViewFilters view={view} setView={setView} accounts={accounts} busy={loading && !first} />
       {err && <p className="error small">{err}</p>}
-      {first ? <TradesHeadSkeleton facts={journal.notesOn} /> : (
+      {first ? <TradesHeadSkeleton facts={journal.notesOn || !plugins.loaded} /> : (
       <header className="finding">
         <h1>
           {rich(t("find_trades"), { n: <b className="fig">{String(shown.length)}</b>, net: <b className={`fig ${tone(total)}`}>{money(total)}</b> })}{" "}
