@@ -22,7 +22,6 @@
 
 pub mod adapters;
 pub mod api;
-pub mod compat;
 pub mod emit;
 pub mod health;
 pub mod journal_store;

@@ -182,7 +182,6 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(history_api::report_preview).post(history_api::report_send),
         )
         .nest("/kernel", plug::api::routes().merge(plug::llm::routes()))
-        .merge(plug::compat::routes())
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -1750,45 +1749,6 @@ mod tests {
         )
         .await;
         assert_eq!(listed(&v), bundle_built);
-    }
-
-    /// The old addresses still answer, through the plugins (until the page stops using them).
-    #[tokio::test]
-    async fn old_ai_paths_forward() {
-        let (app, _state, _d) = app().await;
-        let (_, _, cookie) = call(
-            &app,
-            "POST",
-            "/api/setup",
-            json!({"setup_token": "tok", "password": "long enough pw"}),
-            None,
-        )
-        .await;
-        let c = cookie.unwrap();
-        let (st, v, _) = call(&app, "GET", "/api/ai/settings", json!({}), Some(&c)).await;
-        assert_eq!(
-            (st, &v["settings"]["enabled"]),
-            (StatusCode::OK, &json!(false))
-        );
-        let (st, v, _) = call(
-            &app,
-            "POST",
-            "/api/ai/ask",
-            json!({"messages": [{"role": "user", "content": "x"}], "mode": "calm"}),
-            Some(&c),
-        )
-        .await;
-        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
-        let (st, v, _) = call(&app, "GET", "/api/mind", json!({}), Some(&c)).await;
-        assert_eq!(st, StatusCode::OK, "{v}");
-        let (st, v, _) = call(&app, "GET", "/api/ai/precedents", json!({}), Some(&c)).await;
-        assert_eq!(st, StatusCode::OK, "{v}");
-        let (st, v, _) = call(&app, "PUT", "/api/mcp", json!({"enabled": true}), Some(&c)).await;
-        assert_eq!((st, &v["enabled"]), (StatusCode::OK, &json!(true)));
-        let (st, v, _) = call(&app, "GET", "/api/mcp", json!({}), Some(&c)).await;
-        assert_eq!((st, &v["enabled"]), (StatusCode::OK, &json!(true)));
-        let (st, v, _) = call(&app, "POST", "/api/mcp/token", json!({}), Some(&c)).await;
-        assert!(st == StatusCode::OK && v["token"].is_string(), "{v}");
     }
 
     #[tokio::test]

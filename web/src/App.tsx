@@ -494,7 +494,8 @@ function Rules() {
         </div>
       </form>
       <CustomRules />
-      <Slot name="settings.section" className="plugin-sections" />
+      {/* The AI plugins' switches ("ai.feature") and the MCP card ("ai.mcp") are on the AI page's settings tab. */}
+      <Slot name="settings.section" className="plugin-sections" filter={(c) => !c.key.startsWith("ai.")} />
     </section>
   );
 }

@@ -3,9 +3,9 @@
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
-import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
+import { ACCOUNTS, ALERTS, HEALTH, NOW, TRIPS, candles, dashboard, demoHealth, fillsOf, filterTrips, liveView } from "./data";
 import { demoTrial } from "./trial";
-import { DemoRefused, pluginRoute } from "./plugins";
+import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import type { PositionPlan, TagSettings, TripNote } from "../journal";
 
 const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
@@ -116,150 +116,30 @@ class Ndjson {
   constructor(public lines: unknown[]) {}
 }
 
+/** What the plugins' demo.ts files may use of this page's made-up state. */
+const env: DemoEnv = {
+  ai: () => ai,
+  setAi: (v) => {
+    ai = v;
+  },
+  rules: () => rules,
+  setRules: (r) => {
+    rules = r;
+  },
+  ndjson: (lines) => new Ndjson(lines),
+  refuse: (msg) => {
+    throw new Refused(msg ?? DEMO_NOTE);
+  },
+};
+
 function tripByQuery(q: URLSearchParams) {
   return TRIPS.find((t) => t.account_id === Number(q.get("account")) && t.key === q.get("key")) ?? TRIPS[0];
-}
-
-function askAnswer(question: string) {
-  const d = dashboard(TRIPS);
-  const s = d.summary;
-  const worst = d.rules.slice().sort((a, b) => a.net - b.net)[0];
-  const rule = worst.rule.replace("_", " ");
-  const btc = question.toLowerCase().includes("btc");
-  if (/[\u4e00-\u9fff]/.test(question)) {
-    return [
-      `看全部 ${s.n} 笔已平仓交易：净盈亏 **${s.net.toFixed(0)}**，胜率 ${(s.win_rate * 100).toFixed(1)}%。`,
-      "",
-      `- 代价最大的违规是 **${rule}**：${worst.n} 笔，合计 ${worst.net.toFixed(0)}。`,
-      `- 没有违规的交易赚了 **${d.clean.net.toFixed(0)}**；至少违规一次的交易亏了 **${d.broken.net.toFixed(0)}**。`,
-      `- 最大的 10 笔亏损占了全部亏损的 ${(d.top_loss_share * 100).toFixed(0)}%。`,
-      "",
-      btc ? "单看 BTC，亏损单大多持仓超过 48 小时。到时限就平仓，能省下大部分亏损。" : "如果只改一个习惯：严格按单笔上限止损。光这一条就能让最差的那个月亏损减半。",
-      "",
-      "_这是演示页的固定回答；你自己的 SealPilot 会用你配置的模型和你的真实历史来回答。_",
-    ].join("\n");
-  }
-  return [
-    `Looking at all ${s.n} closed trades: net **${s.net.toFixed(0)}**, win rate ${(s.win_rate * 100).toFixed(1)}%.`,
-    "",
-    `- The costliest rule break is **${rule}**: ${worst.n} trades, ${worst.net.toFixed(0)} together.`,
-    `- Trades that broke no rule made **${d.clean.net.toFixed(0)}**; the ones that broke at least one lost **${d.broken.net.toFixed(0)}**.`,
-    `- Your 10 largest losses are ${(d.top_loss_share * 100).toFixed(0)}% of everything you lost.`,
-    "",
-    btc
-      ? "On BTC specifically, the losing trades were mostly held past 48 hours. Closing at the time limit would have saved most of it."
-      : "If you keep one habit, make it the hard stop at the per-trade limit: it alone would have cut the worst month in half.",
-    "",
-    "_This is a canned answer in the demo; your own SealPilot asks the model you configure, with your real history._",
-  ].join("\n");
-}
-
-/** "Been here before": two made-up openings, one with a bad precedent, one fine. */
-function demoPrecedents() {
-  const now = Date.now();
-  const bad = {
-    base: "SOL", dir: "long", opened_ms: now - 42 * 60_000, similar: 19, wins: 5, win_rate: 0.26, net: -684, avg: -36, base_win_rate: 0.52, base_avg: 4.1,
-    conditions: [{ kind: "after_win", minutes: 6 }, { kind: "large", times: 1.8 }],
-    examples: [], quote: "又追了，刚赚完就想再来一单", top_tag: ["追单", 7], bad: true,
-  };
-  const fine = {
-    base: "BTC", dir: "short", opened_ms: now - 26 * 3_600_000, similar: 24, wins: 14, win_rate: 0.58, net: 412, avg: 17, base_win_rate: 0.52, base_avg: 4.1,
-    conditions: [], examples: [], quote: null, top_tag: null, bad: false,
-  };
-  return [
-    { id: 2, ts: bad.opened_ms + 30_000, sent: true, result: bad, text: "…\n💡 先把仓位降回平时大小，止损放在单笔上限内。" },
-    { id: 1, ts: fine.opened_ms + 30_000, sent: false, result: fine, text: null },
-  ];
-}
-
-let DEMO_CHECKIN: Record<string, unknown> | null = null;
-let DEMO_HEALTH_ON = true;
-
-/** iPhone Health: a week of made-up mornings. */
-function demoHealth() {
-  const today = Math.floor(Date.now() / 86_400_000);
-  const sleep = [372, 445, 318, 468, 401, 289, 430];
-  const days = sleep.map((m, i) => ({
-    day: today - i,
-    date: new Date((today - i) * 86_400_000).toISOString().slice(0, 10),
-    ts: (today - i) * 86_400_000 + 8.5 * 3_600_000,
-    sleep_min: m,
-    hrv_ms: [38, 52, 31, 55, 47, 29, 50][i],
-    resting_hr: [61, 56, 64, 55, 57, 66, 56][i],
-    steps: [8412, 10230, 4120, 12011, 7310, 3302, 9876][i],
-  }));
-  return DEMO_HEALTH_ON
-    ? {
-        token_set: true,
-        last_at: days[0].ts,
-        last_raw: '{"sleep":"1 hr 32 min\\n2 hr 6 min\\n2 hr 34 min","hrv":"38 ms","resting_hr":"61 count/min","steps":"8,412"}',
-        last_parsed: { day: days[0].date, sleep_min: 372, hrv_ms: 38, resting_hr: 61, steps: 8412, dropped: [] },
-        days,
-        app_url: null,
-      }
-    : { token_set: false, last_at: null, last_raw: null, last_parsed: null, days: [], app_url: null };
-}
-
-/** State of mind: three weeks of made-up check-ins and how those days went. */
-function demoMind() {
-  const g = (by: string, group: string, days: number, avg: number, tpd: number, brk: number) => ({ by, group, days, avg_net_per_day: avg, trades_per_day: tpd, rule_break_share: brk, enough: days >= 3 });
-  return {
-    today: DEMO_CHECKIN,
-    health_today: DEMO_HEALTH_ON ? demoHealth().days[0] : null,
-    recent: [],
-    insights: {
-      checkin_days: 21,
-      health_days: 19,
-      all_checkin_days: { avg_net_per_day: -12 },
-      groups: [
-        g("sleep", "poor (1-2)", 6, -186, 7.5, 0.41),
-        g("sleep", "good (4-5)", 9, 64, 3.2, 0.12),
-        g("stress", "high (4-5)", 5, -142, 6.8, 0.38),
-        g("stress", "low (1-2)", 8, 51, 3.0, 0.1),
-        g("tag", "revenge", 4, -233, 8.3, 0.52),
-        g("tag", "calm", 7, 72, 2.9, 0.08),
-        g("sleep_hours", "under 6 h", 5, -201, 7.9, 0.44),
-        g("sleep_hours", "7 h or more", 8, 58, 3.1, 0.11),
-        g("hrv", "low (below 85% of usual)", 4, -167, 6.5, 0.39),
-        g("hrv", "usual", 11, 22, 4.0, 0.17),
-      ],
-    },
-    today_facts: { closed_today: 4, net_today: -212, losing_streak_now: 3 },
-    preset_tags: ["fomo", "revenge", "bored", "tired", "overconfident", "anxious", "calm", "focused"],
-  };
-}
-
-function calmAnswer(q: string) {
-  if (/[\u4e00-\u9fff]/.test(q)) {
-    return [
-      "连亏三笔之后想扳回来，这很正常，几乎每个交易者都会有。先别急着做决定。",
-      "",
-      "看你自己的记录：打了「想扳回来」的那 4 天，平均每天亏 **233 USD**，一天要做 8 笔，超过一半违规。今天已经亏了 212，正是那种日子的开头。",
-      "",
-      "现在试试这样：离开屏幕 10 分钟，慢慢呼吸几次。回来后如果还想交易，先在笔记里写下这一笔的理由和止损。写不出来，今天就到这里。",
-      "",
-      "你现在最想做的是什么？",
-      "",
-      "_这是演示页的固定回答。_",
-    ].join("\n");
-  }
-  return [
-    "Wanting to win it back after three losses is normal; almost every trader feels it. Don't decide anything yet.",
-    "",
-    "Your own record: on the 4 days you tagged “want to win it back” you lost **233 USD** a day on average, with 8 trades and over half breaking a rule. Today you're already down 212: that's how those days start.",
-    "",
-    "Try this: step away from the screen for 10 minutes and breathe slowly. If you still want to trade after, write the reason and the stop in a note first. If you can't, call it a day.",
-    "",
-    "What do you most want to do right now?",
-    "",
-    "_A canned answer in the demo._",
-  ].join("\n");
 }
 
 async function route(method: string, path: string, q: URLSearchParams, body: unknown): Promise<unknown> {
   const b = (body ?? {}) as Record<string, unknown>;
   const key = `${method} ${path}`;
-  const plug = pluginRoute(method, path, q, b);
+  const plug = pluginRoute(method, path, q, b, env);
   if (plug !== undefined) return plug;
   switch (key) {
     case "GET /session":
@@ -380,9 +260,9 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       customRules = [...customRules, r];
       return r;
     }
-    case "GET /ai/settings":
+    case "GET /kernel/llm":
       return ai;
-    case "PUT /ai/settings":
+    case "PUT /kernel/llm":
       {
         // The app sends { settings, api_key? } like the real server; a bare settings object is accepted too.
         const body = (b ?? {}) as { settings?: Partial<AiView["settings"]>; api_key?: string };
@@ -392,82 +272,18 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
         else if (body.api_key) ai = { ...ai, key_set: true, key_origin: new URL(ai.settings.base_url).origin };
       }
       return ai;
-    case "POST /ai/ask/stream": {
-      if ((b as { mode?: string }).mode === "calm") {
-        const q = String((b.messages as { content: string }[] | undefined)?.at(-1)?.content ?? "");
-        const answer = { text: calmAnswer(q), tools_used: ["my_state", "trade_stats"], usage: { input: 1800, output: 200 }, requests: 3, truncated: false };
-        return new Ndjson([{ type: "tool", name: "my_state", args: {} }, { type: "tool", name: "trade_stats", args: { group_by: "day" } }, { type: "answer", answer }]);
-      }
-      // The chat streams its lookups as NDJSON lines, then the answer.
-      const answer = { text: askAnswer(String((b.messages as { content: string }[] | undefined)?.at(-1)?.content ?? "")), tools_used: ["trade_stats", "list_trades"], usage: { input: 2100, output: 260 }, requests: 3, truncated: false };
-      return new Ndjson([
-        { type: "tool", name: "trade_stats", args: { group_by: "rule" } },
-        { type: "tool", name: "trade_stats", args: { group_by: "month" } },
-        { type: "tool", name: "list_trades", args: { sort: "net", limit: 10 } },
-        { type: "answer", answer },
-      ]);
-    }
-    case "POST /ai/ask":
-      return { text: askAnswer(String((b.messages as { content: string }[] | undefined)?.at(-1)?.content ?? b.question ?? "")), tools_used: ["dashboard", "trips"], usage: { input: 2100, output: 260 }, requests: 2, truncated: false };
-    case "GET /ai/review":
-    case "POST /ai/review": {
-      const t = method === "GET" ? tripByQuery(q) : TRIPS.find((x) => x.account_id === Number(b.account) && x.key === b.key) ?? TRIPS[0];
-      return {
-        text:
-          t.net < 0
-            ? `**What happened.** ${t.dir === "long" ? "Long" : "Short"} ${t.base}, ${t.orders ?? 2} orders, closed at ${t.net.toFixed(2)}.\n\n**Rules.** ${t.rules.length ? t.rules.join(", ").replaceAll("_", " ") : "None broken"}.\n\n**Next time.** Decide the stop before the entry and do not add while the trade is under water.`
-            : `**What happened.** ${t.dir === "long" ? "Long" : "Short"} ${t.base} closed at +${t.net.toFixed(2)}.\n\n**Keep.** Size stayed normal and the exit came at your planned level.`,
-        model: "deepseek-chat (demo)",
-        created_at: NOW - 3_600_000,
-      };
-    }
-    case "GET /mind":
-      return demoMind();
+    case "POST /kernel/llm/test":
+      return { reply: "OK (demo)", ms: 420 };
+    case "POST /kernel/llm/models":
+      return { models: ["deepseek-chat", "deepseek-reasoner"] };
     case "GET /health":
       return demoHealth();
     case "POST /health/token":
-      DEMO_HEALTH_ON = true;
+      HEALTH.on = true;
       return { token: "sph_demo0000000000000000000000000000" };
     case "DELETE /health/token":
-      DEMO_HEALTH_ON = false;
+      HEALTH.on = false;
       return { ok: true };
-    case "PUT /mind/checkin": {
-      const c = { ...(b as object), day: Math.floor(Date.now() / 86_400_000), ts: Date.now() } as Record<string, unknown>;
-      DEMO_CHECKIN = c;
-      return c;
-    }
-    case "GET /ai/precedents":
-      return { items: demoPrecedents() };
-    case "POST /ai/precedents/preview":
-      return { items: [demoPrecedents()[0]].map((x) => ({ ...x, id: undefined, sent: undefined })), open: 2 };
-    case "POST /ai/rules/suggest": {
-      const zh = (b as { lang?: string }).lang === "zh";
-      const revised = !!(b as { instruction?: string }).instruction;
-      return {
-        summary: zh
-          ? "最大的问题集中在少数几笔大亏和盈利后很快再开仓：最差 10% 的亏损单占了全部亏损的四成多，盈利后 15 分钟内开的单胜率明显更低。"
-          : "Most of the damage comes from a few large losses and quick re-entries after wins: the worst 10% of losing trades make over 40% of all losses, and trades opened within 15 minutes of a win do clearly worse.",
-        changes: [
-          { field: "max_loss_usd", from: 50, to: revised ? 90 : 75, reason: zh ? "亏损单的第 75 百分位约 72 USD，上限放在 75 能卡住尾部大亏。" : "The 75th percentile of losing trades is about 72 USD; 75 catches the large tail." },
-          { field: "daily_loss_limit_usd", from: 150, to: 200, reason: zh ? "亏损日中位数 96 USD、最差 410 USD；200 约为单笔上限的 2.5 倍。" : "Median losing day 96 USD, worst 410 USD; 200 is about 2.5× the per-trade cap." },
-          { field: "cooldown_after_win_min", from: 30, to: 45, reason: zh ? "盈利后 15–30 分钟内开的单净亏 −320 USD，胜率 31%。" : "Trades opened 15–30 min after a win lost 320 USD net at a 31% win rate." },
-          { field: "enabled.off_list", from: false, to: true, reason: zh ? "BTC、ETH 之外的品种 28 笔合计 −540 USD。" : "Instruments other than BTC and ETH: 28 trades, −540 USD in total." },
-          { field: "watchlist", from: [], to: ["BTC", "ETH"], reason: zh ? "BTC 和 ETH 贡献了全部盈利。" : "BTC and ETH carry all of the profit." },
-        ],
-        rejected: [],
-        trades: 60,
-        model: "deepseek-chat (demo)",
-        created_at: Date.now(),
-      };
-    }
-    case "POST /ai/test":
-      return { reply: "OK (demo)", ms: 420 };
-    case "POST /ai/models":
-      return { models: ["deepseek-chat", "deepseek-reasoner"] };
-    case "POST /ai/weekly":
-      return { title: "Week in review (demo)", text: askAnswer("week"), delivered: 0 };
-    case "GET /mcp":
-      return { enabled: false, token_set: false, token_created_at: null, calls_30_days: 0, last_used_at: null };
   }
   // Writes on one item: accept the ones that only change this page, refuse the rest politely.
   if (/^(PATCH|DELETE) \/channels\/\d+$/.test(key)) {
