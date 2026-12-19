@@ -29,6 +29,9 @@ pub const RESERVED_PREFIXES: &[&str] = &[
     "kernel.",
     "health.",
     "mcp.",
+    "sync.",
+    "trial.",
+    "bench.",
 ];
 
 /// UI slots v1 (RFC §8).
