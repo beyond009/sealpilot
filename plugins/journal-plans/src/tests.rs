@@ -160,3 +160,99 @@ async fn plans_round_trip_toggle_and_facade() {
     let (_, v) = call(&app, "GET", json!({})).await;
     assert_eq!(v.as_array().unwrap().len(), 0);
 }
+
+/// `trade.stop_price@1`: the plan answers with its stop when the trade's note has none; a note's stop wins.
+#[tokio::test]
+async fn plan_answers_the_stop_question_after_the_note() {
+    // Stands in for journal.notes: answers first, with a stop only for the trade that has one in its note.
+    let notes = FnPlugin::new(
+        &manifest_toml("acme.notes", "[events]\nanswer = [\"trade.stop_price@1\"]"),
+        |ctx, _| {
+            Box::pin(async move {
+                ctx.answer::<TradeStopPrice>(stop_price_prio::JOURNAL, |_, q| {
+                    Box::pin(async move { (q.key == "noted").then_some(80.0) })
+                })
+            })
+        },
+    );
+    let tk = test_kernel()
+        .autostart(false)
+        .plugin(plugin())
+        .plugin(notes)
+        .accounts(Arc::new(Accounts))
+        .start()
+        .await
+        .unwrap();
+    sqlx::query(TABLE).execute(tk.pool()).await.unwrap();
+    tk.enable(ID).await.unwrap();
+    tk.enable("acme.notes").await.unwrap();
+    tk.settle().await;
+    let app = tk.router();
+    let opened = 1_700_000_000_000_i64;
+    for (at, stop) in [(opened, 95.0), (opened + 150_000, 97.0)] {
+        let (st, v) = call(
+            &app,
+            "PUT",
+            json!({"account_id": 1, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "opened_ms": at, "stop": stop}),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+    }
+    // A plan with no stop never answers.
+    call(
+        &app,
+        "PUT",
+        json!({"account_id": 1, "base": "ETH", "dir": "long", "opened_ms": opened, "reason": "no stop yet"}),
+    )
+    .await;
+    let q = |key: &str, base: Option<&str>, dir: Option<Dir>, at: i64| TradeStopPrice {
+        account: 1,
+        key: key.into(),
+        opened_ms: at,
+        base: base.map(str::to_string),
+        dir,
+    };
+    let ask = |q: TradeStopPrice| {
+        let tk = &tk;
+        async move { tk.ask(q).await.unwrap() }
+    };
+    // The trade opened 20 s after the position the plan was written for: the closest plan's stop.
+    assert_eq!(
+        ask(q("t1", Some("BTC"), Some(Dir::Long), opened + 20_000)).await,
+        Some(95.0)
+    );
+    assert_eq!(
+        ask(q("t1", Some("BTC"), Some(Dir::Long), opened + 140_000)).await,
+        Some(97.0)
+    );
+    // The note's own stop wins over the plan.
+    assert_eq!(
+        ask(q("noted", Some("BTC"), Some(Dir::Long), opened)).await,
+        Some(80.0)
+    );
+    // No match: another direction, asset or account, too far apart, no stop in the plan, or an older asker
+    // without the asset and direction.
+    for miss in [
+        q("t1", Some("BTC"), Some(Dir::Short), opened),
+        q("t1", Some("SOL"), Some(Dir::Long), opened),
+        q("t1", Some("BTC"), Some(Dir::Long), opened - MATCH_MS - 1),
+        q("t1", Some("ETH"), Some(Dir::Long), opened),
+        q("t1", None, None, opened),
+        TradeStopPrice {
+            account: 2,
+            ..q("t1", Some("BTC"), Some(Dir::Long), opened)
+        },
+    ] {
+        assert_eq!(ask(miss.clone()).await, None, "{miss:?}");
+    }
+    // The payload without the new fields still reads (they were added to version 1 additively).
+    let old: TradeStopPrice =
+        serde_json::from_value(json!({"account": 1, "key": "t1", "opened_ms": opened})).unwrap();
+    assert_eq!((old.base, old.dir), (None, None));
+    // Off: the plan no longer answers.
+    tk.disable(ID).await.unwrap();
+    assert_eq!(
+        ask(q("t1", Some("BTC"), Some(Dir::Long), opened)).await,
+        None
+    );
+}

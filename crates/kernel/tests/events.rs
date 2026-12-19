@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sealpilot_kernel::events::{
-    AlertRender, CheckinSaved, DayClosed, SettingsChanged, TradeStopPrice,
+    AlertRender, CheckinSaved, DayClosed, Dir, SettingsChanged, TradeStopPrice,
 };
 use sealpilot_kernel::testing::{eventually, manifest_toml, test_kernel, FnPlugin};
 use sealpilot_kernel::{KernelError, Plugin};
@@ -191,6 +191,8 @@ async fn ask_takes_the_first_answer_by_prio() {
                     account: 1,
                     key: "k".into(),
                     opened_ms: 0,
+                    base: Some("BTC".into()),
+                    dir: Some(Dir::Long),
                 };
                 assert_eq!(ctx.ask(q).await?, Some(42.0));
                 Ok(())
@@ -209,6 +211,8 @@ async fn ask_takes_the_first_answer_by_prio() {
         account: 1,
         key: "k".into(),
         opened_ms: 0,
+        base: None,
+        dir: None,
     };
     assert_eq!(tk.ask(q()).await.unwrap(), None);
     for id in ["acme.cover", "acme.journal", "acme.plans"] {

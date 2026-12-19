@@ -7,7 +7,9 @@
 //!   (`/api/plans`) as an alias.
 //! - Service: `plans:journal` ([`PlanStore`]), read by the kernel's journal facade (`ctx.journal().plans()` and
 //!   the planned stops in `ctx.journal().stops()`). Plugins never get it directly.
-//! - Event: `plan.saved@1` after every save.
+//! - Events: `plan.saved@1` after every save; answers `trade.stop_price@1` at prio 20 with the planned stop of
+//!   the position the trade came from (same account, asset and direction, opened within 3 minutes, the closest
+//!   wins). `journal.notes` answers first (prio 10), so a stop written in the trade's note wins.
 //! - Browser part: the plan editor in an open position's row on the live page (`live.position`).
 
 use std::sync::Arc;
@@ -18,13 +20,16 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use sealpilot_kernel::events::{Dir, PlanSaved};
+use sealpilot_kernel::events::{stop_price_prio, Dir, PlanSaved, TradeStopPrice};
 use sealpilot_kernel::{BoxFuture, Ctx, Manifest, PlanRecord, PlanStore, Plugin, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 pub const ID: &str = "journal.plans";
 pub const MAX_PLAN_CHARS: usize = 4000;
+/// How far apart a plan's open time and a trade's may be and still match: the plan is keyed by the live
+/// position's open time, the trade by its first fill. The same window the trades page and the AI tools use.
+pub const MATCH_MS: i64 = 3 * 60_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PositionPlan {
@@ -62,6 +67,9 @@ impl Plugin for PlansPlugin {
         Box::pin(async move {
             let store = Arc::new(Store { ctx: ctx.clone() });
             ctx.provide::<dyn PlanStore>("journal", store.clone())?;
+            ctx.answer::<TradeStopPrice>(stop_price_prio::PLANS, |ctx, q| {
+                Box::pin(async move { Store { ctx }.stop_of(&q).await })
+            })?;
             ctx.route(
                 Router::new()
                     .route("/plans", get(list).put(put))
@@ -135,6 +143,47 @@ impl Store {
             )
             .await?;
         Ok(rows.iter().map(plan_of).collect())
+    }
+
+    /// The planned stop for a trade: the plan of the same account, asset and direction whose open time is
+    /// closest to the trade's, within [`MATCH_MS`]. `None` without the asset and direction (an older asker), or
+    /// with no such plan or no stop in it.
+    pub async fn stop_of(&self, q: &TradeStopPrice) -> Option<f64> {
+        let (Some(base), Some(dir)) = (q.base.as_deref(), q.dir) else {
+            return None;
+        };
+        let dir = match dir {
+            Dir::Long => "long",
+            Dir::Short => "short",
+        };
+        let rows = self
+            .ctx
+            .db()
+            .fetch_all(
+                "SELECT opened_ms, stop FROM position_plans WHERE account_id = ? AND base = ? AND dir = ? \
+                 AND stop > 0 AND opened_ms BETWEEN ? AND ?",
+                &[
+                    json!(q.account),
+                    json!(base),
+                    json!(dir),
+                    json!(q.opened_ms.saturating_sub(MATCH_MS)),
+                    json!(q.opened_ms.saturating_add(MATCH_MS)),
+                ],
+            )
+            .await
+            .map_err(|e| tracing::warn!(plugin = ID, error = %e, "planned stop not read"))
+            .ok()?;
+        rows.iter()
+            .filter_map(|r| {
+                let at = r.get("opened_ms")?.as_i64()?;
+                let stop = r
+                    .get("stop")?
+                    .as_f64()
+                    .filter(|s| s.is_finite() && *s > 0.0)?;
+                Some(((at - q.opened_ms).abs(), stop))
+            })
+            .min_by_key(|(d, _)| *d)
+            .map(|(_, stop)| stop)
     }
 
     async fn saved(&self, p: &PositionPlan, removed: bool) {

@@ -9,6 +9,8 @@ license = "MIT"
 
 [permissions]
 read = ["trades"]
+# GET /api/p/acme.pystats/summary (the owner's session) and POST /hook/acme.pystats/recompute (the hook token).
+routes = ["api", "hook"]
 
 [events]
 listen = ["trade.closed@1"]

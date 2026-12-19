@@ -216,7 +216,7 @@ Durable events are marked D.
 | `settings.changed@1` | plugin id | emit |
 | `alert.render@1` | alert text, lang, context | waterfall |
 | `llm.request@1` | messages, tools, purpose, plugin | waterfall (kernel privacy filter fixed last) |
-| `trade.stop_price@1` | account, key, opened_ms | ask (journal 10, plans 20, monitor cover 30) |
+| `trade.stop_price@1` | account, key, opened_ms, base?, dir? (the last two added additively; plans answer only with them) | ask (journal 10, plans 20, monitor cover 30; a note's stop wins) |
 
 Browser parts hear events over one stream per page, `GET /api/kernel/events`. Each event carries
 `to: [plugin ids]`: the enabled plugins with a browser part that listen to it and whose grants cover it, by the

@@ -25,6 +25,11 @@
 //! events it listens to as JSON-RPC notifications, and forwards the browser's `[client] remote` rpc calls as
 //! requests. Each push carries `X-SealPilot-Signature: sha256=<hex HMAC-SHA256 of the body>`, keyed with the
 //! hex sha256 of the plugin's token.
+//!
+//! **Routes.** With `route:api` the plugin gets `/api/p/<id>/*` (behind the owner's session) and with
+//! `route:hook` it gets `/hook/<id>/*` (the kernel's hook token, body cap and hourly rate limit), mounted through
+//! [`Ctx::route`] / [`Ctx::hook`] exactly like a WASM plugin's routes, so the kernel's checks are the same. Each
+//! request is forwarded to the webhook as a signed `route.handle` JSON-RPC request; its result is the response.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -35,7 +40,8 @@ use axum::http::{HeaderMap, StatusCode};
 use base64::Engine as _;
 use hmac::Mac;
 use sealpilot_kernel::{
-    BoxFuture, Ctx, KernelError, Manifest, Migration, Plugin, PluginKind, Result, Trust,
+    BoxFuture, Ctx, HookLimits, KernelError, Manifest, Migration, Permission, Plugin, PluginKind,
+    Result, RouteKind, Trust,
 };
 use sealpilot_wasm_host::checks::{self, Check};
 use sealpilot_wasm_host::{
@@ -58,6 +64,9 @@ pub const MAX_RPC_BYTES: usize = 2 << 20;
 /// Most requests in one batch.
 const MAX_BATCH: usize = 32;
 const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
+/// Largest request body forwarded from `/api/p/<id>/*` (the same cap as a WASM plugin's routes; hooks are capped
+/// lower by the kernel's [`HookLimits`]).
+const MAX_ROUTE_BODY: usize = 1 << 20;
 
 /// A process plugin registered from the page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -538,6 +547,22 @@ impl Plugin for ProcessPlugin {
                     async move { forward_rpc(&sh, &m, args).await }
                 })?;
             }
+            // After the rpc methods: the catch-all below must not shadow them. `ctx.route` / `ctx.hook` check
+            // `route:api` / `route:hook` again, as for a WASM plugin.
+            let g = &sh.manifest.grants;
+            if g.has(&Permission::Route {
+                route: RouteKind::Api,
+            }) {
+                ctx.route(catch_all(sh.clone(), RouteKind::Api))?;
+            }
+            if g.has(&Permission::Route {
+                route: RouteKind::Hook,
+            }) {
+                ctx.hook(
+                    catch_all(sh.clone(), RouteKind::Hook),
+                    HookLimits::default(),
+                )?;
+            }
             if let Origin::Command { dir, argv } = &sh.origin {
                 start_command(&ctx, &sh, dir, argv)?;
             }
@@ -567,7 +592,7 @@ async fn push(sh: &Shared, body: &Value) -> anyhow::Result<Value> {
     let mut mac = hmac::Hmac::<Sha256>::new_from_slice(key.as_bytes())?;
     mac.update(&bytes);
     let sig = hex::encode(mac.finalize().into_bytes());
-    let res = s
+    let mut res = s
         .plug
         .process
         .http
@@ -580,21 +605,172 @@ async fn push(sh: &Shared, body: &Value) -> anyhow::Result<Value> {
         .await
         .map_err(|e| KernelError::Unavailable(format!("webhook: {e}")))?;
     let status = res.status();
-    let text = res
-        .bytes()
-        .await
-        .map_err(|e| KernelError::Unavailable(format!("webhook: {e}")))?;
     if !status.is_success() {
         anyhow::bail!(KernelError::Unavailable(format!(
             "webhook answered {status}"
         )));
     }
-    if text.len() > MAX_RPC_BYTES {
-        anyhow::bail!(KernelError::RateLimited(
-            "webhook reply is too large".into()
-        ));
+    let too_large = || KernelError::RateLimited("webhook reply is too large".into());
+    if res
+        .content_length()
+        .is_some_and(|n| n > MAX_RPC_BYTES as u64)
+    {
+        anyhow::bail!(too_large());
+    }
+    // Read at most MAX_RPC_BYTES, whatever the process claims.
+    let mut text = Vec::new();
+    while let Some(chunk) = res
+        .chunk()
+        .await
+        .map_err(|e| KernelError::Unavailable(format!("webhook: {e}")))?
+    {
+        if text.len() + chunk.len() > MAX_RPC_BYTES {
+            anyhow::bail!(too_large());
+        }
+        text.extend_from_slice(&chunk);
     }
     Ok(serde_json::from_slice(&text).unwrap_or(Value::Null))
+}
+
+fn catch_all(sh: Arc<Shared>, kind: RouteKind) -> axum::Router {
+    axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let sh = sh.clone();
+        async move { forward_route(&sh, kind, req).await }
+    })
+}
+
+fn route_error(status: StatusCode, msg: impl Into<String>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (status, axum::Json(json!({"error": msg.into()}))).into_response()
+}
+
+/// The JSON-RPC request a route is forwarded as. The kernel has already checked the session (api) or the hook
+/// token, body cap and rate (hook), and removed the `Cookie` and `Authorization` headers (and the `token` query
+/// parameter of a hook).
+fn route_request(kind: RouteKind, parts: &axum::http::request::Parts, body: &[u8]) -> Value {
+    let headers: Vec<(&str, &str)> = parts
+        .headers
+        .iter()
+        .filter_map(|(k, v)| Some((k.as_str(), v.to_str().ok()?)))
+        .collect();
+    let mut params = json!({
+        "route": match kind { RouteKind::Api => "api", RouteKind::Hook => "hook" },
+        "method": parts.method.as_str(),
+        "path": parts.uri.path(),
+        "query": parts.uri.query(),
+        "headers": headers,
+    });
+    match std::str::from_utf8(body) {
+        Ok(t) => params["body"] = json!(t),
+        Err(_) => params["body_base64"] = json!(b64(body)),
+    }
+    json!({"jsonrpc": "2.0", "id": 1, "method": "route.handle", "params": params})
+}
+
+/// The process's `route.handle` reply as an HTTP response. Headers the app's origin owns (cookies, CSP, CORS)
+/// and hop-by-hop headers are dropped, as for a WASM plugin.
+fn route_response(reply: &Value) -> axum::response::Response {
+    use axum::http::{HeaderName, HeaderValue};
+    if let Some(e) = reply.get("error") {
+        let msg = e["message"].as_str().unwrap_or("error").to_string();
+        let status = match e["code"].as_i64() {
+            Some(code::METHOD_NOT_FOUND) | Some(code::NOT_FOUND) => StatusCode::NOT_FOUND,
+            Some(code::INVALID_PARAMS) | Some(code::INVALID_REQUEST) => StatusCode::BAD_REQUEST,
+            Some(code::DENIED) => StatusCode::FORBIDDEN,
+            Some(code::LIMIT) => StatusCode::TOO_MANY_REQUESTS,
+            Some(code::UNAVAILABLE) => StatusCode::SERVICE_UNAVAILABLE,
+            _ => StatusCode::BAD_GATEWAY,
+        };
+        return route_error(status, msg);
+    }
+    let Some(r) = reply.get("result").filter(|r| r.is_object()) else {
+        return route_error(StatusCode::BAD_GATEWAY, "the process gave no route result");
+    };
+    let status = match r.get("status") {
+        None | Some(Value::Null) => StatusCode::OK,
+        Some(v) => match v
+            .as_u64()
+            .filter(|s| (200..=599).contains(s))
+            .and_then(|s| StatusCode::from_u16(s as u16).ok())
+        {
+            Some(s) => s,
+            None => return route_error(StatusCode::BAD_GATEWAY, "the process gave a bad status"),
+        },
+    };
+    let body = match (r.get("body"), r.get("body_base64")) {
+        (Some(Value::String(t)), None) => t.clone().into_bytes(),
+        (None, Some(Value::String(b))) => match unb64(b) {
+            Ok(b) => b,
+            Err(_) => return route_error(StatusCode::BAD_GATEWAY, "body_base64 is not base64"),
+        },
+        (None, None) => Vec::new(),
+        (Some(Value::Null), None) | (None, Some(Value::Null)) => Vec::new(),
+        _ => {
+            return route_error(
+                StatusCode::BAD_GATEWAY,
+                "the process gave body or body_base64, as a string",
+            )
+        }
+    };
+    let mut res = axum::response::Response::new(axum::body::Body::from(body));
+    *res.status_mut() = status;
+    for pair in r["headers"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+        let (Some(k), Some(v)) = (pair[0].as_str(), pair[1].as_str()) else {
+            continue;
+        };
+        let lk = k.to_ascii_lowercase();
+        if lk == "set-cookie"
+            || lk.starts_with("content-security")
+            || lk.starts_with("access-control")
+            || matches!(
+                lk.as_str(),
+                "connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "content-length"
+                    | "trailer"
+                    | "te"
+                    | "proxy-authenticate"
+            )
+        {
+            continue;
+        }
+        if let (Ok(k), Ok(v)) = (
+            HeaderName::from_bytes(k.as_bytes()),
+            HeaderValue::from_str(v),
+        ) {
+            res.headers_mut().append(k, v);
+        }
+    }
+    res
+}
+
+/// One request to the plugin's `/api/p/<id>/*` or `/hook/<id>/*`, forwarded to the process.
+async fn forward_route(
+    sh: &Shared,
+    kind: RouteKind,
+    req: axum::extract::Request,
+) -> axum::response::Response {
+    let (parts, body) = req.into_parts();
+    let body = match axum::body::to_bytes(body, MAX_ROUTE_BODY).await {
+        Ok(b) => b,
+        Err(_) => return route_error(StatusCode::PAYLOAD_TOO_LARGE, "body too large"),
+    };
+    if sh.webhook.is_none() {
+        return route_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the process has no webhook to forward this route to",
+        );
+    }
+    let rpc = route_request(kind, &parts, &body);
+    match push(sh, &rpc).await {
+        Ok(reply) => route_response(&reply),
+        Err(e) => {
+            tracing::warn!(plugin = %sh.manifest.id, "route forward: {e:#}");
+            route_error(StatusCode::BAD_GATEWAY, "the process did not answer")
+        }
+    }
 }
 
 /// A browser rpc call, forwarded to the process as `rpc.<method>`.

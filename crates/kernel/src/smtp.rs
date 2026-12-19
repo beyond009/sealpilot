@@ -9,7 +9,10 @@
 //! - every resolved address must be public, and the transport connects to those addresses only;
 //! - TLS is mandatory: implicit on port 465, STARTTLS (required, not opportunistic) on any other port, with the
 //!   certificate checked against the server name;
-//! - the password is a [`SecretRef`] the kernel attaches; the plugin never holds it;
+//! - the password is a [`SecretRef`] the kernel attaches; the plugin never holds it. The kernel loads it only after
+//!   every other check passed (host, grant, DNS, public addresses), holds it in a [`crate::vault::SecretBytes`]
+//!   (wiped on drop), and the transport turns it into lettre's credentials only for the `AUTH` exchange
+//!   ([`crate::transport::LettreSmtp`] lists what lettre keeps that cannot be wiped);
 //! - use is audited as `smtp:<host>` (no addresses, no content).
 
 use crate::ctx::Ctx;
@@ -136,6 +139,7 @@ impl SmtpClient {
         };
         self.ctx.allow(&format!("smtp:{host}"));
         self.ctx.allow(&label);
+        // For scrubbing the error only; wiped when this returns.
         let secret_copy = crate::vault::SecretBytes::new(wire.password.expose().to_vec());
         k.smtp.send(wire).await.map_err(|e| {
             let msg = format!("{e:#}");

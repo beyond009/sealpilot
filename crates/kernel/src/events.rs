@@ -326,12 +326,22 @@ impl Event for LlmRequest {
 impl Waterfall for LlmRequest {}
 
 /// `trade.stop_price@1` (ask): who knows this trade's stop? Journal answers at 10, plans at 20, the monitor's
-/// cover at 30; the first answer wins.
+/// cover at 30; the first answer wins, so a stop written in the trade's note beats the plan's.
+///
+/// `base` and `dir` were added to version 1 additively (absent in older askers' payloads, `None` then): a plan is
+/// keyed by account, asset, direction and open time, not by trip key, so `journal.plans` answers only when both
+/// are given.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TradeStopPrice {
     pub account: i64,
     pub key: String,
     pub opened_ms: i64,
+    /// The trade's asset (`BTC`), as in [`Trip::base`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// The trade's direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<Dir>,
 }
 impl Event for TradeStopPrice {
     const NAME: &'static str = "trade.stop_price";

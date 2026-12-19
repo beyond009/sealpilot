@@ -268,6 +268,8 @@ async fn hot_toggle_keeps_the_data_and_the_facade_follows() {
         account: 1,
         key: "k1".into(),
         opened_ms: 0,
+        base: None,
+        dir: None,
     };
     assert_eq!(tk.ask(q.clone()).await.unwrap(), Some(90.0));
 
