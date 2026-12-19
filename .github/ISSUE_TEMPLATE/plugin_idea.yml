@@ -1,0 +1,46 @@
+name: Plugin idea
+description: Propose a plugin, or a kernel API a plugin would need.
+labels: [plugin]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Finished third-party plugins are submitted to the marketplace repository, not here.
+        Use this template to discuss an idea, or to ask for a permission, event, service or UI slot the kernel lacks.
+        Guide: docs/plugins/getting-started.md
+  - type: textarea
+    id: what
+    attributes:
+      label: What the plugin does
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - WASM (analyzer)
+        - WASM (channel)
+        - WASM (exchange-adapter)
+        - WASM (rule-engine)
+        - WASM (ai-tool)
+        - Built-in (official)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: permissions
+    attributes:
+      label: Permissions it would need
+      description: e.g. read:trades, net:api.example.com, llm:use, ui:dashboard.card. Say why each is needed.
+  - type: textarea
+    id: kernel
+    attributes:
+      label: Missing kernel support
+      description: Events, services, slots or host functions that do not exist yet (see RFC 0001).
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Contribution
+      options:
+        - label: I plan to build this plugin myself
