@@ -1,0 +1,56 @@
+[
+  {
+    "body": {
+      "account_kind": "okx",
+      "id": 1,
+      "ip_restricted": true,
+      "warning": null
+    },
+    "status": 200
+  },
+  {
+    "body": {
+      "account_kind": "binance_pm",
+      "id": 2,
+      "ip_restricted": true,
+      "warning": null
+    },
+    "status": 200
+  },
+  {
+    "body": {
+      "account_kind": "binance_um",
+      "id": 3,
+      "ip_restricted": false,
+      "warning": "bind this key to the server's IP on the exchange"
+    },
+    "status": 200
+  },
+  {
+    "body": {
+      "account_kind": "bybit",
+      "id": 4,
+      "ip_restricted": true,
+      "warning": null
+    },
+    "status": 200
+  },
+  {
+    "body": {
+      "account_kind": "gate",
+      "id": 5,
+      "ip_restricted": false,
+      "warning": "bind this key to the server's IP on the exchange"
+    },
+    "status": 200
+  },
+  {
+    "body": {
+      "account_kind": "hyperliquid",
+      "id": 6,
+      "ip_restricted": null,
+      "warning": null
+    },
+    "status": 200
+  }
+]

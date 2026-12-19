@@ -829,3 +829,9 @@ pub async fn run(state: Arc<AppState>) {
 pub fn kick(state: &AppState) {
     state.monitor.kick.notify_one();
 }
+
+/// Test-only door to the stream-event path, for the golden harness (tests/golden/adapter.rs).
+#[cfg(test)]
+pub(crate) async fn golden_on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
+    on_event(state, account, label, e).await
+}

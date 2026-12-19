@@ -1,0 +1,295 @@
+{
+  "fills": [
+    {
+      "fee": -0.22,
+      "inst": "SOLUSDT",
+      "maker": false,
+      "order_id": "7700016",
+      "pos_side": "long",
+      "px": 220,
+      "qty": 2,
+      "realized": 40,
+      "side": "sell",
+      "trade_id": "3000176",
+      "ts": 1757664000000
+    },
+    {
+      "fee": -0.475,
+      "inst": "SOLUSDT",
+      "maker": false,
+      "order_id": "7700017",
+      "pos_side": "long",
+      "px": 190,
+      "qty": 5,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "3000187",
+      "ts": 1770775200000
+    },
+    {
+      "fee": -0.1146,
+      "inst": "SOLUSDT",
+      "maker": true,
+      "order_id": "7700018",
+      "pos_side": "short",
+      "px": 191,
+      "qty": 3,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "3000198",
+      "ts": 1770778800000
+    },
+    {
+      "fee": -0.49,
+      "inst": "SOLUSDT",
+      "maker": false,
+      "order_id": "7700019",
+      "pos_side": "long",
+      "px": 196,
+      "qty": 5,
+      "realized": 30,
+      "side": "sell",
+      "trade_id": "3000209",
+      "ts": 1770800400000
+    },
+    {
+      "fee": -0.282,
+      "inst": "SOLUSDT",
+      "maker": false,
+      "order_id": "7700020",
+      "pos_side": "short",
+      "px": 188,
+      "qty": 3,
+      "realized": 9,
+      "side": "buy",
+      "trade_id": "3000220",
+      "ts": 1770811200000
+    },
+    {
+      "fee": -1.5,
+      "inst": "DOGEUSDT",
+      "maker": false,
+      "order_id": "7700021",
+      "pos_side": "long",
+      "px": 0.3,
+      "qty": 10000,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "3000231",
+      "ts": 1771722000000
+    },
+    {
+      "fee": -0.248,
+      "inst": "DOGEUSDT",
+      "maker": true,
+      "order_id": "7700022",
+      "pos_side": "long",
+      "px": 0.31,
+      "qty": 4000,
+      "realized": 40,
+      "side": "sell",
+      "trade_id": "3000242",
+      "ts": 1771740000000
+    },
+    {
+      "fee": -0.885,
+      "inst": "DOGEUSDT",
+      "maker": false,
+      "order_id": "7700023",
+      "pos_side": "long",
+      "px": 0.295,
+      "qty": 6000,
+      "realized": -30,
+      "side": "sell",
+      "trade_id": "3000253",
+      "ts": 1771833600000
+    },
+    {
+      "fee": -0.74,
+      "inst": "SOLUSDT",
+      "maker": false,
+      "order_id": "7700024",
+      "pos_side": "short",
+      "px": 185,
+      "qty": 8,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "3000264",
+      "ts": 1772638200000
+    },
+    {
+      "fee": -0.2928,
+      "inst": "SOLUSDT",
+      "maker": true,
+      "order_id": "7700025",
+      "pos_side": "short",
+      "px": 183,
+      "qty": 8,
+      "realized": 16,
+      "side": "buy",
+      "trade_id": "3000275",
+      "ts": 1772642700000
+    }
+  ],
+  "income": [
+    {
+      "amount": -0.4,
+      "inst": "SOLUSDT",
+      "kind": "funding",
+      "ts": 1770796800000,
+      "tx_id": "88000036"
+    }
+  ],
+  "trips": [
+    {
+      "key": "3000176^",
+      "source": "fills",
+      "trip": {
+        "base": "SOL",
+        "carried": true,
+        "closed_ms": 1757664000000,
+        "dir": "long",
+        "entry_px": 200,
+        "exit_px": 220,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 1,
+          "orders": 1,
+          "taker_share": 1
+        },
+        "fee": -0.22,
+        "funding": 0,
+        "gross": 40,
+        "inst": "SOLUSDT",
+        "key": "3000176^",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 2,
+        "net": 39.78,
+        "notional": 400,
+        "opened_ms": 1757664000000
+      }
+    },
+    {
+      "key": "3000187",
+      "source": "fills",
+      "trip": {
+        "base": "SOL",
+        "carried": false,
+        "closed_ms": 1770800400000,
+        "dir": "long",
+        "entry_px": 190,
+        "exit_px": 196,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 1
+        },
+        "fee": -0.965,
+        "funding": -0.4,
+        "gross": 30,
+        "inst": "SOLUSDT",
+        "key": "3000187",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 5,
+        "net": 28.635,
+        "notional": 950,
+        "opened_ms": 1770775200000
+      }
+    },
+    {
+      "key": "3000198",
+      "source": "fills",
+      "trip": {
+        "base": "SOL",
+        "carried": false,
+        "closed_ms": 1770811200000,
+        "dir": "short",
+        "entry_px": 191,
+        "exit_px": 188,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 0.5
+        },
+        "fee": -0.3966,
+        "funding": -0.4,
+        "gross": 9,
+        "inst": "SOLUSDT",
+        "key": "3000198",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 3,
+        "net": 8.2034,
+        "notional": 573,
+        "opened_ms": 1770778800000
+      }
+    },
+    {
+      "key": "3000231",
+      "source": "fills",
+      "trip": {
+        "base": "DOGE",
+        "carried": false,
+        "closed_ms": 1771833600000,
+        "dir": "long",
+        "entry_px": 0.3,
+        "exit_px": 0.301,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 3,
+          "orders": 3,
+          "taker_share": 0.8
+        },
+        "fee": -2.633,
+        "funding": 0,
+        "gross": 10,
+        "inst": "DOGEUSDT",
+        "key": "3000231",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 10000,
+        "net": 7.367,
+        "notional": 3000,
+        "opened_ms": 1771722000000
+      }
+    },
+    {
+      "key": "3000264",
+      "source": "fills",
+      "trip": {
+        "base": "SOL",
+        "carried": false,
+        "closed_ms": 1772642700000,
+        "dir": "short",
+        "entry_px": 185,
+        "exit_px": 183,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 0.5
+        },
+        "fee": -1.0328,
+        "funding": 0,
+        "gross": 16,
+        "inst": "SOLUSDT",
+        "key": "3000264",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 8,
+        "net": 14.9672,
+        "notional": 1480,
+        "opened_ms": 1772638200000
+      }
+    }
+  ]
+}

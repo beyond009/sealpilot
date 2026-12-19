@@ -1,0 +1,355 @@
+{
+  "alerts": [
+    {
+      "key": "liq_fill|6|910000204",
+      "message": {
+        "account": "HL wallet",
+        "inst": "ETH",
+        "px": 3560,
+        "qty": 2,
+        "side": "buy",
+        "type": "liquidation_fill"
+      },
+      "rule": "liquidation",
+      "text": "💥 Liquidation fill: HL wallet ETH buy 2 @ 3560",
+      "ts": 1773072600000
+    },
+    {
+      "key": "near_liq|1|BTC-USDT-SWAP|1773072000000",
+      "message": {
+        "account": "OKX main",
+        "inst": "BTC-USDT-SWAP",
+        "liq": 89000,
+        "mark": 97700,
+        "type": "near_liquidation"
+      },
+      "rule": "liquidation",
+      "text": "🚨 Near liquidation: OKX main BTC-USDT-SWAP, mark 97700, liquidation price 89000",
+      "ts": 1773072600000
+    },
+    {
+      "key": "risk|2|MARGIN_CALL|2955121",
+      "message": {
+        "account": "BN portfolio",
+        "level": "MARGIN_CALL",
+        "type": "risk_level"
+      },
+      "rule": "liquidation",
+      "text": "🚨 BN portfolio account risk level: MARGIN_CALL",
+      "ts": 1773072600000
+    },
+    {
+      "key": "liquidated|6|ETH|short|1773070800000",
+      "message": {
+        "pnl": -522.492,
+        "trip": {
+          "account": "HL wallet",
+          "dir": "short",
+          "held_ms": 1800000,
+          "inst": "ETH"
+        },
+        "type": "liquidated"
+      },
+      "rule": "liquidation",
+      "text": "💥 Liquidated: HL wallet ETH short, result -522, held 30 min",
+      "ts": 1773072600000
+    }
+  ],
+  "check_error": null,
+  "clock": 1773072600000,
+  "delivered": [
+    "SealPilot\n💥 Liquidation fill: HL wallet ETH buy 2 @ 3560",
+    "SealPilot\n🚨 Near liquidation: OKX main BTC-USDT-SWAP, mark 97700, liquidation price 89000",
+    "SealPilot\n🚨 BN portfolio account risk level: MARGIN_CALL",
+    "SealPilot\n💥 Liquidated: HL wallet ETH short, result -522, held 30 min",
+    "SealPilot\nXRP long closed (BN portfolio), +22.59. A line or two of notes while you still remember.",
+    "SealPilot\nETH short closed (HL wallet), -522.49. A line or two of notes while you still remember."
+  ],
+  "live": {
+    "daily_limit": 150,
+    "day_pnl": {
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": -161.9295,
+      "5": 0,
+      "6": -522.492
+    },
+    "day_start": 1773072000000,
+    "failed": {},
+    "max_loss": 50,
+    "orders": [],
+    "streams": {
+      "1": false,
+      "2": false,
+      "3": false,
+      "4": false,
+      "5": false,
+      "6": false
+    },
+    "trips": [
+      {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 97800,
+        "first_full_ms": 1773071520000,
+        "first_seen": 1773070800000,
+        "first_stop": 97000,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.15,
+        "last_upl": -15,
+        "mark": 97700,
+        "max_notional": 14655,
+        "max_qty": 0.15,
+        "notional": 14655,
+        "opened_ms": 1773070680000,
+        "qty": 0.15,
+        "stop_frac": 1,
+        "stop_loss": 45,
+        "upl": -15
+      },
+      {
+        "account": 3,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 188,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 185,
+        "inst": "SOLUSDT",
+        "key": "3|SOLUSDT|long",
+        "last_qty": 10,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 1895,
+        "max_qty": 10,
+        "notional": 1895,
+        "opened_ms": 1773070800000,
+        "qty": 10,
+        "stop_frac": 1,
+        "stop_loss": 30,
+        "upl": 15
+      }
+    ],
+    "ts": 1773072600000
+  },
+  "live_state": {
+    "closed": [
+      {
+        "account": 4,
+        "closed_ms": 1773072120000,
+        "dir": "short",
+        "inst": "SOLUSDT",
+        "liquidated": false,
+        "max_notional": 5685,
+        "opened_ms": 1773069000000,
+        "pnl": -161.9295
+      },
+      {
+        "account": 2,
+        "closed_ms": 1773072600000,
+        "dir": "long",
+        "inst": "XRPUSDT",
+        "liquidated": false,
+        "max_notional": 4820,
+        "opened_ms": 1773070800000,
+        "pnl": 22.5875
+      },
+      {
+        "account": 6,
+        "closed_ms": 1773072600000,
+        "dir": "short",
+        "inst": "ETH",
+        "liquidated": true,
+        "max_notional": 6620,
+        "opened_ms": 1773070800000,
+        "pnl": -522.492
+      }
+    ],
+    "day": 1773072000000,
+    "day_stop_hit": true,
+    "last_win": [
+      1773072600000,
+      4820
+    ],
+    "pending": [],
+    "sent": {
+      "add_loser|1|BTC-USDT-SWAP|long|1773070680000|0.150000": 1773071520000,
+      "crowded|1|BTC-USDT-SWAP|long|1773070680000": 1773070800000,
+      "crowded|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "crowded|3|SOLUSDT|long|1773070800000": 1773070800000,
+      "daily_stop|1773072000000": 1773072120000,
+      "equity_floor|1": 1773071220000,
+      "liquidated|6|ETH|short|1773070800000": 1773072600000,
+      "loss_cap|4|SOLUSDT|short|1773069000000": 1773072120000,
+      "no_stop|1|BTC-USDT-SWAP|long|1773070680000": 1773071220000,
+      "no_stop|6|ETH|short|1773070800000": 1773071220000,
+      "off_list|2|XRPUSDT|long|1773070800000": 1773070800000,
+      "open_risk|1772985600000|4": 1773070800000,
+      "open_risk|1772985600000|6": 1773071520000,
+      "open_risk|1773072000000|3": 1773072120000,
+      "risk_cap|1|BTC-USDT-SWAP|long|1773070680000|12": 1773071520000,
+      "risk_cap|2|XRPUSDT|long|1773070800000|20": 1773070800000,
+      "risk_cap|4|SOLUSDT|short|1773069000000|15": 1773070800000
+    },
+    "trips": {
+      "1|BTC-USDT-SWAP|long": {
+        "account": 1,
+        "base": "BTC",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 97800,
+        "first_full_ms": 1773071520000,
+        "first_seen": 1773070800000,
+        "first_stop": 97000,
+        "inst": "BTC-USDT-SWAP",
+        "key": "1|BTC-USDT-SWAP|long",
+        "last_qty": 0.15,
+        "last_upl": -15,
+        "mark": 97700,
+        "max_notional": 14655,
+        "max_qty": 0.15,
+        "notional": 14655,
+        "opened_ms": 1773070680000,
+        "qty": 0.15,
+        "stop_frac": 1,
+        "stop_loss": 45,
+        "upl": -15
+      },
+      "3|SOLUSDT|long": {
+        "account": 3,
+        "base": "SOL",
+        "closed_ms": null,
+        "dir": "long",
+        "entry": 188,
+        "first_full_ms": 1773070800000,
+        "first_seen": 1773070800000,
+        "first_stop": 185,
+        "inst": "SOLUSDT",
+        "key": "3|SOLUSDT|long",
+        "last_qty": 10,
+        "last_upl": 15,
+        "mark": 189.5,
+        "max_notional": 1895,
+        "max_qty": 10,
+        "notional": 1895,
+        "opened_ms": 1773070800000,
+        "qty": 10,
+        "stop_frac": 1,
+        "stop_loss": 30,
+        "upl": 15
+      }
+    }
+  },
+  "step": "liquidation",
+  "stop_cover": [
+    {
+      "account": 2,
+      "base": "XRP",
+      "closed_ms": 1773072600000,
+      "dir": "long",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 2.3,
+      "inst": "XRPUSDT",
+      "opened_ms": 1773070800000
+    },
+    {
+      "account": 4,
+      "base": "SOL",
+      "closed_ms": 1773072120000,
+      "dir": "short",
+      "first_full_ms": 1773070800000,
+      "first_seen": 1773070800000,
+      "first_stop_px": 195,
+      "inst": "SOLUSDT",
+      "opened_ms": 1773069000000
+    },
+    {
+      "account": 6,
+      "base": "ETH",
+      "closed_ms": 1773072600000,
+      "dir": "short",
+      "first_full_ms": null,
+      "first_seen": 1773070800000,
+      "first_stop_px": 3350,
+      "inst": "ETH",
+      "opened_ms": 1773070800000
+    }
+  ],
+  "stream": [
+    {
+      "events": [
+        {
+          "order": {
+            "avg": 3560,
+            "filled": 2,
+            "id": "910000204",
+            "inst": "ETH",
+            "kind": "liquidation",
+            "liquidation": true,
+            "pnl": -520,
+            "px": 3560,
+            "qty": 2,
+            "reduce_only": true,
+            "side": "buy",
+            "status": "filled",
+            "ts": 1773072480000
+          }
+        },
+        "account_changed"
+      ]
+    },
+    {
+      "events": [
+        {
+          "order": {
+            "avg": 3560,
+            "filled": 2,
+            "id": "910000204",
+            "inst": "ETH",
+            "kind": "liquidation",
+            "liquidation": true,
+            "pnl": -520,
+            "px": 3560,
+            "qty": 2,
+            "reduce_only": true,
+            "side": "buy",
+            "status": "filled",
+            "ts": 1773072480000
+          }
+        },
+        "account_changed"
+      ]
+    },
+    {
+      "events": [
+        {
+          "near_liquidation": {
+            "inst": "BTC-USDT-SWAP",
+            "liq": 89000,
+            "mark": 97700
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "risk_level": "MARGIN_CALL"
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "risk_level": "NORMAL"
+        }
+      ]
+    }
+  ]
+}

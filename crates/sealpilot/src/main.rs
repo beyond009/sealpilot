@@ -56,8 +56,17 @@ pub struct AppState {
 }
 
 pub fn now_ms() -> i64 {
+    #[cfg(test)]
+    if let Some(t) = golden::clock::now() {
+        return t;
+    }
     chrono::Utc::now().timestamp_millis()
 }
+
+/// Golden tests of the trading core (fixed clock above; see docs/rfc/notes/golden-trading.md).
+#[cfg(test)]
+#[path = "../tests/golden/mod.rs"]
+mod golden;
 
 /// JSON error: {"error": "...", "details": ...}. Messages never contain secrets.
 #[derive(Debug)]

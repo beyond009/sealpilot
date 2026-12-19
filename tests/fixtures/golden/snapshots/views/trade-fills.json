@@ -1,0 +1,990 @@
+{
+  "1|7001-1769485200200": [
+    {
+      "fee_usd": -1.02,
+      "maker": false,
+      "pos_side": "long",
+      "px": 102000,
+      "qty": 0.02,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-01-27 11:00",
+      "ts": 1769482800000
+    },
+    {
+      "fee_usd": -0.4092,
+      "maker": true,
+      "pos_side": "long",
+      "px": 102300,
+      "qty": 0.02,
+      "realized_usd": 6,
+      "side": "sell",
+      "time": "2026-01-27 11:40",
+      "ts": 1769485200000
+    }
+  ],
+  "1|7002-1770018000200": [
+    {
+      "fee_usd": -0.582,
+      "maker": true,
+      "pos_side": "long",
+      "px": 97000,
+      "qty": 0.03,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-02 09:10",
+      "ts": 1769994600000
+    },
+    {
+      "fee_usd": -0.9701,
+      "maker": false,
+      "pos_side": "long",
+      "px": 97010,
+      "qty": 0.02,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-02 09:10",
+      "ts": 1769994620000
+    },
+    {
+      "fee_usd": -2.445,
+      "maker": false,
+      "pos_side": "long",
+      "px": 97800,
+      "qty": 0.05,
+      "realized_usd": 39.8,
+      "side": "sell",
+      "time": "2026-02-02 15:40",
+      "ts": 1770018000000
+    }
+  ],
+  "1|7003-1770171000200": [
+    {
+      "fee_usd": -1.65,
+      "maker": false,
+      "pos_side": "short",
+      "px": 3300,
+      "qty": 1,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-03 21:00",
+      "ts": 1770123600000
+    },
+    {
+      "fee_usd": -0.67,
+      "maker": true,
+      "pos_side": "short",
+      "px": 3350,
+      "qty": 1,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-03 23:30",
+      "ts": 1770132600000
+    },
+    {
+      "fee_usd": -3.38,
+      "maker": false,
+      "pos_side": "short",
+      "px": 3380,
+      "qty": 2,
+      "realized_usd": -110,
+      "side": "buy",
+      "time": "2026-02-04 10:10",
+      "ts": 1770171000000
+    }
+  ],
+  "1|7004-1770890400200": [
+    {
+      "fee_usd": -0.5,
+      "maker": false,
+      "pos_side": "long",
+      "px": 96000,
+      "qty": 0.0104166666667,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-10 16:00",
+      "ts": 1770710400000
+    },
+    {
+      "fee_usd": -0.2,
+      "maker": true,
+      "pos_side": "long",
+      "px": 97500,
+      "qty": 0.0102564102564,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-12 18:00",
+      "ts": 1770890400000
+    }
+  ],
+  "1|7005-1771210800200": [
+    {
+      "fee_usd": -5,
+      "maker": false,
+      "pos_side": "long",
+      "px": 200,
+      "qty": 50,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-15 23:50",
+      "ts": 1771170600000
+    },
+    {
+      "fee_usd": -4.775,
+      "maker": false,
+      "pos_side": "long",
+      "px": 191,
+      "qty": 50,
+      "realized_usd": -450,
+      "side": "sell",
+      "time": "2026-02-16 11:00",
+      "ts": 1771210800000
+    }
+  ],
+  "1|7006-1771264800200": [
+    {
+      "fee_usd": -0.764,
+      "maker": true,
+      "pos_side": "short",
+      "px": 95500,
+      "qty": 0.04,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-16 23:30",
+      "ts": 1771255800000
+    },
+    {
+      "fee_usd": -1.9,
+      "maker": false,
+      "pos_side": "short",
+      "px": 95000,
+      "qty": 0.04,
+      "realized_usd": 20,
+      "side": "buy",
+      "time": "2026-02-17 02:00",
+      "ts": 1771264800000
+    }
+  ],
+  "1|7007-1771270200200": [
+    {
+      "fee_usd": -2.4375,
+      "maker": false,
+      "pos_side": "long",
+      "px": 3250,
+      "qty": 1.5,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-17 00:05",
+      "ts": 1771257900000
+    },
+    {
+      "fee_usd": -0.987,
+      "maker": true,
+      "pos_side": "long",
+      "px": 3290,
+      "qty": 1.5,
+      "realized_usd": 60,
+      "side": "sell",
+      "time": "2026-02-17 03:30",
+      "ts": 1771270200000
+    }
+  ],
+  "1|7008-1771290000200": [
+    {
+      "fee_usd": -3.804,
+      "maker": false,
+      "pos_side": "long",
+      "px": 95100,
+      "qty": 0.08,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-17 02:10",
+      "ts": 1771265400000
+    },
+    {
+      "fee_usd": -3.792,
+      "maker": false,
+      "pos_side": "long",
+      "px": 94800,
+      "qty": 0.08,
+      "realized_usd": -24,
+      "side": "sell",
+      "time": "2026-02-17 09:00",
+      "ts": 1771290000000
+    }
+  ],
+  "1|7009-1772296200200": [
+    {
+      "fee_usd": -1.92,
+      "maker": false,
+      "pos_side": "short",
+      "px": 3200,
+      "qty": 1.2,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-28 18:00",
+      "ts": 1772272800000
+    },
+    {
+      "fee_usd": -0.7608,
+      "maker": true,
+      "pos_side": "short",
+      "px": 3170,
+      "qty": 1.2,
+      "realized_usd": 36,
+      "side": "buy",
+      "time": "2026-03-01 00:30",
+      "ts": 1772296200000
+    }
+  ],
+  "1|7010-1772535600200": [
+    {
+      "fee_usd": -2.946,
+      "maker": false,
+      "pos_side": "long",
+      "px": 98200,
+      "qty": 0.06,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-03-02 17:00",
+      "ts": 1772442000000
+    },
+    {
+      "fee_usd": -2.973,
+      "maker": false,
+      "pos_side": "long",
+      "px": 99100,
+      "qty": 0.06,
+      "realized_usd": 54,
+      "side": "sell",
+      "time": "2026-03-03 19:00",
+      "ts": 1772535600000
+    }
+  ],
+  "2|3000011": [
+    {
+      "fee_usd": -1.7,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3400,
+      "qty": 1,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-01-27 18:00",
+      "ts": 1769508000000
+    },
+    {
+      "fee_usd": -0.682,
+      "maker": true,
+      "pos_side": "both",
+      "px": 3410,
+      "qty": 1,
+      "realized_usd": 10,
+      "side": "sell",
+      "time": "2026-01-27 18:20",
+      "ts": 1769509200000
+    }
+  ],
+  "2|3000033": [
+    {
+      "fee_usd": -0.1158,
+      "maker": true,
+      "pos_side": "both",
+      "px": 96500,
+      "qty": 0.006,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-05 17:00",
+      "ts": 1770282000000
+    },
+    {
+      "fee_usd": -0.193,
+      "maker": false,
+      "pos_side": "both",
+      "px": 96510,
+      "qty": 0.004,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-05 17:00",
+      "ts": 1770282005000
+    },
+    {
+      "fee_usd": -0.4845,
+      "maker": false,
+      "pos_side": "both",
+      "px": 96900,
+      "qty": 0.01,
+      "realized_usd": 3.96,
+      "side": "sell",
+      "time": "2026-02-05 19:30",
+      "ts": 1770291000000
+    }
+  ],
+  "2|3000066": [
+    {
+      "fee_usd": -3.2,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3200,
+      "qty": 2,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-06 18:00",
+      "ts": 1770372000000
+    },
+    {
+      "fee_usd": -7.875,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3150,
+      "qty": 5,
+      "realized_usd": -100,
+      "side": "sell",
+      "time": "2026-02-06 22:00",
+      "ts": 1770386400000
+    }
+  ],
+  "2|3000077~": [
+    {
+      "fee_usd": -7.875,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3150,
+      "qty": 5,
+      "realized_usd": -100,
+      "side": "sell",
+      "time": "2026-02-06 22:00",
+      "ts": 1770386400000
+    },
+    {
+      "fee_usd": -1.86,
+      "maker": true,
+      "pos_side": "both",
+      "px": 3100,
+      "qty": 3,
+      "realized_usd": 150,
+      "side": "buy",
+      "time": "2026-02-07 10:00",
+      "ts": 1770429600000
+    }
+  ],
+  "2|3000099": [
+    {
+      "fee_usd": -1.21,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.0121,
+      "qty": 200000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-08 16:00",
+      "ts": 1770537600000
+    },
+    {
+      "fee_usd": 0,
+      "maker": true,
+      "pos_side": "both",
+      "px": 0.0115,
+      "qty": 100000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-09 09:00",
+      "ts": 1770598800000
+    },
+    {
+      "fee_usd": -1.77,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.0118,
+      "qty": 300000,
+      "realized_usd": -30,
+      "side": "sell",
+      "time": "2026-02-10 04:00",
+      "ts": 1770667200000
+    }
+  ],
+  "2|3000132": [
+    {
+      "fee_usd": -1.2,
+      "maker": false,
+      "pos_side": "both",
+      "px": 2.4,
+      "qty": 1000,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-20 11:00",
+      "ts": 1771556400000
+    },
+    {
+      "fee_usd": -0.47,
+      "maker": true,
+      "pos_side": "both",
+      "px": 2.35,
+      "qty": 1000,
+      "realized_usd": 50,
+      "side": "buy",
+      "time": "2026-02-20 13:00",
+      "ts": 1771563600000
+    }
+  ],
+  "2|3000154": [
+    {
+      "fee_usd": -2.45,
+      "maker": false,
+      "pos_side": "both",
+      "px": 98000,
+      "qty": 0.05,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-03-01 20:00",
+      "ts": 1772366400000
+    },
+    {
+      "fee_usd": -2.4,
+      "maker": false,
+      "pos_side": "both",
+      "px": 96000,
+      "qty": 0.05,
+      "realized_usd": -100,
+      "side": "sell",
+      "time": "2026-03-02 12:00",
+      "ts": 1772424000000
+    }
+  ],
+  "2|81000001": [
+    {
+      "fee_usd": -1.142,
+      "maker": false,
+      "pos_side": "both",
+      "px": 114200,
+      "qty": 0.02,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2025-08-04 17:15",
+      "ts": 1754298900000
+    },
+    {
+      "fee_usd": -0.4596,
+      "maker": true,
+      "pos_side": "both",
+      "px": 114900,
+      "qty": 0.02,
+      "realized_usd": 14,
+      "side": "sell",
+      "time": "2025-08-04 21:40",
+      "ts": 1754314800000
+    }
+  ],
+  "2|81000003": [
+    {
+      "fee_usd": -2.7154,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3620.5,
+      "qty": 1.5,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2025-08-07 06:00",
+      "ts": 1754517600000
+    },
+    {
+      "fee_usd": 0,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3655,
+      "qty": 1.5,
+      "realized_usd": -51.75,
+      "side": "buy",
+      "time": "2025-08-07 09:30",
+      "ts": 1754530200000
+    }
+  ],
+  "3|3000176^": [
+    {
+      "fee_usd": -0.22,
+      "maker": false,
+      "pos_side": "long",
+      "px": 220,
+      "qty": 2,
+      "realized_usd": 40,
+      "side": "sell",
+      "time": "2025-09-12 16:00",
+      "ts": 1757664000000
+    }
+  ],
+  "3|3000187": [
+    {
+      "fee_usd": -0.475,
+      "maker": false,
+      "pos_side": "long",
+      "px": 190,
+      "qty": 5,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-11 10:00",
+      "ts": 1770775200000
+    },
+    {
+      "fee_usd": -0.1146,
+      "maker": true,
+      "pos_side": "short",
+      "px": 191,
+      "qty": 3,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-11 11:00",
+      "ts": 1770778800000
+    },
+    {
+      "fee_usd": -0.49,
+      "maker": false,
+      "pos_side": "long",
+      "px": 196,
+      "qty": 5,
+      "realized_usd": 30,
+      "side": "sell",
+      "time": "2026-02-11 17:00",
+      "ts": 1770800400000
+    }
+  ],
+  "3|3000198": [
+    {
+      "fee_usd": -0.1146,
+      "maker": true,
+      "pos_side": "short",
+      "px": 191,
+      "qty": 3,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-11 11:00",
+      "ts": 1770778800000
+    },
+    {
+      "fee_usd": -0.49,
+      "maker": false,
+      "pos_side": "long",
+      "px": 196,
+      "qty": 5,
+      "realized_usd": 30,
+      "side": "sell",
+      "time": "2026-02-11 17:00",
+      "ts": 1770800400000
+    },
+    {
+      "fee_usd": -0.282,
+      "maker": false,
+      "pos_side": "short",
+      "px": 188,
+      "qty": 3,
+      "realized_usd": 9,
+      "side": "buy",
+      "time": "2026-02-11 20:00",
+      "ts": 1770811200000
+    }
+  ],
+  "3|3000231": [
+    {
+      "fee_usd": -1.5,
+      "maker": false,
+      "pos_side": "long",
+      "px": 0.3,
+      "qty": 10000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-22 09:00",
+      "ts": 1771722000000
+    },
+    {
+      "fee_usd": -0.248,
+      "maker": true,
+      "pos_side": "long",
+      "px": 0.31,
+      "qty": 4000,
+      "realized_usd": 40,
+      "side": "sell",
+      "time": "2026-02-22 14:00",
+      "ts": 1771740000000
+    },
+    {
+      "fee_usd": -0.885,
+      "maker": false,
+      "pos_side": "long",
+      "px": 0.295,
+      "qty": 6000,
+      "realized_usd": -30,
+      "side": "sell",
+      "time": "2026-02-23 16:00",
+      "ts": 1771833600000
+    }
+  ],
+  "3|3000264": [
+    {
+      "fee_usd": -0.74,
+      "maker": false,
+      "pos_side": "short",
+      "px": 185,
+      "qty": 8,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-03-04 23:30",
+      "ts": 1772638200000
+    },
+    {
+      "fee_usd": -0.2928,
+      "maker": true,
+      "pos_side": "short",
+      "px": 183,
+      "qty": 8,
+      "realized_usd": 16,
+      "side": "buy",
+      "time": "2026-03-05 00:45",
+      "ts": 1772642700000
+    }
+  ],
+  "4|e-btcusdt-40013": [
+    {
+      "fee_usd": -0.52,
+      "maker": false,
+      "pos_side": "both",
+      "px": 104000,
+      "qty": 0.01,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-01-20 16:00",
+      "ts": 1768896000000
+    },
+    {
+      "fee_usd": -0.209,
+      "maker": true,
+      "pos_side": "both",
+      "px": 104500,
+      "qty": 0.01,
+      "realized_usd": 5,
+      "side": "sell",
+      "time": "2026-01-20 16:45",
+      "ts": 1768898700000
+    }
+  ],
+  "4|e-btcusdt-40169": [
+    {
+      "fee_usd": -0.99,
+      "maker": false,
+      "pos_side": "both",
+      "px": 99000,
+      "qty": 0.02,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-03-01 22:00",
+      "ts": 1772373600000
+    },
+    {
+      "fee_usd": -0.3984,
+      "maker": true,
+      "pos_side": "both",
+      "px": 99600,
+      "qty": 0.02,
+      "realized_usd": 12,
+      "side": "sell",
+      "time": "2026-03-02 06:00",
+      "ts": 1772402400000
+    }
+  ],
+  "4|e-dogeusdt-40091": [
+    {
+      "fee_usd": -0.3,
+      "maker": true,
+      "pos_side": "both",
+      "px": 0.3,
+      "qty": 5000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-26 10:00",
+      "ts": 1772071200000
+    },
+    {
+      "fee_usd": -0.7513,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.3005,
+      "qty": 5000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-26 10:00",
+      "ts": 1772071230000
+    },
+    {
+      "fee_usd": -0.775,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.31,
+      "qty": 5000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-26 17:00",
+      "ts": 1772096400000
+    },
+    {
+      "fee_usd": -2.3625,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.315,
+      "qty": 15000,
+      "realized_usd": 172.5,
+      "side": "sell",
+      "time": "2026-02-27 09:00",
+      "ts": 1772154000000
+    }
+  ],
+  "4|e-ethusdt-40065": [
+    {
+      "fee_usd": -4.725,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3150,
+      "qty": 3,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-24 17:00",
+      "ts": 1771923600000
+    },
+    {
+      "fee_usd": -4.89,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3260,
+      "qty": 3,
+      "realized_usd": -330,
+      "side": "buy",
+      "time": "2026-02-25 09:00",
+      "ts": 1771981200000
+    }
+  ],
+  "4|e-solusdt-40039": [
+    {
+      "fee_usd": -1.95,
+      "maker": false,
+      "pos_side": "both",
+      "px": 195,
+      "qty": 20,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-14 14:00",
+      "ts": 1771048800000
+    },
+    {
+      "fee_usd": -0.774,
+      "maker": true,
+      "pos_side": "both",
+      "px": 193.5,
+      "qty": 20,
+      "realized_usd": 30,
+      "side": "buy",
+      "time": "2026-02-14 14:25",
+      "ts": 1771050300000
+    }
+  ],
+  "5|BTC_USDT:long:1771444800500": [
+    {
+      "fee_usd": -0.975,
+      "maker": false,
+      "pos_side": "both",
+      "px": 97500,
+      "qty": 0.02,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-18 15:00",
+      "ts": 1771398000125
+    },
+    {
+      "fee_usd": -0.3936,
+      "maker": true,
+      "pos_side": "both",
+      "px": 98400,
+      "qty": 0.02,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-19 04:00",
+      "ts": 1771444800125
+    }
+  ],
+  "5|DOGE_USDT:long:1771646400500": [],
+  "5|ETH_USDT:short:1771538400500": [
+    {
+      "fee_usd": -2.475,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3300,
+      "qty": 1.5,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-02-19 18:00",
+      "ts": 1771495200125
+    },
+    {
+      "fee_usd": -2.52,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3360,
+      "qty": 1.5,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-20 06:00",
+      "ts": 1771538400125
+    }
+  ],
+  "5|PEPE_USDT:long:1772560800500": [
+    {
+      "fee_usd": -1.25,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.0000125,
+      "qty": 200000000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-03-03 09:00",
+      "ts": 1772499600125
+    },
+    {
+      "fee_usd": -0.24,
+      "maker": true,
+      "pos_side": "both",
+      "px": 0.000012,
+      "qty": 100000000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-03-03 13:00",
+      "ts": 1772514000125
+    },
+    {
+      "fee_usd": -1.785,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.0000119,
+      "qty": 300000000,
+      "realized_usd": 0,
+      "side": "sell",
+      "time": "2026-03-04 02:00",
+      "ts": 1772560800125
+    }
+  ],
+  "6|910000017": [
+    {
+      "fee_usd": -0.875,
+      "maker": false,
+      "pos_side": "both",
+      "px": 25,
+      "qty": 100,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-12 14:00",
+      "ts": 1770876000000
+    },
+    {
+      "fee_usd": -0.917,
+      "maker": false,
+      "pos_side": "both",
+      "px": 26.2,
+      "qty": 100,
+      "realized_usd": 120,
+      "side": "sell",
+      "time": "2026-02-13 17:00",
+      "ts": 1770973200000
+    }
+  ],
+  "6|910000051": [
+    {
+      "fee_usd": -0.33,
+      "maker": true,
+      "pos_side": "both",
+      "px": 3300,
+      "qty": 1,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-26 18:00",
+      "ts": 1772100000000
+    },
+    {
+      "fee_usd": -1.1025,
+      "maker": false,
+      "pos_side": "both",
+      "px": 3150,
+      "qty": 1,
+      "realized_usd": -150,
+      "side": "sell",
+      "time": "2026-02-27 07:00",
+      "ts": 1772146800000
+    }
+  ],
+  "6|910000085": [
+    {
+      "fee_usd": -0.868,
+      "maker": false,
+      "pos_side": "both",
+      "px": 0.0124,
+      "qty": 200000,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-02-27 20:00",
+      "ts": 1772193600000
+    },
+    {
+      "fee_usd": -0.254,
+      "maker": true,
+      "pos_side": "both",
+      "px": 0.0127,
+      "qty": 200000,
+      "realized_usd": 60,
+      "side": "sell",
+      "time": "2026-02-28 23:30",
+      "ts": 1772292600000
+    }
+  ],
+  "6|910000136": [
+    {
+      "fee_usd": -0.3395,
+      "maker": false,
+      "pos_side": "both",
+      "px": 97000,
+      "qty": 0.01,
+      "realized_usd": 0,
+      "side": "buy",
+      "time": "2026-03-01 21:00",
+      "ts": 1772370000000
+    },
+    {
+      "fee_usd": -1.0238,
+      "maker": false,
+      "pos_side": "both",
+      "px": 97500,
+      "qty": 0.03,
+      "realized_usd": 5,
+      "side": "sell",
+      "time": "2026-03-02 02:00",
+      "ts": 1772388000000
+    }
+  ],
+  "6|910000153~": [
+    {
+      "fee_usd": -1.0238,
+      "maker": false,
+      "pos_side": "both",
+      "px": 97500,
+      "qty": 0.03,
+      "realized_usd": 5,
+      "side": "sell",
+      "time": "2026-03-02 02:00",
+      "ts": 1772388000000
+    },
+    {
+      "fee_usd": -0.6804,
+      "maker": false,
+      "pos_side": "both",
+      "px": 97200,
+      "qty": 0.02,
+      "realized_usd": 6,
+      "side": "buy",
+      "time": "2026-03-02 14:00",
+      "ts": 1772431200000
+    }
+  ]
+}
