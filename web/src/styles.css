@@ -708,8 +708,3 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .acct-actions button.link.danger { padding: 4px 6px; font-size: 13px; }
 /* Trial reads like the other log pages. */
 .trial .table-card { overflow-x: auto; }
-@media (max-width: 600px) {
-  button.recent-row:where(:not(.ch button)) { flex-wrap: wrap; row-gap: 4px; }
-  .recent-row .r-net { margin-left: auto; }
-  .recent-row .link-text { min-width: 0; }
-}
