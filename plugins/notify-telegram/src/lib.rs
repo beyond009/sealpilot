@@ -1,19 +1,18 @@
 //! `notify.telegram`: Telegram bots. The bot token goes into the URL path (`/bot<token>/sendMessage`), placed by
 //! the kernel; the chat id is a public field of the channel.
 //!
-//! `POST rpc/lookup {"bot_token": "…"}` helps with setup: the bot's name and the chats that wrote to it. The token
+//! rpc `lookup` {"bot_token": "…"}` helps with setup: the bot's name and the chats that wrote to it. The token
 //! typed into the form is handed to the kernel at once ([`kernel::HeldSecret`]) and attached like a stored one.
 
 use std::sync::Arc;
 
-use axum::http::StatusCode;
-use axum::routing::post;
-use axum::{Json, Router};
-use notify_common::kernel::{
+use sealpilot_plugin_notify_common::kernel::{
     self, BoxFuture, Ctx, EgressRequest, Manifest, Plugin, Result, SecretPlacement,
 };
-use notify_common::notify::{format, telegram_chats};
-use notify_common::{post_checked, rpc_error, ChannelPlugin, Kind, SendArgs, State};
+use sealpilot_plugin_notify_common::notify::{format, telegram_chats};
+use sealpilot_plugin_notify_common::{
+    bad_input, post_checked, ChannelPlugin, Kind, SendArgs, State,
+};
 use serde_json::{json, Value};
 
 pub struct Telegram;
@@ -42,20 +41,11 @@ impl Kind for Telegram {
         })
     }
 
-    fn routes(&self, state: Arc<State<Self>>) -> Router {
-        Router::new().route(
-            "/rpc/lookup",
-            post(move |Json(b): Json<Value>| {
-                let st = state.clone();
-                async move {
-                    let token = b.get("bot_token").and_then(Value::as_str).unwrap_or("");
-                    match lookup(&st.ctx, token).await {
-                        Ok(v) => (StatusCode::OK, Json(v)),
-                        Err(e) => rpc_error(StatusCode::BAD_REQUEST, format!("{e:#}")),
-                    }
-                }
-            }),
-        )
+    fn rpc(&self, state: Arc<State<Self>>) -> Result<()> {
+        state.ctx.rpc("lookup", |ctx, b| async move {
+            let token = b.get("bot_token").and_then(Value::as_str).unwrap_or("");
+            lookup(&ctx, token).await
+        })
     }
 }
 
@@ -63,7 +53,7 @@ impl Kind for Telegram {
 pub async fn lookup(ctx: &Ctx, bot_token: &str) -> Result<Value> {
     let token = bot_token.trim();
     if token.is_empty() || token.contains('/') {
-        anyhow::bail!("that does not look like a bot token");
+        return Err(bad_input("that does not look like a bot token"));
     }
     let held = ctx.vault().hold(token.as_bytes().to_vec());
     let get = |method: &str| {
@@ -72,12 +62,11 @@ pub async fn lookup(ctx: &Ctx, bot_token: &str) -> Result<Value> {
     };
     let me: Value = ctx.http().send(get("getMe")).await?.json()?;
     if me.get("ok").and_then(Value::as_bool) != Some(true) {
-        anyhow::bail!(
-            "{}",
+        return Err(bad_input(
             me.get("description")
                 .and_then(Value::as_str)
-                .unwrap_or("Telegram rejected the token")
-        );
+                .unwrap_or("Telegram rejected the token"),
+        ));
     }
     let username = me
         .pointer("/result/username")
@@ -101,5 +90,5 @@ kernel::builtin!(plugin);
 
 #[cfg(test)]
 mod tests {
-    notify_common::kernel::assert_manifest!("plugin.toml");
+    sealpilot_plugin_notify_common::kernel::assert_manifest!("plugin.toml");
 }

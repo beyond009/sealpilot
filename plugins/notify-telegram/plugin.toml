@@ -19,3 +19,6 @@ services = ["notify"]
 
 [storage]
 adopt = ["channels"]
+
+[client]
+remote = ["test", "channels", "lookup"]

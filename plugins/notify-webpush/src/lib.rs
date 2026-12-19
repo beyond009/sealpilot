@@ -8,21 +8,18 @@
 //! The adopted tables are read-only: a device that unsubscribed (404/410) is recorded in the plugin's own
 //! `p_notify_webpush__gone` and left out from then on; the app may delete those rows (see the wiring note).
 //!
-//! Routes: `GET rpc/key` (the public key for `pushManager.subscribe`, created on first use) and `POST rpc/test`.
+//! rpc: `key` (the public key for `pushManager.subscribe`, created on first use) and `test`.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use axum::http::StatusCode;
-use axum::routing::get;
-use axum::{Json, Router};
-use notify_common::kernel::adopt::adopted_ref;
-use notify_common::kernel::{
+use sealpilot_plugin_notify_common::kernel::adopt::adopted_ref;
+use sealpilot_plugin_notify_common::kernel::{
     self, AdoptedRow, BoxFuture, Ctx, EgressRequest, Manifest, Migration, Plugin, Result,
     SecretPlacement, SecretRef,
 };
-use notify_common::notify::format;
-use notify_common::{key_json, rpc_error, ChannelPlugin, Fields, Kind, SendArgs, State};
+use sealpilot_plugin_notify_common::notify::format;
+use sealpilot_plugin_notify_common::{key_json, ChannelPlugin, Fields, Kind, SendArgs, State};
 use serde_json::{json, Value};
 
 /// Push services ask for a contact; this one points nowhere and identifies nobody.
@@ -114,19 +111,11 @@ impl Kind for WebPush {
         })
     }
 
-    fn routes(&self, state: Arc<State<Self>>) -> Router {
-        Router::new().route(
-            "/rpc/key",
-            get(move || {
-                let st = state.clone();
-                async move {
-                    match st.ctx.vault().webpush_public_key(&vapid_ref()).await {
-                        Ok(k) => (StatusCode::OK, Json(json!({"public_key": k}))),
-                        Err(e) => rpc_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
-                    }
-                }
-            }),
-        )
+    fn rpc(&self, state: Arc<State<Self>>) -> Result<()> {
+        state.ctx.rpc("key", |ctx, _| async move {
+            let k = ctx.vault().webpush_public_key(&vapid_ref()).await?;
+            Ok(json!({"public_key": k}))
+        })
     }
 }
 
@@ -146,5 +135,5 @@ kernel::builtin!(plugin);
 
 #[cfg(test)]
 mod tests {
-    notify_common::kernel::assert_manifest!("plugin.toml");
+    sealpilot_plugin_notify_common::kernel::assert_manifest!("plugin.toml");
 }

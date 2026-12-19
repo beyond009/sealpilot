@@ -1,10 +1,10 @@
 //! `notify.pushplus`: PushPlus to WeChat. The token is a body field, set by the kernel.
 
-use notify_common::kernel::{
+use sealpilot_plugin_notify_common::kernel::{
     self, BoxFuture, EgressRequest, Manifest, Plugin, Result, SecretPlacement,
 };
-use notify_common::notify::format;
-use notify_common::{post_checked, ChannelPlugin, Kind, SendArgs};
+use sealpilot_plugin_notify_common::notify::format;
+use sealpilot_plugin_notify_common::{post_checked, ChannelPlugin, Kind, SendArgs};
 
 pub struct Pushplus;
 
@@ -35,5 +35,5 @@ kernel::builtin!(plugin);
 
 #[cfg(test)]
 mod tests {
-    notify_common::kernel::assert_manifest!("plugin.toml");
+    sealpilot_plugin_notify_common::kernel::assert_manifest!("plugin.toml");
 }

@@ -1,5 +1,5 @@
 [package]
-name = "notify-resend"
+name = "sealpilot-plugin-notify-resend"
 description = "Built-in plugin notify.resend: Sends alerts by email through Resend."
 version.workspace = true
 edition.workspace = true
@@ -7,6 +7,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-notify-common = { path = "../notify-common" }
-axum = "0.8"
+sealpilot-plugin-notify-common = { path = "../notify-common" }
 serde_json.workspace = true

@@ -22,9 +22,11 @@ use crate::error::{KernelError, Result};
 use crate::events::SettingsChanged;
 use crate::http::{AuthCheck, DenyAll, Mounts};
 use crate::llm::{LabelSource, LlmBackend, StaticLabels};
+use crate::manifest::Manifest;
 use crate::manifest::{Localized, PluginKind, Trust};
 use crate::services::{Service, ServiceInfo, Services};
 use crate::storage;
+use crate::stores::{AccountStore, AccountsAvailable, TradeStore, TradesAvailable};
 use crate::transport::{EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport};
 use crate::vault::{NoSecrets, SecretBackend};
 use crate::{Plugin, BUILTIN};
@@ -75,6 +77,30 @@ impl Default for Limits {
     }
 }
 
+/// Validates `config` against a plugin's JSON Schema. The error lists each problem with its JSON pointer.
+pub fn validate_config(schema: &Value, config: &Value) -> std::result::Result<(), KernelError> {
+    let validator = jsonschema::validator_for(schema).map_err(|e| {
+        KernelError::InvalidConfig(vec![format!("the plugin's schema is invalid: {e}")])
+    })?;
+    let problems: Vec<String> = validator
+        .iter_errors(config)
+        .map(|e| {
+            let at = e.instance_path().to_string();
+            if at.is_empty() {
+                e.to_string()
+            } else {
+                format!("{at}: {e}")
+            }
+        })
+        .take(20)
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(KernelError::InvalidConfig(problems))
+    }
+}
+
 /// What the app hands the kernel.
 pub struct KernelConfig {
     /// The app database. The kernel adds its own `kernel_*` tables, tracked in `kernel_schema_migrations`.
@@ -99,6 +125,10 @@ pub struct KernelConfig {
     pub default_providers: HashMap<String, String>,
     /// Enable plugins at start: those enabled before, or `default = "on"` ones never configured.
     pub autostart: bool,
+    /// The app's trips, fills and live positions; plugins read them through `Ctx::trades`.
+    pub trades: Option<Arc<dyn TradeStore>>,
+    /// The app's accounts; plugins read them through `Ctx::accounts`.
+    pub accounts: Option<Arc<dyn AccountStore>>,
 }
 
 impl KernelConfig {
@@ -117,6 +147,8 @@ impl KernelConfig {
             limits: Limits::default(),
             default_providers: HashMap::new(),
             autostart: true,
+            trades: None,
+            accounts: None,
         }
     }
 }
@@ -203,6 +235,8 @@ pub struct Kernel {
     pub(crate) transport: Arc<dyn EgressTransport>,
     pub(crate) smtp: Arc<dyn SmtpTransport>,
     pub(crate) auth: Arc<dyn AuthCheck>,
+    pub(crate) trades: Option<Arc<dyn TradeStore>>,
+    pub(crate) accounts: Option<Arc<dyn AccountStore>>,
     reconcile: Arc<Notify>,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
@@ -243,11 +277,23 @@ impl Kernel {
             transport: cfg.transport,
             smtp: cfg.smtp,
             auth: cfg.auth,
+            trades: cfg.trades,
+            accounts: cfg.accounts,
             reconcile: Arc::new(Notify::new()),
             tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),
         });
         kernel.services.set_defaults(cfg.default_providers);
+        if kernel.trades.is_some() {
+            kernel
+                .services
+                .insert(None, crate::DEFAULT_NAME, Arc::new(TradesAvailable))?;
+        }
+        if kernel.accounts.is_some() {
+            kernel
+                .services
+                .insert(None, crate::DEFAULT_NAME, Arc::new(AccountsAvailable))?;
+        }
 
         let mut plugins: Vec<Box<dyn Plugin>> = Vec::new();
         if cfg.include_builtin {
@@ -265,8 +311,9 @@ impl Kernel {
         plugins.extend(cfg.plugins);
         let states = storage::load_plugin_states(&kernel.pool).await?;
         for p in plugins {
-            if let Err(e) = kernel.register_inner(Arc::from(p), Trust::Official, &states) {
-                tracing::error!(error = %e, "plugin rejected");
+            match kernel.register_inner(Arc::from(p), Trust::Official, &states) {
+                Ok(id) => kernel.claim_adopted(&id).await,
+                Err(e) => tracing::error!(error = %e, "plugin rejected"),
             }
         }
 
@@ -349,12 +396,33 @@ impl Kernel {
         Ok(id)
     }
 
+    /// Records the plugin's `[storage] adopt` tables in the ownership map. A table another plugin owns makes
+    /// the registration fail: the plugin is removed and listed in [`Kernel::rejected`].
+    async fn claim_adopted(&self, id: &str) {
+        let adopt = match self.slots().get(id) {
+            Some(s) if !s.shared.manifest.adopt.is_empty() => s.shared.manifest.adopt.clone(),
+            _ => return,
+        };
+        let claims = crate::adopt::owner_claims(id, &adopt);
+        if let Err(e) = storage::claim_tables(&self.pool, id, &claims).await {
+            tracing::error!(plugin = %id, error = %e, "plugin rejected: adopted tables");
+            self.slots().remove(id);
+            lock(&self.rejected).push((id.to_string(), format!("{e:#}")));
+        }
+    }
+
     /// Registers a plugin at run time (WASM and process hosts). It starts if it was enabled before, or if its
     /// manifest says `default = "on"`.
     pub async fn register(&self, plugin: Box<dyn Plugin>, trust: Trust) -> Result<()> {
         let states = storage::load_plugin_states(&self.pool).await?;
         let _g = self.ops.lock().await;
-        self.register_inner(Arc::from(plugin), trust, &states)?;
+        let id = self.register_inner(Arc::from(plugin), trust, &states)?;
+        self.claim_adopted(&id).await;
+        if !self.slots().contains_key(&id) {
+            return Err(
+                KernelError::Conflict(format!("{id}: an adopted table has another owner")).into(),
+            );
+        }
         self.reconcile_locked().await;
         Ok(())
     }
@@ -416,6 +484,14 @@ impl Kernel {
     /// Stores a new configuration. An active plugin is re-applied on a fresh scope (`Reconfiguring`), and
     /// `settings.changed@1` is emitted.
     pub async fn configure(&self, id: &str, config: Value) -> Result<()> {
+        if let Some(schema) = self.config_schema(id) {
+            validate_config(&schema, &config)?;
+        } else if !config.is_object() {
+            return Err(KernelError::InvalidConfig(vec![
+                "the configuration must be a JSON object".into(),
+            ])
+            .into());
+        }
         let result = {
             let _g = self.ops.lock().await;
             let scope = {
@@ -454,6 +530,29 @@ impl Kernel {
     /// The configuration stored for a plugin.
     pub fn config(&self, id: &str) -> Option<Value> {
         self.slots().get(id).map(|s| s.config.clone())
+    }
+
+    /// The JSON Schema of a plugin's configuration ([`Plugin::config_schema`]).
+    pub fn config_schema(&self, id: &str) -> Option<Value> {
+        let plugin = self.slots().get(id).map(|s| s.plugin.clone())?;
+        catch_unwind(AssertUnwindSafe(|| plugin.config_schema()))
+            .ok()
+            .flatten()
+    }
+
+    /// A registered plugin's manifest.
+    pub fn manifest(&self, id: &str) -> Option<&'static Manifest> {
+        self.slots().get(id).map(|s| s.shared.manifest)
+    }
+
+    /// Registered plugin ids, sorted.
+    pub fn plugin_ids(&self) -> Vec<String> {
+        self.slots().keys().cloned().collect()
+    }
+
+    /// The ownership map: adopted app table → owning plugin.
+    pub async fn table_owners(&self) -> Result<Vec<(String, String)>> {
+        storage::table_owners(&self.pool).await
     }
 
     pub fn status(&self) -> Vec<PluginStatus> {
@@ -1024,6 +1123,22 @@ impl Kernel {
         self.mounts.clear_token(&self.pool, id).await
     }
 
+    /// Does the plugin have a hook token?
+    pub fn has_hook_token(&self, id: &str) -> bool {
+        self.mounts.has_token(id)
+    }
+
+    /// Hands `req` to the plugin's hook router as if it came to `/hook/<id>/<path>`, without the token check.
+    /// For app routes that authenticated the caller themselves (aliases of old hook paths); the body cap and the
+    /// rate limit still apply. 404 when the plugin has no hook mounted (not enabled).
+    pub async fn call_hook(
+        &self,
+        id: &str,
+        req: axum::extract::Request,
+    ) -> axum::response::Response {
+        crate::http::call_hook(self.me.clone(), id, req).await
+    }
+
     // ---- storage -------------------------------------------------------------------------------------------
 
     /// Drops the plugin's tables and deletes its KV, migrations, cursors, settings and hook token. The plugin
@@ -1069,6 +1184,17 @@ impl Kernel {
     pub async fn audit_log(&self, plugin: Option<&str>, limit: i64) -> Result<Vec<AuditEntry>> {
         self.audit.flush().await;
         crate::audit::query(&self.pool, plugin, limit).await
+    }
+
+    /// Audit entries since `since_ms`, newest first.
+    pub async fn audit_since(
+        &self,
+        plugin: Option<&str>,
+        since_ms: i64,
+        limit: i64,
+    ) -> Result<Vec<AuditEntry>> {
+        self.audit.flush().await;
+        crate::audit::query_since(&self.pool, plugin, since_ms, limit).await
     }
 
     pub async fn flush_audit(&self) {

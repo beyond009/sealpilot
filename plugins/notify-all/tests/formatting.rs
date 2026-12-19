@@ -112,11 +112,11 @@ async fn webpush_payload_matches_and_decrypts_on_the_device() {
     let b = browser("https://fcm.googleapis.com/fcm/send/device-1", 7);
     let id = h.add_push("phone", &b.sub).await;
     h.enable_all().await;
-    let (st, key) = h.rpc("GET", "/api/p/notify.webpush/rpc/key", None).await;
+    let (st, key) = h.rpc("POST", "/api/p/notify.webpush/rpc/key", None).await;
     assert_eq!(st, 200, "{key}");
     let public_key = key["public_key"].as_str().unwrap().to_string();
     assert_eq!(public_key.len(), 87);
-    let (_, again) = h.rpc("GET", "/api/p/notify.webpush/rpc/key", None).await;
+    let (_, again) = h.rpc("POST", "/api/p/notify.webpush/rpc/key", None).await;
     assert_eq!(again["public_key"], public_key, "the key is created once");
     // The key is stored sealed in the app's settings row, as before.
     let stored: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'vapid'")
@@ -181,7 +181,7 @@ async fn webpush_device_that_unsubscribed_is_left_out_without_touching_the_row()
     );
     assert_eq!(h.app_rows().await, before);
     let (_, ch) = h
-        .rpc("GET", "/api/p/notify.webpush/rpc/channels", None)
+        .rpc("POST", "/api/p/notify.webpush/rpc/channels", None)
         .await;
     let row = ch
         .as_array()
@@ -265,9 +265,7 @@ async fn config_changes_the_format_and_is_validated() {
     let h = start().await;
     h.add_channel("tg", &configs()[0]).await;
     h.enable_all().await;
-    let (_, schema) = h
-        .rpc("GET", "/api/p/notify.telegram/rpc/schema", None)
-        .await;
+    let schema = h.tk.config_schema("notify.telegram").unwrap();
     assert_eq!(schema["properties"]["silent"]["type"], "boolean");
     assert_eq!(schema["additionalProperties"], json!(false));
     h.tk.configure(

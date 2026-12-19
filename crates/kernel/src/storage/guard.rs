@@ -16,7 +16,37 @@ fn reject(msg: impl Into<String>) -> KernelError {
     KernelError::SqlRejected(msg.into())
 }
 
-fn check_name(name: &ObjectName, prefix: &str) -> Result<(), KernelError> {
+/// What a plugin's SQL may name: tables, views and indexes under its prefix, plus the app tables it adopted
+/// (official plugins only), which it may read and write but not alter or drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Namespace {
+    pub prefix: String,
+    /// Lower-case names.
+    pub adopted: Vec<String>,
+}
+
+impl Namespace {
+    pub fn new(prefix: impl Into<String>, adopted: &[String]) -> Namespace {
+        Namespace {
+            prefix: prefix.into(),
+            adopted: adopted.iter().map(|t| t.to_ascii_lowercase()).collect(),
+        }
+    }
+
+    /// Is `name` under the prefix (case-insensitive)?
+    pub fn owns(&self, name: &str) -> bool {
+        name.to_ascii_lowercase().starts_with(&self.prefix)
+    }
+
+    /// Is `name` an adopted table (case-insensitive)?
+    pub fn adopts(&self, name: &str) -> bool {
+        let n = name.to_ascii_lowercase();
+        self.adopted.contains(&n)
+    }
+}
+
+fn check_name(name: &ObjectName, ns: &Namespace, allow_adopted: bool) -> Result<(), KernelError> {
+    let prefix = ns.prefix.as_str();
     if name.0.len() != 1 {
         return Err(reject(format!(
             "`{name}`: schema-qualified names are not allowed"
@@ -25,7 +55,7 @@ fn check_name(name: &ObjectName, prefix: &str) -> Result<(), KernelError> {
     let ident = name.0[0]
         .as_ident()
         .ok_or_else(|| reject(format!("`{name}`: not a plain name")))?;
-    if ident.value.to_ascii_lowercase().starts_with(prefix) {
+    if ns.owns(&ident.value) || (allow_adopted && ns.adopts(&ident.value)) {
         Ok(())
     } else {
         Err(reject(format!(
@@ -46,6 +76,11 @@ pub enum SqlMode {
 
 /// Checks `sql` for a plugin whose tables start with `prefix`. Returns the number of statements.
 pub fn check_sql(sql: &str, prefix: &str, mode: SqlMode) -> Result<usize, KernelError> {
+    check_sql_in(sql, &Namespace::new(prefix, &[]), mode)
+}
+
+/// Checks `sql` against a plugin's namespace, adopted tables included. Returns the number of statements.
+pub fn check_sql_in(sql: &str, ns: &Namespace, mode: SqlMode) -> Result<usize, KernelError> {
     let stmts = Parser::parse_sql(&SQLiteDialect {}, sql)
         .map_err(|e| reject(format!("does not parse: {e}")))?;
     if stmts.is_empty() {
@@ -55,12 +90,12 @@ pub fn check_sql(sql: &str, prefix: &str, mode: SqlMode) -> Result<usize, Kernel
         return Err(reject("exactly one statement is allowed here"));
     }
     for st in &stmts {
-        check_statement(st, prefix)?;
+        check_statement(st, ns)?;
     }
     Ok(stmts.len())
 }
 
-fn check_statement(st: &Statement, prefix: &str) -> Result<(), KernelError> {
+fn check_statement(st: &Statement, ns: &Namespace) -> Result<(), KernelError> {
     match st {
         Statement::Query(_)
         | Statement::Insert(_)
@@ -70,28 +105,28 @@ fn check_statement(st: &Statement, prefix: &str) -> Result<(), KernelError> {
             if ct.temporary {
                 return Err(reject("temporary tables are not allowed"));
             }
-            check_name(&ct.name, prefix)?;
+            check_name(&ct.name, ns, false)?;
         }
         Statement::CreateIndex(ci) => {
             let name = ci
                 .name
                 .as_ref()
                 .ok_or_else(|| reject("indexes must be named"))?;
-            check_name(name, prefix)?;
-            check_name(&ci.table_name, prefix)?;
+            check_name(name, ns, false)?;
+            check_name(&ci.table_name, ns, false)?;
         }
         Statement::CreateView(cv) => {
             if cv.temporary {
                 return Err(reject("temporary views are not allowed"));
             }
-            check_name(&cv.name, prefix)?;
+            check_name(&cv.name, ns, false)?;
         }
         Statement::AlterTable(at) => {
-            check_name(&at.name, prefix)?;
+            check_name(&at.name, ns, false)?;
             for op in &at.operations {
                 if let AlterTableOperation::RenameTable { table_name } = op {
                     let (RenameTableNameKind::As(n) | RenameTableNameKind::To(n)) = table_name;
-                    check_name(n, prefix)?;
+                    check_name(n, ns, false)?;
                 }
             }
         }
@@ -111,7 +146,7 @@ fn check_statement(st: &Statement, prefix: &str) -> Result<(), KernelError> {
                 return Err(reject(format!("DROP {object_type} is not allowed")));
             }
             for n in names {
-                check_name(n, prefix)?;
+                check_name(n, ns, false)?;
             }
         }
         other => {
@@ -127,7 +162,7 @@ fn check_statement(st: &Statement, prefix: &str) -> Result<(), KernelError> {
     // Every relation the statement reads or writes, in subqueries, CTEs, joins, view bodies and foreign keys.
     // CTE names are relations too, so they must carry the prefix as well.
     let mut bad = None;
-    let _ = visit_relations(st, |name| match check_name(name, prefix) {
+    let _ = visit_relations(st, |name| match check_name(name, ns, true) {
         Ok(()) => ControlFlow::Continue(()),
         Err(e) => {
             bad = Some(e);
@@ -228,6 +263,32 @@ mod tests {
         bad("CREATE VIRTUAL TABLE p_acme_x__f USING fts5(body)");
         bad("this is not sql");
         bad("");
+    }
+
+    #[test]
+    fn adopted_tables_allow_rows_not_ddl() {
+        let ns = Namespace::new(P, &["health_days".to_string()]);
+        let ok = |sql: &str| {
+            check_sql_in(sql, &ns, SqlMode::Script).unwrap_or_else(|e| panic!("{sql}: {e}"))
+        };
+        let bad = |sql: &str| {
+            assert!(
+                check_sql_in(sql, &ns, SqlMode::Script).is_err(),
+                "should be rejected: {sql}"
+            )
+        };
+        ok("SELECT day, sleep_min FROM health_days ORDER BY day DESC LIMIT 5");
+        ok("INSERT INTO health_days (day, ts) VALUES (1, 2) ON CONFLICT (day) DO UPDATE SET ts = excluded.ts");
+        ok("UPDATE Health_Days SET ts = 3");
+        ok("DELETE FROM health_days WHERE day < 0");
+        ok("INSERT INTO p_acme_x__copy SELECT * FROM health_days");
+        bad("DROP TABLE health_days");
+        bad("ALTER TABLE health_days ADD COLUMN x TEXT");
+        bad("CREATE INDEX p_acme_x__i ON health_days (ts)");
+        bad("CREATE TABLE health_days (id INTEGER)");
+        bad("ALTER TABLE p_acme_x__a RENAME TO health_days");
+        bad("SELECT * FROM accounts");
+        bad("SELECT * FROM health_days_x");
     }
 
     #[test]

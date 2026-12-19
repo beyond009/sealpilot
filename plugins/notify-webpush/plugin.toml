@@ -19,3 +19,6 @@ services = ["notify"]
 
 [storage]
 adopt = ["push_subscriptions", "settings"]
+
+[client]
+remote = ["test", "channels", "key"]

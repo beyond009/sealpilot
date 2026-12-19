@@ -1,11 +1,11 @@
 //! `notify.wecom`: WeCom (企业微信) group robots. The webhook URL (with its key) is the secret; the kernel puts it
 //! in place and checks its host (`qyapi.weixin.qq.com`).
 
-use notify_common::kernel::{
+use sealpilot_plugin_notify_common::kernel::{
     self, BoxFuture, EgressRequest, Manifest, Plugin, Result, SecretPlacement,
 };
-use notify_common::notify::format;
-use notify_common::{post_checked, ChannelPlugin, Kind, SendArgs};
+use sealpilot_plugin_notify_common::notify::format;
+use sealpilot_plugin_notify_common::{post_checked, ChannelPlugin, Kind, SendArgs};
 
 pub struct Wecom;
 
@@ -33,5 +33,5 @@ kernel::builtin!(plugin);
 
 #[cfg(test)]
 mod tests {
-    notify_common::kernel::assert_manifest!("plugin.toml");
+    sealpilot_plugin_notify_common::kernel::assert_manifest!("plugin.toml");
 }

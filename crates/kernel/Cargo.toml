@@ -26,6 +26,7 @@ bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 libsqlite3-sys = { version = "0.30.1", default-features = false }
+jsonschema = { version = "0.49", default-features = false }
 sqlparser = { version = "0.64", features = ["visitor"] }
 linkme = "0.3"
 toml = "0.8"

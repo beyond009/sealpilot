@@ -95,7 +95,7 @@ host.setEnv({ lang: "en", theme: "dark" });                       // pushed to e
 
 - Each contribution renders behind its own error boundary: a crash shows "Plugin X failed to show this part" in
   its place and never blanks the page. Three failures in ten minutes disable the plugin (as the kernel does).
-- Ids outside the official prefixes (`sealpilot. exchange. llm. notify. rules. ai. journal. kernel.`) are refused
+- Ids outside the official prefixes (`sealpilot. exchange. llm. notify. rules. ai. journal. kernel. health. mcp.`) are refused
   in the page unless the host is created with `allowInPageThirdParty: true` (developer mode only).
 - The shell imports `@sealpilot/ui/ui.css` (host dialog, toast and failure styles). `tokens.css` holds the same
   values as `web/src/styles.css`.

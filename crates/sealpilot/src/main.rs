@@ -11,6 +11,7 @@ mod history_api;
 mod journal;
 mod mcp;
 mod monitor;
+mod plug;
 mod push;
 mod sync;
 mod trial;
@@ -28,6 +29,13 @@ use std::time::Instant;
 use tokio::sync::Mutex;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+// Built-in plugins register themselves at link time; this keeps them linked.
+use sealpilot_plugin_health_ios_shortcut as _;
+
+/// The page's Content-Security-Policy. The script hash is the plugin sandbox bootstrap
+/// (`web/packages/plugin-client`, `BOOTSTRAP_SHA256`); `blob:` runs the sandbox runtime and plugin bundles.
+pub const CSP: &str = "default-src 'self'; script-src 'self' 'sha256-xl18r3Hg2ckfyG9x1BFPmIeJKgJOmeRrPvA5mwojkZA=' blob:; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
 pub struct AppState {
     pub db: SqlitePool,
     pub sealer: crypto::Sealer,
@@ -43,6 +51,9 @@ pub struct AppState {
     pub monitor: monitor::Monitor,
     /// For browser push requests.
     pub push_http: reqwest::Client,
+    /// The plugin kernel (RFC 0001), on the same database.
+    pub kernel: Arc<sealpilot_kernel::Kernel>,
+    pub plug: plug::Plug,
 }
 
 pub fn now_ms() -> i64 {
@@ -185,12 +196,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/report",
             get(history_api::report_preview).post(history_api::report_send),
         )
+        .nest("/kernel", plug::api::routes())
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ));
     Router::new()
-        .route("/health", get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }))
+        .route(
+            "/health",
+            get(|| async { Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})) }),
+        )
         .nest("/api", api)
         // The MCP connector for outside agents: its own token, no session cookie.
         .route("/mcp", get(mcp::get).post(mcp::post))
@@ -198,22 +213,36 @@ pub fn router(state: Arc<AppState>) -> Router {
         // iPhone Health, sent by a Shortcut: its own token, no session cookie, a small body.
         .route(
             "/hook/health",
-            post(ai::health::hook).layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
+            post(ai::health::hook)
+                .layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
         )
         .route(
             "/hook/health/{token}",
             post(ai::health::hook_with_token)
                 .layer(axum::extract::DefaultBodyLimit::max(ai::health::BODY_LIMIT)),
         )
+        // Plugin browser bundles, for enabled plugins only.
+        .route("/plugins/{id}/{*file}", get(plug::api::bundle))
         .fallback(web::serve)
+        .with_state(state.clone())
+        // Plugin routes: /api/p/<id>/ (session) and /hook/<id>/ (token, body cap, rate).
+        .merge(state.kernel.router())
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+            HeaderValue::from_static(CSP),
         ))
-        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
-        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::overriding(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")))
-        .with_state(state)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
 }
 
 pub async fn open_db(path: &std::path::Path) -> anyhow::Result<SqlitePool> {
@@ -241,9 +270,10 @@ async fn main() -> anyhow::Result<()> {
     let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("add-account") {
-        return cli_add_account(&args[1..], new_state(&cfg, db)).await;
+        return cli_add_account(&args[1..], new_state(&cfg, db).await?).await;
     }
-    let state = new_state(&cfg, db);
+    let state = new_state(&cfg, db).await?;
+    plug::ready(&state).await;
     tokio::spawn(sync::scheduler(state.clone()));
     tokio::spawn(monitor::run(state.clone()));
     tokio::spawn(bench::run(state.clone()));
@@ -257,25 +287,47 @@ async fn main() -> anyhow::Result<()> {
     }
     let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
     tracing::info!("listening on http://{}", cfg.bind);
-    axum::serve(listener, router(state))
+    axum::serve(listener, router(state.clone()))
         .with_graceful_shutdown(shutdown())
         .await?;
+    state.kernel.shutdown().await;
     Ok(())
 }
 
-fn new_state(cfg: &config::Config, db: SqlitePool) -> Arc<AppState> {
-    Arc::new(AppState {
+async fn new_state(cfg: &config::Config, db: SqlitePool) -> anyhow::Result<Arc<AppState>> {
+    build_state(
         db,
-        sealer: crypto::Sealer::new(&cfg.master_key),
+        crypto::Sealer::new(&cfg.master_key),
+        cfg.secure_cookie,
+        None,
+        cfg.data_dir.clone(),
+    )
+    .await
+}
+
+/// The app state with the plugin kernel started on `db`. Plugins start in [`plug::ready`].
+async fn build_state(
+    db: SqlitePool,
+    sealer: crypto::Sealer,
+    secure_cookie: bool,
+    setup_token: Option<String>,
+    data_dir: std::path::PathBuf,
+) -> anyhow::Result<Arc<AppState>> {
+    let (kernel, plug) = plug::start(&db, data_dir).await?;
+    Ok(Arc::new(AppState {
+        db,
+        sealer,
         exchange: sealpilot_exchange::Client::new(),
-        secure_cookie: cfg.secure_cookie,
-        setup_token: Mutex::new(None),
+        secure_cookie,
+        setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
         syncing: Default::default(),
         history_running: Default::default(),
         monitor: Default::default(),
         push_http: Default::default(),
-    })
+        kernel,
+        plug,
+    }))
 }
 
 /// `sealpilot add-account okx|binance <label>`: reads KEY=, SECRET= and (OKX) PASSPHRASE= lines from stdin,
@@ -343,6 +395,8 @@ async fn shutdown() {
 
 #[cfg(test)]
 mod tests {
+    mod plugins;
+
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
@@ -351,18 +405,16 @@ mod tests {
     async fn app() -> (Router, Arc<AppState>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let db = open_db(&dir.path().join("t.db")).await.unwrap();
-        let state = Arc::new(AppState {
+        let state = build_state(
             db,
-            sealer: crypto::Sealer::new(&[1; 32]),
-            exchange: sealpilot_exchange::Client::new(),
-            secure_cookie: false,
-            setup_token: Mutex::new(Some("tok".into())),
-            login_failures: Mutex::new(Vec::new()),
-            syncing: Default::default(),
-            history_running: Default::default(),
-            monitor: Default::default(),
-            push_http: Default::default(),
-        });
+            crypto::Sealer::new(&[1; 32]),
+            false,
+            Some("tok".into()),
+            dir.path().to_path_buf(),
+        )
+        .await
+        .unwrap();
+        plug::ready(&state).await;
         (router(state.clone()), state, dir)
     }
 

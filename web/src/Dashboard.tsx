@@ -1,3 +1,4 @@
+import { Slot } from "@sealpilot/plugin-client/host";
 import { useEffect, useState } from "react";
 import { api, errorText, type Account, type Dashboard as Dash, type Group, type Summary } from "./api";
 import { EquityChart, MonthlyBars } from "./charts";
@@ -235,6 +236,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
             </table>
           </section>
 
+          <Slot name="dashboard.card" className="plugin-cards" props={{ account: view.account, days: view.days }} />
           <div className="two">
             <GroupTable title={t("holdTitle")} rows={d.hold} keyLabel={t("bucket")} />
             <GroupTable title={t("dirTitle")} rows={d.directions} keyLabel={t("dir")} labelOf={(k) => t(k)} />

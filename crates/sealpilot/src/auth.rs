@@ -198,13 +198,33 @@ fn time_days(d: i64) -> time::Duration {
 }
 
 async fn session_user(state: &AppState, token: &str) -> Result<Option<i64>, ApiError> {
+    session_user_in(&state.db, token).await
+}
+
+async fn session_user_in(db: &sqlx::SqlitePool, token: &str) -> Result<Option<i64>, ApiError> {
     Ok(
         sqlx::query_scalar("SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?")
             .bind(token_hash(token))
             .bind(now_ms())
-            .fetch_optional(&state.db)
+            .fetch_optional(db)
             .await?,
     )
+}
+
+/// The kernel's session check for `/api/p/*`: the same cookie session as every other API route.
+pub struct SessionCheck {
+    pub db: sqlx::SqlitePool,
+}
+
+#[async_trait::async_trait]
+impl sealpilot_kernel::AuthCheck for SessionCheck {
+    async fn check(&self, parts: &Parts) -> bool {
+        let jar = CookieJar::from_headers(&parts.headers);
+        match jar.get(COOKIE) {
+            Some(c) => matches!(session_user_in(&self.db, c.value()).await, Ok(Some(_))),
+            None => false,
+        }
+    }
 }
 
 fn check_password(p: &str) -> Result<(), ApiError> {

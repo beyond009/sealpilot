@@ -180,6 +180,41 @@ pub(crate) fn check_claim(plugin: &str, table: &str) -> std::result::Result<(), 
     }
 }
 
+/// The `[storage] adopt` entries the plugin's SQL may name: all but the catalog tables, which are only ever
+/// read through [`Adopted`] (their sealed columns must not reach plugin SQL).
+pub(crate) fn sql_tables(adopt: &[String]) -> Vec<String> {
+    adopt
+        .iter()
+        .filter(|t| rule(t).is_none())
+        .cloned()
+        .collect()
+}
+
+/// The names recorded in the kernel's ownership map (`kernel_table_owner`) for a plugin's `adopt` entries. A
+/// catalog table shared by row is recorded with its row filter, so each owner has its own entry:
+/// `channels{kind=telegram}`, `settings{key=vapid}`; other tables by name.
+pub(crate) fn owner_claims(plugin: &str, adopt: &[String]) -> Vec<String> {
+    adopt
+        .iter()
+        .map(|t| match rule(t).map(|r| &r.owner) {
+            Some(Owner::ByKind { column, prefix, .. }) => {
+                format!(
+                    "{t}{{{column}={}}}",
+                    plugin.strip_prefix(prefix).unwrap_or("")
+                )
+            }
+            Some(Owner::Plugin { keys: Some(ks), .. }) => {
+                format!(
+                    "{t}{{{}={}}}",
+                    rule(t).map(|r| r.key).unwrap_or("key"),
+                    ks.join(",")
+                )
+            }
+            _ => t.clone(),
+        })
+        .collect()
+}
+
 /// A parsed `adopted/<table>/<key>[/<field>]` ref.
 pub(crate) struct AdoptedRef<'a> {
     pub rule: &'static Rule,
@@ -565,6 +600,23 @@ mod tests {
         assert!(check_claim("notify.webpush", "push_subscriptions").is_ok());
         assert!(check_claim("notify.telegram", "push_subscriptions").is_err());
         assert!(check_claim("notify.telegram", "accounts").is_err());
+        let a = vec!["channels".to_string(), "health_days".to_string()];
+        assert_eq!(sql_tables(&a), vec!["health_days".to_string()]);
+        assert_eq!(
+            owner_claims("notify.telegram", &a),
+            vec![
+                "channels{kind=telegram}".to_string(),
+                "health_days".to_string()
+            ]
+        );
+        let w = vec!["push_subscriptions".to_string(), "settings".to_string()];
+        assert_eq!(
+            owner_claims("notify.webpush", &w),
+            vec![
+                "push_subscriptions".to_string(),
+                "settings{key=vapid}".to_string()
+            ]
+        );
     }
 
     #[test]

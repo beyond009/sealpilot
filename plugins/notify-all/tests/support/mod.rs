@@ -47,7 +47,7 @@ fn sender_plugin(slot: Arc<Mutex<Option<Ctx>>>) -> Box<dyn Plugin> {
 }
 
 pub async fn start() -> Harness {
-    start_with(|_| {}, notify_all::plugins()).await
+    start_with(|_| {}, sealpilot_plugin_notify_all::plugins()).await
 }
 
 /// A kernel with `plugins` and the sender. The app tables are created before any plugin starts.

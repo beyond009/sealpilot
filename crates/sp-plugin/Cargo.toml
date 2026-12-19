@@ -1,0 +1,50 @@
+[package]
+name = "sp-plugin"
+description = "Scaffold, lint, pack, sign and verify SealPilot plugins; build the marketplace index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "sp_plugin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sp-plugin"
+path = "src/main.rs"
+
+[features]
+default = []
+# Component inspection through `sealpilot_wasm_host::inspect` (the same check the
+# host runs before compiling a plugin), and in-process componentizing with
+# wit-component (what `sp-wasm componentize` does). Without it, `inspect` and
+# `build` shell out to `wasm-tools`. CI builds with this feature.
+wasm = ["dep:sealpilot-wasm-host", "dep:wit-component"]
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+chrono.workspace = true
+clap = { version = "4", features = ["derive"] }
+toml = "0.9"
+semver = "1"
+regex = "1"
+sqlparser = { version = "0.64", default-features = false, features = ["std", "visitor"] }
+ed25519-dalek = "2"
+blake2 = "0.10"
+getrandom = "0.3"
+walkdir = "2"
+tempfile = "3"
+sealpilot-wasm-host = { path = "../wasm-host", default-features = false, optional = true }
+# Same version as sealpilot-wasm-host's `cli` feature, so components are byte-identical.
+wit-component = { version = "0.263", optional = true }
+
+[dev-dependencies]
+wat = "1"
+# Conformance tests: lint must agree with what the kernel enforces at run time.
+sealpilot-kernel = { path = "../kernel" }

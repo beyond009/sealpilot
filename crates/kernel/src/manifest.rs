@@ -20,6 +20,8 @@ pub const RESERVED_PREFIXES: &[&str] = &[
     "ai.",
     "journal.",
     "kernel.",
+    "health.",
+    "mcp.",
 ];
 
 /// How far a plugin is trusted. Built-in Rust plugins are official.
@@ -164,9 +166,16 @@ pub struct Manifest {
     pub events: EventDecls,
     pub provides: Vec<ServiceDecl>,
     pub migrations: Option<String>,
-    /// `[storage] adopt`: app tables whose rows this plugin owns, read-only through [`crate::Ctx::adopted`].
+    /// Existing app tables this plugin takes over in place (`[storage] adopt`). Official plugins only; the
+    /// kernel records the claim in its ownership map and lets the plugin's SQL read and write them (no DDL).
     pub adopt: Vec<String>,
+    /// The WIT world of a WASM plugin (`world = "analyzer"`).
+    pub world: Option<String>,
     pub client_entry: Option<String>,
+    /// `[client] remote`: the rpc methods the browser part may call at `/api/p/<id>/rpc/<method>`.
+    pub client_remote: Vec<String>,
+    /// `[client] sandbox = true`: always run the browser part in the sandboxed iframe.
+    pub client_sandbox: bool,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +203,7 @@ struct RawManifest {
     provides: RawProvides,
     storage: Option<RawStorage>,
     client: Option<RawClient>,
+    world: Option<String>,
 }
 
 fn default_kind() -> PluginKind {
@@ -273,7 +283,6 @@ struct RawProvides {
 struct RawStorage {
     #[serde(default)]
     migrations: Option<String>,
-    /// Existing app tables whose rows this plugin owns (see `adopt.rs`).
     #[serde(default)]
     adopt: Vec<String>,
 }
@@ -281,7 +290,45 @@ struct RawStorage {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawClient {
-    entry: String,
+    entry: Option<String>,
+    #[serde(default)]
+    remote: Vec<String>,
+    #[serde(default)]
+    sandbox: bool,
+}
+
+/// WIT worlds a WASM plugin may target.
+pub const WASM_WORLDS: &[&str] = &[
+    "analyzer",
+    "channel",
+    "exchange-adapter",
+    "rule-engine",
+    "ai-tool",
+];
+
+/// An rpc method name: `[A-Za-z0-9_.-]{1,64}`, so it is one path segment.
+pub fn valid_rpc_method(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 64
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && m != "."
+        && m != ".."
+}
+
+/// A table another part of the app created, adoptable by an official plugin: a plain lower-case SQL name that
+/// is not the kernel's, not a plugin namespace, and not SQLite's or sqlx's own.
+pub fn valid_adopted_table(t: &str) -> bool {
+    !t.is_empty()
+        && t.len() <= 64
+        && t.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && t.starts_with(|c: char| c.is_ascii_lowercase())
+        && !t.starts_with("kernel_")
+        && !t.starts_with("p_")
+        && !t.starts_with("sqlite_")
+        && !t.starts_with("_sqlx")
+        && !t.contains("__")
 }
 
 fn valid_dotted(s: &str, ok: impl Fn(char) -> bool) -> bool {
@@ -456,10 +503,47 @@ impl Manifest {
                 }
             }
             for t in &st.adopt {
-                crate::adopt::check_claim(&raw.id, t)
-                    .map_err(|e| KernelError::InvalidManifest(format!("storage.adopt: {e}")))?;
+                if crate::adopt::rule(t).is_some() {
+                    // Shared app tables are adopted row by row (see `adopt.rs`), never as SQL.
+                    crate::adopt::check_claim(&raw.id, t)
+                        .map_err(|e| KernelError::InvalidManifest(format!("storage.adopt: {e}")))?;
+                } else if !valid_adopted_table(t) {
+                    return Err(KernelError::InvalidManifest(format!(
+                        "storage.adopt: `{t}` cannot be adopted"
+                    )));
+                }
             }
         }
+        if let Some(w) = &raw.world {
+            if raw.kind != PluginKind::Wasm {
+                return Err(KernelError::InvalidManifest(
+                    "world is for WASM plugins only".into(),
+                ));
+            }
+            if !WASM_WORLDS.contains(&w.as_str()) {
+                return Err(KernelError::InvalidManifest(format!("unknown world `{w}`")));
+            }
+        }
+        if let Some(c) = &raw.client {
+            for m in &c.remote {
+                if !valid_rpc_method(m) {
+                    return Err(KernelError::InvalidManifest(format!(
+                        "client.remote: bad method name `{m}`"
+                    )));
+                }
+            }
+            if let Some(e) = &c.entry {
+                if e.contains("..") || e.starts_with('/') {
+                    return Err(KernelError::InvalidManifest(
+                        "client.entry must be a relative path".into(),
+                    ));
+                }
+            }
+        }
+        let (client_entry, client_remote, client_sandbox) = match raw.client {
+            Some(c) => (c.entry, c.remote, c.sandbox),
+            None => (None, Vec::new(), false),
+        };
         let (migrations, adopt) = match raw.storage {
             Some(s) => (s.migrations, s.adopt),
             None => (None, Vec::new()),
@@ -482,7 +566,10 @@ impl Manifest {
             provides,
             migrations,
             adopt,
-            client_entry: raw.client.map(|c| c.entry),
+            world: raw.world,
+            client_entry,
+            client_remote,
+            client_sandbox,
         })
     }
 
@@ -499,6 +586,11 @@ impl Manifest {
             if self.kind == PluginKind::Builtin {
                 return Err(KernelError::InvalidManifest(
                     "only official plugins are built in".into(),
+                ));
+            }
+            if !self.adopt.is_empty() {
+                return Err(KernelError::InvalidManifest(
+                    "only official plugins may adopt app tables".into(),
                 ));
             }
         }
@@ -541,6 +633,11 @@ impl Manifest {
 
     pub fn may_route(&self, kind: RouteKind) -> bool {
         self.grants.has(&Permission::Route { route: kind })
+    }
+
+    /// Is `method` listed in `[client] remote`?
+    pub fn has_remote(&self, method: &str) -> bool {
+        self.client_remote.iter().any(|m| m == method)
     }
 }
 
@@ -651,6 +748,8 @@ entry = "client/index.tsx"
         assert!(m.inject.allows("health"));
         assert_eq!(m.table_prefix(), "p_ai_mind__");
         assert_eq!(m.migrations.as_deref(), Some("migrations"));
+        assert_eq!(m.client_entry.as_deref(), Some("client/index.tsx"));
+        assert!(m.client_remote.is_empty());
         m.check_trust(Trust::Official).unwrap();
         assert!(m.check_trust(Trust::Reviewed).is_err());
     }
@@ -719,6 +818,44 @@ entry = "client/index.tsx"
         assert!(Manifest::parse(&with("acme.x", "[events]\nlisten = [\"fill\"]")).is_err());
         assert!(Manifest::parse(&with("acme.x", "[storage]\nmigrations = \"../x\"")).is_err());
         assert!(Manifest::parse(&with("acme.x", "").replace("0.1.0", "1.0")).is_err());
+    }
+
+    #[test]
+    fn client_world_and_adopt() {
+        let m = Manifest::parse(&with(
+            "acme.x",
+            "world = \"analyzer\"\n[client]\nremote = [\"byHour\", \"a.b-c_d\"]\nsandbox = true",
+        ))
+        .unwrap();
+        assert_eq!(m.world.as_deref(), Some("analyzer"));
+        assert!(m.has_remote("byHour") && !m.has_remote("other"));
+        assert!(m.client_sandbox);
+        assert!(m.client_entry.is_none());
+        assert!(Manifest::parse(&with("acme.x", "world = \"nope\"")).is_err());
+        assert!(Manifest::parse(&with("acme.x", "[client]\nremote = [\"a/b\"]")).is_err());
+        assert!(Manifest::parse(&with("acme.x", "[client]\nremote = [\"..\"]")).is_err());
+        let adopt = |t: &str| {
+            Manifest::parse(&format!(
+                "id = \"health.x\"\nname = \"x\"\nversion = \"0.1.0\"\napi = 1\n[storage]\nadopt = [\"{t}\"]"
+            ))
+        };
+        let m = adopt("health_days").unwrap();
+        assert_eq!(m.adopt, vec!["health_days".to_string()]);
+        m.check_trust(Trust::Official).unwrap();
+        for bad in [
+            "kernel_kv",
+            "p_a__t",
+            "sqlite_master",
+            "_sqlx_migrations",
+            "Health",
+            "a b",
+            "",
+        ] {
+            assert!(adopt(bad).is_err(), "{bad}");
+        }
+        let wasm =
+            Manifest::parse(&with("acme.x", "[storage]\nadopt = [\"health_days\"]")).unwrap();
+        assert!(wasm.check_trust(Trust::Developer).is_err());
     }
 
     #[test]

@@ -35,6 +35,8 @@ pub(crate) struct PluginShared {
     pub id: Arc<str>,
     pub manifest: &'static Manifest,
     pub prefix: String,
+    /// Prefix plus adopted tables, for the SQL checks.
+    pub namespace: Arc<crate::storage::Namespace>,
     pub effects: Arc<EffectCounter>,
     pub tasks: Arc<AtomicUsize>,
     pub inflight: Mutex<Vec<AbortHandle>>,
@@ -52,6 +54,10 @@ impl PluginShared {
             id: Arc::from(manifest.id.as_str()),
             manifest,
             prefix: manifest.table_prefix(),
+            namespace: Arc::new(crate::storage::Namespace::new(
+                manifest.table_prefix(),
+                &crate::adopt::sql_tables(&manifest.adopt),
+            )),
             effects: Arc::new(EffectCounter::default()),
             tasks: Arc::new(AtomicUsize::new(0)),
             inflight: Mutex::new(Vec::new()),
@@ -322,12 +328,18 @@ impl Ctx {
     }
 
     fn may_inject<S: ?Sized + Service>(&self) -> bool {
-        if self.manifest().inject.allows(S::NAME) {
-            true
-        } else {
+        if !self.manifest().inject.allows(S::NAME) {
             let _ = self.deny(format!("inject:{}", S::NAME));
-            false
+            return false;
         }
+        // A service of a readable kind (`health`, `notes`, ...) also needs `read:<kind>`.
+        if crate::permissions::READ_OBJECTS.contains(&S::NAME)
+            && !self.grants().allows_read(S::NAME, None)
+        {
+            let _ = self.deny(format!("read:{}", S::NAME));
+            return false;
+        }
+        true
     }
 
     /// The default provider of `S`. `None` when there is none, or when the manifest does not list the kind in
@@ -367,6 +379,7 @@ impl Ctx {
         if !self.manifest().listens(E::NAME, E::VERSION) {
             return Err(self.deny(format!("listen:{}@{}", E::NAME, E::VERSION)));
         }
+        self.may_hear(E::NAME)?;
         let f = Arc::new(f);
         self.add_listener(
             E::NAME,
@@ -391,6 +404,7 @@ impl Ctx {
         if !self.manifest().listens(name, version) {
             return Err(self.deny(format!("listen:{name}@{version}")));
         }
+        self.may_hear(name)?;
         let f = Arc::new(f);
         self.add_listener(
             name,
@@ -402,7 +416,39 @@ impl Ctx {
         )
     }
 
+    /// Events that carry trade data need `read:trades`.
+    fn may_hear(&self, name: &str) -> Result<()> {
+        if crate::stores::TRADE_EVENTS.contains(&name)
+            && crate::stores::trade_scope(self.grants()).is_none()
+        {
+            return Err(self.deny("read:trades"));
+        }
+        Ok(())
+    }
+
     fn add_listener(&self, name: &str, version: u32, f: crate::bus::ListenerFn) -> Result<()> {
+        // A filtered `read:trades` grant hears only its accounts' trade events.
+        let f: crate::bus::ListenerFn = match crate::stores::TRADE_EVENTS
+            .contains(&name)
+            .then(|| crate::stores::trade_scope(self.grants()).flatten())
+            .flatten()
+        {
+            Some(allowed) => Arc::new(move |ctx: Ctx, p: Payload| {
+                let account = p.get_json().and_then(|v| {
+                    v.get("account").map(|a| match a {
+                        Value::Number(n) => n.to_string(),
+                        Value::String(s) => s.clone(),
+                        _ => String::new(),
+                    })
+                });
+                if account.is_some_and(|a| allowed.contains(&a)) {
+                    f(ctx, p)
+                } else {
+                    Box::pin(async {})
+                }
+            }),
+            None => f,
+        };
         let k = self.kernel()?;
         let id = k.bus.next_id();
         k.bus.add_listener(
@@ -578,6 +624,81 @@ impl Ctx {
     /// Notifications to the owner.
     pub fn notify(&self) -> Notifier {
         Notifier::new(self.clone())
+    }
+
+    /// Trips, fills and live positions, as far as `read:trades` allows; labels masked without
+    /// `read:accounts.labels`.
+    pub fn trades(&self) -> crate::stores::Trades {
+        crate::stores::Trades::new(self.clone())
+    }
+
+    /// The account list (`read:accounts`); labels masked without `read:accounts.labels`.
+    pub fn accounts(&self) -> crate::stores::Accounts {
+        crate::stores::Accounts::new(self.clone())
+    }
+
+    /// Serves `POST /api/p/<id>/rpc/<method>` for the plugin's browser part: a JSON body in, the handler's
+    /// JSON out. The method must be listed in `[client] remote`, and the plugin needs `route:api`. A handler
+    /// error becomes `{"error": …}` with 403 for a permission denial, 400 for a bad configuration or input
+    /// (`KernelError::InvalidConfig`), and 500 otherwise.
+    pub fn rpc<F, Fut>(&self, method: &str, f: F) -> Result<()>
+    where
+        F: Fn(Ctx, Value) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Value>> + Send + 'static,
+    {
+        if !crate::manifest::valid_rpc_method(method) || !self.manifest().has_remote(method) {
+            return Err(self.deny(format!("rpc:{method}")));
+        }
+        let me = self.clone();
+        let f = Arc::new(f);
+        let handler = move |body: axum::body::Bytes| {
+            let (me, f) = (me.clone(), f.clone());
+            async move {
+                use axum::http::StatusCode;
+                use axum::response::IntoResponse;
+                let args: Value = if body.iter().all(u8::is_ascii_whitespace) {
+                    Value::Null
+                } else {
+                    match serde_json::from_slice(&body) {
+                        Ok(v) => v,
+                        Err(e) => return (
+                            StatusCode::BAD_REQUEST,
+                            axum::Json(
+                                serde_json::json!({"error": format!("the body must be JSON: {e}")}),
+                            ),
+                        )
+                            .into_response(),
+                    }
+                };
+                if me.is_disposed() {
+                    return (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        axum::Json(serde_json::json!({"error": "the plugin stopped"})),
+                    )
+                        .into_response();
+                }
+                match f(me, args).await {
+                    Ok(v) => axum::Json(v).into_response(),
+                    Err(e) => {
+                        let code = match KernelError::of(&e) {
+                            Some(KernelError::PermissionDenied { .. }) => StatusCode::FORBIDDEN,
+                            Some(KernelError::InvalidConfig(_)) => StatusCode::BAD_REQUEST,
+                            Some(KernelError::RateLimited(_)) => StatusCode::TOO_MANY_REQUESTS,
+                            Some(KernelError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
+                            _ => StatusCode::INTERNAL_SERVER_ERROR,
+                        };
+                        (
+                            code,
+                            axum::Json(serde_json::json!({"error": format!("{e:#}")})),
+                        )
+                            .into_response()
+                    }
+                }
+            }
+        };
+        self.route(
+            axum::Router::new().route(&format!("/rpc/{method}"), axum::routing::post(handler)),
+        )
     }
 
     /// The plugin's audit trail.

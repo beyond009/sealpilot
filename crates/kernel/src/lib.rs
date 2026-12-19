@@ -25,6 +25,7 @@ mod secret_use;
 mod services;
 mod smtp;
 mod storage;
+pub mod stores;
 pub mod testing;
 mod transport;
 mod vault;
@@ -41,21 +42,29 @@ pub use egress::{
 };
 pub use error::{KernelError, Result};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
-pub use kernel::{Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent};
+pub use kernel::{
+    validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus, TappedEvent,
+};
 pub use llm::{
     privacy_filter, scan_secrets, strip_labels, LabelSource, LlmBackend, LlmGateway, LlmResponse,
     StaticLabels, LABEL_MASK,
 };
 pub use manifest::{
-    table_prefix, validate_id, EventDecls, EventRef, Inject, LlmDecl, Localized, Manifest,
-    PluginKind, ServiceDecl, Trust, KERNEL_API_MAJOR, RESERVED_PREFIXES,
+    table_prefix, valid_adopted_table, valid_rpc_method, validate_id, EventDecls, EventRef, Inject,
+    LlmDecl, Localized, Manifest, PluginKind, ServiceDecl, Trust, KERNEL_API_MAJOR,
+    RESERVED_PREFIXES, WASM_WORLDS,
 };
 pub use notify::{Notifier, NotifyReport};
 pub use permissions::{Grants, Permission, Risk, RouteKind, READ_OBJECTS, UI_SLOTS, WRITE_OBJECTS};
 pub use secret_use::HeldSecret;
 pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInfo, DEFAULT_NAME};
 pub use smtp::{SmtpClient, SmtpRequest, Sourced};
-pub use storage::{check_sql, Kv, Migration, PluginDb, SqlMode};
+pub use storage::{check_sql, check_sql_in, Kv, Migration, Namespace, PluginDb, SqlMode};
+pub use stores::{
+    trade_scope, AccountInfo, AccountStore, Accounts, FillQuery, FillRecord, HealthDayRecord,
+    HealthSend, HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord,
+    MAX_ROWS, TRADE_EVENTS,
+};
 pub use transport::{
     EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
 };
@@ -75,6 +84,13 @@ pub trait Plugin: Send + Sync + 'static {
     /// Registers the plugin's effects on `ctx`. Runs on its own task under `catch_unwind` and a timeout; an error
     /// or panic marks the plugin `Failed` and disposes whatever it registered.
     fn apply<'a>(&'a self, ctx: Ctx, config: serde_json::Value) -> BoxFuture<'a, Result<()>>;
+
+    /// The JSON Schema of the plugin's configuration. [`Kernel::configure`] refuses a configuration that does
+    /// not validate, and the plugin manager renders its form from it. Built-ins usually derive it with
+    /// `schemars`. `None` accepts any JSON object.
+    fn config_schema(&self) -> Option<serde_json::Value> {
+        None
+    }
 }
 
 /// Built-in plugins, collected at link time.

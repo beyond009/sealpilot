@@ -1,5 +1,5 @@
 [package]
-name = "notify-discord"
+name = "sealpilot-plugin-notify-discord"
 description = "Built-in plugin notify.discord: Sends alerts to a Discord channel webhook."
 version.workspace = true
 edition.workspace = true
@@ -7,6 +7,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-notify-common = { path = "../notify-common" }
-axum = "0.8"
+sealpilot-plugin-notify-common = { path = "../notify-common" }
 serde_json.workspace = true

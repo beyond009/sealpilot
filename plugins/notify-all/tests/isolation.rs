@@ -171,7 +171,6 @@ async fn adoption_is_checked_in_the_manifest() {
     );
     assert!(m("notify.telegram", "push_subscriptions").is_err());
     assert!(m("notify.webpush", "push_subscriptions").is_ok());
-    assert!(m("notify.telegram", "accounts").is_err());
     // notify.* is reserved: only official (built-in) plugins carry these ids.
     let parsed = m("notify.telegram", "channels").unwrap();
     assert!(parsed
@@ -190,10 +189,35 @@ async fn real_plugins_only_reach_their_own_kind() {
         v
     };
     h.enable_all().await;
+    // The kernel's ownership map records one claim per row owner, not the whole shared table.
+    let owners = h.tk.table_owners().await.unwrap();
+    for kind in [
+        "telegram",
+        "discord",
+        "wecom",
+        "serverchan",
+        "pushplus",
+        "resend",
+        "email",
+    ] {
+        let claim = (format!("channels{{kind={kind}}}"), format!("notify.{kind}"));
+        assert!(owners.contains(&claim), "{owners:?}");
+    }
+    assert!(owners.contains(&(
+        "settings{key=vapid}".to_string(),
+        "notify.webpush".to_string()
+    )));
+    assert!(owners.contains(&(
+        "push_subscriptions".to_string(),
+        "notify.webpush".to_string()
+    )));
+    assert!(!owners
+        .iter()
+        .any(|(t, _)| t == "channels" || t == "settings"));
     for (id, c) in &ids {
         let kind = c["kind"].as_str().unwrap();
         let (st, v) = h
-            .rpc("GET", &format!("/api/p/notify.{kind}/rpc/channels"), None)
+            .rpc("POST", &format!("/api/p/notify.{kind}/rpc/channels"), None)
             .await;
         assert_eq!(st, 200);
         let rows = v.as_array().unwrap();
@@ -209,6 +233,6 @@ async fn real_plugins_only_reach_their_own_kind() {
                 Some(serde_json::json!({"id": other})),
             )
             .await;
-        assert_eq!(st, 404, "{kind}");
+        assert_eq!(st, 400, "{kind}");
     }
 }

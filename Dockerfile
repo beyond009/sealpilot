@@ -4,6 +4,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# Browser parts of the built-in plugins (bundled into dist/plugins/<id>/).
+COPY plugins /src/plugins
 RUN npm run build
 
 # Server (embeds the UI)
@@ -11,6 +13,7 @@ FROM rust:1-bookworm AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY plugins plugins
 COPY wit wit
 COPY --from=web /src/web/dist web/dist
 RUN cargo build --release --locked -p sealpilot

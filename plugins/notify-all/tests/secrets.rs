@@ -113,7 +113,7 @@ async fn secrets_stay_out_of_plugin_data_logs_audit_errors_and_status() {
         "email",
     ] {
         let (_, v) = h
-            .rpc("GET", &format!("/api/p/notify.{kind}/rpc/channels"), None)
+            .rpc("POST", &format!("/api/p/notify.{kind}/rpc/channels"), None)
             .await;
         assert_clean("rpc channels", &v.to_string());
         let (_, v) = h

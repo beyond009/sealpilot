@@ -5,6 +5,8 @@ use axum::response::{IntoResponse, Response};
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../web/dist"]
+// Plugin bundles are served by `/plugins/<id>/…`, only while the plugin is on.
+#[exclude = "plugins/*"]
 struct Assets;
 
 pub async fn serve(uri: Uri) -> Response {

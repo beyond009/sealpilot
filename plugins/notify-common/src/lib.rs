@@ -7,11 +7,12 @@
 //!   (`notify.telegram:3`), rebuilt when the rows change (`adopted.changed@1` from the app, and a 30 s check
 //!   as a fallback). Each service lives on its own child scope, so disabling the plugin removes them all at once
 //!   and the kernel's [`kernel::Notifier`] stops reaching them on the next send;
-//! - routes under `/api/p/<id>/rpc/`: `schema`, `channels` (rows, without secrets, with delivery status) and
-//!   `test` (a stored channel by id, or an unsaved config whose secrets are handed straight to the kernel);
+//! - rpc methods (`POST /api/p/<id>/rpc/<method>`, listed in `[client] remote`): `channels` (rows, without
+//!   secrets, with delivery status) and `test` (a stored channel by id, or an unsaved config whose secrets are
+//!   handed straight to the kernel);
 //! - its own state: `p_<id>__status`, the last delivery result per channel (error text is already scrubbed of
 //!   secrets by the kernel);
-//! - a JSON-schema config: `min_level` and `include_title` for every kind, plus the kind's own fields.
+//! - a JSON-schema config ([`Plugin::config_schema`], validated by the kernel): `min_level` and `include_title` for every kind, plus the kind's own fields.
 //!
 //! The plugin never holds a channel secret: it builds an [`EgressRequest`] (or [`SmtpRequest`]) with a
 //! [`SecretRef`] and the kernel attaches the value.
@@ -21,9 +22,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use axum::http::StatusCode;
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -260,10 +258,10 @@ pub trait Kind: Send + Sync + Sized + 'static {
     /// Sends one message.
     fn send<'a>(&'a self, a: SendArgs<'a>) -> BoxFuture<'a, Result<()>>;
 
-    /// More routes under `/rpc/` (Telegram's `lookup`, Web Push's `key`).
-    fn routes(&self, state: Arc<State<Self>>) -> Router {
+    /// More rpc methods (Telegram's `lookup`, Web Push's `key`), registered with `state.ctx.rpc`.
+    fn rpc(&self, state: Arc<State<Self>>) -> Result<()> {
         let _ = state;
-        Router::new()
+        Ok(())
     }
 }
 
@@ -485,73 +483,67 @@ impl<K: Kind> NotifyChannel for ChannelService<K> {
     }
 }
 
-/// An rpc error answer.
-pub fn rpc_error(status: StatusCode, e: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
-    (status, Json(json!({"error": e.to_string()})))
+/// A bad rpc argument (answered 400).
+pub fn bad_input(msg: impl Into<String>) -> anyhow::Error {
+    kernel::KernelError::InvalidConfig(vec![msg.into()]).into()
 }
 
-fn routes<K: Kind>(st: Arc<State<K>>) -> Router {
-    let schema_v = schema(st.ctx.manifest().name.get("en"), &st.kind.extra_schema());
-    let s1 = st.clone();
-    let s2 = st.clone();
-    let base = Router::new()
-        .route(
-            "/rpc/schema",
-            get(move || {
-                let v = schema_v.clone();
-                async move { Json(v) }
-            }),
-        )
-        .route(
-            "/rpc/channels",
-            get(move || {
-                let st = s1.clone();
-                async move {
-                    let rows = match st.adopted.rows().await {
-                        Ok(r) => r,
-                        Err(e) => return rpc_error(StatusCode::INTERNAL_SERVER_ERROR, e),
-                    };
-                    let p = st.ctx.db().prefix().to_string();
-                    let status = st
-                        .ctx
-                        .db()
-                        .fetch_all(
-                            &format!("SELECT channel_id, last_ok_at, last_error_at, last_error FROM {p}status"),
-                            &[],
-                        )
-                        .await
-                        .unwrap_or_default();
-                    let live = st.live();
-                    let out: Vec<Value> = rows
-                        .into_iter()
-                        .map(|r| {
-                            let s = status
-                                .iter()
-                                .find(|s| s.get("channel_id").and_then(Value::as_i64).map(|n| n.to_string()).as_deref() == Some(r.key.as_str()))
-                                .cloned();
-                            let mut o = r.columns.clone();
-                            o.insert("live".into(), json!(live.contains(&r.key)));
-                            o.insert("status".into(), json!(s));
-                            Value::Object(o)
-                        })
-                        .collect();
-                    (StatusCode::OK, Json(json!(out)))
-                }
-            }),
-        )
-        .route(
-            "/rpc/test",
-            post(move |Json(b): Json<Value>| {
-                let st = s2.clone();
-                async move { test(&st, &b).await }
-            }),
-        );
-    base.merge(st.kind.routes(st.clone()))
+/// The rpc methods every channel plugin serves (list them in `[client] remote`).
+pub const RPC_METHODS: &[&str] = &["test", "channels"];
+
+fn register_rpc<K: Kind>(st: &Arc<State<K>>) -> Result<()> {
+    let s = st.clone();
+    st.ctx.rpc("channels", move |_, _| {
+        let st = s.clone();
+        async move { channels(&st).await }
+    })?;
+    let s = st.clone();
+    st.ctx.rpc("test", move |_, b| {
+        let st = s.clone();
+        async move { test(&st, &b).await }
+    })?;
+    st.kind.rpc(st.clone())
 }
 
-/// `POST rpc/test`: `{"id": "3"}` for a stored channel (enabled or not), or `{"config": {...}}` for one not
-/// saved yet. Optional `title` and `text` (the Channels page sends its own welcome text when adding).
-async fn test<K: Kind>(st: &Arc<State<K>>, b: &Value) -> (StatusCode, Json<Value>) {
+/// `rpc/channels`: this plugin's rows (plain columns only), whether each has a live service, and the last
+/// delivery result.
+async fn channels<K: Kind>(st: &Arc<State<K>>) -> Result<Value> {
+    let rows = st.adopted.rows().await?;
+    let p = st.ctx.db().prefix().to_string();
+    let status = st
+        .ctx
+        .db()
+        .fetch_all(
+            &format!("SELECT channel_id, last_ok_at, last_error_at, last_error FROM {p}status"),
+            &[],
+        )
+        .await?;
+    let live = st.live();
+    let out: Vec<Value> = rows
+        .into_iter()
+        .map(|r| {
+            let s = status
+                .iter()
+                .find(|s| {
+                    s.get("channel_id")
+                        .and_then(Value::as_i64)
+                        .map(|n| n.to_string())
+                        .as_deref()
+                        == Some(r.key.as_str())
+                })
+                .cloned();
+            let mut o = r.columns.clone();
+            o.insert("live".into(), json!(live.contains(&r.key)));
+            o.insert("status".into(), json!(s));
+            Value::Object(o)
+        })
+        .collect();
+    Ok(json!(out))
+}
+
+/// `rpc/test`: `{"id": 3}` for a stored channel (enabled or not), or `{"config": {...}}` for one not saved yet.
+/// Optional `title` and `text` (the Channels page sends its own welcome text when adding).
+async fn test<K: Kind>(st: &Arc<State<K>>, b: &Value) -> Result<Value> {
     let title = b.get("title").and_then(Value::as_str).unwrap_or(TEST_TITLE);
     let text = b.get("text").and_then(Value::as_str).unwrap_or(TEST_TEXT);
     let id = b.get("id").map(|v| match v {
@@ -559,16 +551,12 @@ async fn test<K: Kind>(st: &Arc<State<K>>, b: &Value) -> (StatusCode, Json<Value
         other => other.to_string(),
     });
     let fields = match (id.as_deref(), b.get("config").and_then(Value::as_object)) {
-        (Some(id), _) => match st.stored(id).await {
-            Ok(Some(f)) => f,
-            Ok(None) => return rpc_error(StatusCode::NOT_FOUND, "no such channel"),
-            Err(e) => return rpc_error(StatusCode::INTERNAL_SERVER_ERROR, e),
-        },
-        (None, Some(cfg)) => match st.unsaved(cfg) {
-            Ok(f) => f,
-            Err(e) => return rpc_error(StatusCode::BAD_REQUEST, e),
-        },
-        (None, None) => return rpc_error(StatusCode::BAD_REQUEST, "give an id or a config"),
+        (Some(id), _) => st
+            .stored(id)
+            .await?
+            .ok_or_else(|| bad_input("no such channel"))?,
+        (None, Some(cfg)) => st.unsaved(cfg).map_err(|e| bad_input(format!("{e:#}")))?,
+        (None, None) => return Err(bad_input("give an id or a config")),
     };
     let n = Notification {
         title: title.to_string(),
@@ -577,10 +565,8 @@ async fn test<K: Kind>(st: &Arc<State<K>>, b: &Value) -> (StatusCode, Json<Value
         url: None,
         plugin: String::new(),
     };
-    match st.deliver(&fields, id.as_deref(), &n).await {
-        Ok(()) => (StatusCode::OK, Json(json!({"ok": true}))),
-        Err(e) => rpc_error(StatusCode::BAD_GATEWAY, format!("{e:#}")),
-    }
+    st.deliver(&fields, id.as_deref(), &n).await?;
+    Ok(json!({"ok": true}))
 }
 
 /// A channel kind as a kernel plugin.
@@ -605,6 +591,13 @@ fn status_migration(prefix: &str) -> Migration {
 impl<K: Kind> Plugin for ChannelPlugin<K> {
     fn manifest(&self) -> &'static Manifest {
         self.0.manifest()
+    }
+
+    fn config_schema(&self) -> Option<Value> {
+        Some(schema(
+            self.0.manifest().name.get("en"),
+            &self.0.extra_schema(),
+        ))
     }
 
     fn apply<'a>(&'a self, ctx: Ctx, config: Value) -> BoxFuture<'a, Result<()>> {
@@ -645,7 +638,7 @@ impl<K: Kind> Plugin for ChannelPlugin<K> {
                     }
                 })
             });
-            ctx.route(routes(st))?;
+            register_rpc(&st)?;
             Ok(())
         })
     }

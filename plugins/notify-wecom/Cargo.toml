@@ -1,5 +1,5 @@
 [package]
-name = "notify-wecom"
+name = "sealpilot-plugin-notify-wecom"
 description = "Built-in plugin notify.wecom: Sends alerts to a WeCom (企业微信) group robot."
 version.workspace = true
 edition.workspace = true
@@ -7,6 +7,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
-notify-common = { path = "../notify-common" }
-axum = "0.8"
+sealpilot-plugin-notify-common = { path = "../notify-common" }
 serde_json.workspace = true

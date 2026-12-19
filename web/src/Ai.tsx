@@ -1,3 +1,4 @@
+import { Slot, usePluginHost, useSlotList } from "@sealpilot/plugin-client/host";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, errorText, type AiAnswer, type AiFeatures, type AiNote, type AiProtocol, type AiSettings, type AiView, type ChatTurn, type FillView } from "./api";
 import { dateTime, money, price } from "./format";
@@ -35,7 +36,9 @@ export function useAiView() {
 export function AiPage() {
   const t = useT();
   const [view, setView] = useAiView();
-  const [tab, setTab] = useState<"ask" | "rules" | "precedent" | "mind" | "settings" | null>(null);
+  const [tab, setTab] = useState<"ask" | "rules" | "precedent" | "mind" | "settings" | `plug:${string}` | null>(null);
+  const host = usePluginHost();
+  const plugTabs = useSlotList("ai.tab");
   useEffect(() => {
     if (!view || tab !== null) return;
     // Another page can ask for a tab (the rules page opens the coach).
@@ -65,12 +68,19 @@ export function AiPage() {
           <button className={tab === "mind" ? "on" : ""} onClick={() => setTab("mind")}>
             {t("aiTabMind")}
           </button>
+          {plugTabs.map((c) => (
+            <button key={c.id} className={tab === `plug:${c.id}` ? "on" : ""} onClick={() => setTab(`plug:${c.id}`)}>
+              {host.displayName(c.pluginId)}
+            </button>
+          ))}
           <button className={tab === "settings" ? "on" : ""} onClick={() => setTab("settings")}>
             {t("aiTabSettings")}
           </button>
         </div>
       </div>
-      {tab === "mind" ? (
+      {tab.startsWith("plug:") ? (
+        <Slot name="ai.tab" filter={(c) => `plug:${c.id}` === tab} />
+      ) : tab === "mind" ? (
         view.settings.enabled && view.settings.features.mind ? (
           <Mind />
         ) : (

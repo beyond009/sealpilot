@@ -1,0 +1,7 @@
+# Example entry (the analyzer from SealPilot's plugins-examples/). The file
+# name is the plugin id; CI rebuilds the plugin from exactly this commit.
+# TODO(owner): replace with a real first listing, or delete before going live.
+repo = "https://github.com/example/acme-stats"
+commit = "0123456789abcdef0123456789abcdef01234567"
+version = "0.1.0"
+category = "analytics"

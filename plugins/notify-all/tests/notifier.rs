@@ -10,7 +10,11 @@ use support::*;
 
 #[tokio::test]
 async fn the_notifier_rate_limits_each_sender() {
-    let h = start_with(|l| l.notify_per_hour = 3, notify_all::plugins()).await;
+    let h = start_with(
+        |l| l.notify_per_hour = 3,
+        sealpilot_plugin_notify_all::plugins(),
+    )
+    .await;
     h.add_channel("phone", &configs()[0]).await;
     h.enable_all().await;
     for i in 0..3 {
@@ -43,7 +47,7 @@ async fn the_notifier_rate_limits_each_sender() {
 async fn one_failing_or_hanging_channel_does_not_block_the_others() {
     let h = start_with(
         |l| l.listener_timeout = Duration::from_millis(500),
-        notify_all::plugins(),
+        sealpilot_plugin_notify_all::plugins(),
     )
     .await;
     for c in configs() {
@@ -124,7 +128,7 @@ async fn one_failing_or_hanging_channel_does_not_block_the_others() {
 
     // The outcome is in each plugin's own status table.
     let (_, v) = h
-        .rpc("GET", "/api/p/notify.discord/rpc/channels", None)
+        .rpc("POST", "/api/p/notify.discord/rpc/channels", None)
         .await;
     assert!(
         v[0]["status"]["last_error"]
@@ -134,7 +138,7 @@ async fn one_failing_or_hanging_channel_does_not_block_the_others() {
         "{v}"
     );
     let (_, v) = h
-        .rpc("GET", "/api/p/notify.telegram/rpc/channels", None)
+        .rpc("POST", "/api/p/notify.telegram/rpc/channels", None)
         .await;
     assert!(v[0]["status"]["last_ok_at"].is_i64(), "{v}");
     assert!(v[0]["status"]["last_error"].is_null());

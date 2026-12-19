@@ -5,9 +5,11 @@
 //! form's test) has no row yet, so its host would need a `net:` grant and is refused: test an email channel by
 //! id after storing it (see the wiring note).
 
-use notify_common::kernel::{self, BoxFuture, Manifest, Plugin, Result, SmtpRequest};
-use notify_common::notify::format;
-use notify_common::{ChannelPlugin, Kind, SendArgs};
+use sealpilot_plugin_notify_common::kernel::{
+    self, BoxFuture, Manifest, Plugin, Result, SmtpRequest,
+};
+use sealpilot_plugin_notify_common::notify::format;
+use sealpilot_plugin_notify_common::{ChannelPlugin, Kind, SendArgs};
 
 pub struct Email;
 
@@ -45,5 +47,5 @@ kernel::builtin!(plugin);
 
 #[cfg(test)]
 mod tests {
-    notify_common::kernel::assert_manifest!("plugin.toml");
+    sealpilot_plugin_notify_common::kernel::assert_manifest!("plugin.toml");
 }

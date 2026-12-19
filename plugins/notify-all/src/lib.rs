@@ -5,22 +5,22 @@
 //! `include_builtin = false`, pass [`plugins`] in `KernelConfig::plugins`. Never both: a plugin registered
 //! twice is rejected.
 
-pub use notify_common as common;
+pub use sealpilot_plugin_notify_common as common;
 
 /// The plugin constructors, in a stable order.
-pub const CONSTRUCTORS: &[fn() -> Box<dyn notify_common::kernel::Plugin>] = &[
-    notify_telegram::plugin,
-    notify_discord::plugin,
-    notify_wecom::plugin,
-    notify_serverchan::plugin,
-    notify_pushplus::plugin,
-    notify_resend::plugin,
-    notify_email::plugin,
-    notify_webpush::plugin,
+pub const CONSTRUCTORS: &[fn() -> Box<dyn sealpilot_plugin_notify_common::kernel::Plugin>] = &[
+    sealpilot_plugin_notify_telegram::plugin,
+    sealpilot_plugin_notify_discord::plugin,
+    sealpilot_plugin_notify_wecom::plugin,
+    sealpilot_plugin_notify_serverchan::plugin,
+    sealpilot_plugin_notify_pushplus::plugin,
+    sealpilot_plugin_notify_resend::plugin,
+    sealpilot_plugin_notify_email::plugin,
+    sealpilot_plugin_notify_webpush::plugin,
 ];
 
 /// Every notify plugin, for `KernelConfig::plugins` (with `include_builtin = false`).
-pub fn plugins() -> Vec<Box<dyn notify_common::kernel::Plugin>> {
+pub fn plugins() -> Vec<Box<dyn sealpilot_plugin_notify_common::kernel::Plugin>> {
     CONSTRUCTORS.iter().map(|c| c()).collect()
 }
 

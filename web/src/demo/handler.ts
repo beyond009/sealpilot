@@ -5,6 +5,7 @@ import type { AiView, Channel, RuleSettings } from "../api";
 import spec from "../../../docs/custom-rules.md?raw";
 import { ACCOUNTS, ALERTS, NOW, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { demoTrial } from "./trial";
+import { DemoRefused, pluginRoute } from "./plugins";
 import type { PositionPlan, TagSettings, TripNote } from "../journal";
 
 const DEMO_NOTE = "This is the demo: nothing reaches an exchange or a message service. Deploy your own SealPilot to use it for real.";
@@ -258,6 +259,8 @@ function calmAnswer(q: string) {
 async function route(method: string, path: string, q: URLSearchParams, body: unknown): Promise<unknown> {
   const b = (body ?? {}) as Record<string, unknown>;
   const key = `${method} ${path}`;
+  const plug = pluginRoute(method, path, q, b);
+  if (plug !== undefined) return plug;
   switch (key) {
     case "GET /session":
       return { setup_needed: false, logged_in: true };
@@ -512,6 +515,10 @@ export function installDemo() {
       const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
       return new Response(text, { status: 200, headers: { "content-type": typeof data === "string" ? "text/markdown" : "application/json" } });
     } catch (e) {
+      if (e instanceof DemoRefused) {
+        const x = e as DemoRefused & { status?: number; details?: unknown };
+        return new Response(JSON.stringify({ error: x.message, details: x.details }), { status: x.status ?? 409, headers: { "content-type": "application/json" } });
+      }
       const msg = e instanceof Refused ? e.message : String(e);
       return new Response(JSON.stringify({ error: msg }), { status: e instanceof Refused ? 409 : 500, headers: { "content-type": "application/json" } });
     }
