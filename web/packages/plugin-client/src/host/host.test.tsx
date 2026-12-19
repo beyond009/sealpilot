@@ -63,6 +63,24 @@ describe("PluginHost (in-page)", () => {
     await v.unmount();
   });
 
+  it("labels a contribution with the plugin's slot.<slot>.<key> string, else its name", async () => {
+    const a = definePlugin({
+      id: "sealpilot.a",
+      i18n: { en: { "slot.ai.tab.ask": "Ask" }, zh: { "slot.ai.tab.ask": "问答" } },
+      apply(ctx) {
+        ctx.slots.register({ name: "ai.tab", key: "ask" }, () => <p>ask</p>);
+        ctx.slots.register({ name: "ai.tab", key: "other" }, () => <p>other</p>);
+      },
+    });
+    host.register({ manifest: manifest("sealpilot.a", { permissions: { ui: ["ai.tab"] } }), definition: a });
+    await host.enable("sealpilot.a");
+    const [ask, other] = host.slots.list("ai.tab");
+    expect(host.slotLabel(ask)).toBe("Ask");
+    expect(host.slotLabel(other)).toBe("Plugin sealpilot.a");
+    host.setEnv({ lang: "zh" });
+    expect(host.slotLabel(ask)).toBe("问答");
+  });
+
   it("a filtered slot renders one contribution (a page from nav.page, a tab from ai.tab)", async () => {
     const a = definePlugin({
       id: "sealpilot.a",

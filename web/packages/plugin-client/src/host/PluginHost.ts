@@ -3,7 +3,7 @@ import { createRuntime, type CtxBackend, type PluginRuntime } from "../ctx";
 import { EffectScope } from "../effects";
 import { EnvStore, type HostEnv } from "../env";
 import { EventStream } from "../events";
-import { pickName } from "../i18n";
+import { pickName, translate } from "../i18n";
 import { Grants, isOfficialId, type EventRef } from "../permissions";
 import { RemoteClient } from "../remote";
 import { normalizeDialog } from "../uiopts";
@@ -237,6 +237,18 @@ export class PluginHost {
   displayName(id: string): string {
     const r = this.plugins.get(id);
     return r ? this.nameOf(r) : id;
+  }
+
+  /**
+   * The label of a contribution shown as a menu item or tab: the plugin's own string `slot.<slot>.<key>` in the
+   * current language (in-page plugins, from their i18n bundles), else the plugin's display name.
+   */
+  slotLabel(c: { pluginId: string; name: string; key: string }): string {
+    const r = this.plugins.get(c.pluginId);
+    if (!r) return c.pluginId;
+    const k = `slot.${c.name}.${c.key}`;
+    const s = r.def && !r.sandbox ? translate(r.def.i18n, this.env.get().lang, k) : k;
+    return s === k ? this.nameOf(r) : s;
   }
 
   /** A contribution crashed. Three failures in ten minutes disable the plugin. */
