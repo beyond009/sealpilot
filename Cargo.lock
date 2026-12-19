@@ -4001,6 +4001,8 @@ dependencies = [
  "sealpilot-notify",
  "sealpilot-plugin-ai-all",
  "sealpilot-plugin-health-ios-shortcut",
+ "sealpilot-plugin-journal-notes",
+ "sealpilot-plugin-journal-plans",
  "sealpilot-wasm-host",
  "semver",
  "serde",
@@ -4043,7 +4045,7 @@ dependencies = [
  "axum",
  "chrono",
  "futures-util",
- "reqwest",
+ "reqwest 0.12.28",
  "sealpilot-ai",
  "sealpilot-core",
  "sealpilot-kernel",
@@ -4303,6 +4305,42 @@ dependencies = [
  "chrono",
  "http-body-util",
  "schemars",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-journal-notes"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-journal-plans"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
  "sealpilot-kernel",
  "serde",
  "serde_json",
