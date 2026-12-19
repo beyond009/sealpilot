@@ -19,11 +19,15 @@ jobs:
         working-directory: web
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # [profile.release] in Cargo.toml strips symbols and runs fat LTO with one
+      # codegen unit (docs/binary-size.md). The explicit strip below is a no-op
+      # kept as a guard if the profile changes.
       - run: cargo build --release --locked -p sealpilot
       - run: |
           mkdir -p out
           cp target/release/sealpilot out/
           strip out/sealpilot
+          echo "sealpilot: $(stat -c %s out/sealpilot) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
           (cd out && sha256sum sealpilot > sealpilot.sha256)
           echo "$GITHUB_SHA" > out/COMMIT
       # scripts/deploy.sh has the server download this artifact and checks

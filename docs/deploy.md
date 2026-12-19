@@ -36,7 +36,7 @@ Run it from any machine where `gh` is logged in with access to `beyond009/sealpi
    URL. The token is sent to `curl` on stdin, never on the command line, and is never sent
    to the server. The URL travels to the server inside the script on ssh's stdin and is
    never printed. The server downloads the zip itself (seconds, instead of 20+ minutes for
-   copying 66 MB from a laptop), unzips it with python3 `zipfile`, and checks the binary's
+   copying ~50 MB from a laptop), unzips it with python3 `zipfile`, and checks the binary's
    sha256 against the `sealpilot.sha256` inside the artifact. It also checks `COMMIT`
    against the expected SHA, and that the file is an x86_64 ELF. Any mismatch aborts before
    anything changes.
