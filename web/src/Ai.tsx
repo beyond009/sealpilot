@@ -151,7 +151,7 @@ function Chat() {
   const lang = useLang();
   const [turns, setTurns] = useState<(ChatTurn & { meta?: AiAnswer })[]>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(CHAT_KEY) ?? "[]");
+      return JSON.parse(localStorage.getItem(CHAT_KEY) ?? sessionStorage.getItem(CHAT_KEY) ?? "[]");
     } catch {
       return [];
     }
@@ -164,7 +164,8 @@ function Chat() {
   const lookupText = useLookupText();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    sessionStorage.setItem(CHAT_KEY, JSON.stringify(turns));
+    // Kept until "new chat", across reloads and closed tabs (this browser only).
+    localStorage.setItem(CHAT_KEY, JSON.stringify(turns.slice(-40)));
     end.current?.scrollIntoView({ block: "nearest" });
   }, [turns, busy, lookups]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -194,7 +195,7 @@ function Chat() {
       setBusy(false);
     }
   };
-  const examples = [t("aiEx1"), t("aiEx2"), t("aiEx3"), t("aiEx4")];
+  const examples = [t("aiEx1"), t("aiEx2"), t("aiEx3"), t("aiEx4"), t("aiEx5")];
   return (
     <div className="card chat">
       {turns.length === 0 ? (

@@ -1,6 +1,6 @@
 //! The five AI features: ask about your history, trade review, daily report note, weekly review, alert advice.
 
-use super::tools::{self, live_json, round, strip_labels, summary_json, trade_json, Data, Runner};
+use super::tools::{self, live_json, round, strip_labels, summary_json, Data, Runner};
 use super::{ai_error, lang_line, ready, Feature, Run};
 use crate::api::load_rules;
 use crate::auth::Authed;
@@ -82,6 +82,25 @@ liquidation = liquidated or close to it; off_list = instrument not on the watchl
 custom = a rule the user wrote themselves, the alert text says what it checks; \
 equity_floor = account equity fell to the floor the user set for this trial period: stop trading and review.";
 
+/// What the model should know about the user's own notes and tags.
+fn journal_line(data: &Data) -> String {
+    let n = data.noted();
+    if n == 0 {
+        return "The user has not written notes or tags on any trade yet.".into();
+    }
+    let tags: Vec<String> = data
+        .tag_counts()
+        .into_iter()
+        .take(30)
+        .map(|(t, c)| format!("{t} ({c})"))
+        .collect();
+    format!(
+        "The user wrote notes, tags or a to-plan mark on {n} trades. Their own tags: {}. \
+         Use my_tag, plan and has_note to filter or group by them; quote their notes when it helps.",
+        if tags.is_empty() { "none".into() } else { tags.join(", ") }
+    )
+}
+
 /// Exchange and kind of each account, never its label.
 pub(crate) async fn accounts_json(s: &AppState) -> Value {
     let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(
@@ -154,6 +173,7 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
          Use the tools to look up figures; never guess or invent numbers. If the data cannot answer, say so.\n\
          Results are in USD; \"net\" is after fees and funding. Times are local ({tz_name}). Now: {now}.\n\
          Closed trades on record: {n}, from {first} to {last}. Accounts (refer to them by id): {accounts}\n\
+         {journal}\n\
          The user's rules: {rules}\n{glossary}\n\
          Answer the question directly first, with the key figures, then at most a few lines of explanation. \
          When useful, point out a pattern and one concrete thing to try. Use short Markdown (bold, lists); no tables wider than 4 columns. \
@@ -164,6 +184,7 @@ async fn prepare(s: &AppState, b: &AskBody) -> Result<Prepared, ApiError> {
         first = first.map(|t| local_time(t, tz)).unwrap_or_else(|| "-".into()),
         last = last.map(|t| local_time(t, tz)).unwrap_or_else(|| "-".into()),
         accounts = accounts_json(s).await,
+        journal = journal_line(&data),
         rules = rules_json(&rules),
         glossary = RULE_GLOSSARY,
         lang = lang_line(lang_of(&b.lang)),
@@ -369,7 +390,7 @@ pub async fn review_post(
         })
         .collect();
     let context = json!({
-        "trade": trade_json(*acc, t, &data.tags[i], tz),
+        "trade": data.row(i),
         "fills": fills,
         "rules": rules_json(&rules),
         "earlier_trades_same_asset": summary_json(&same),

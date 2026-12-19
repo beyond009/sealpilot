@@ -167,6 +167,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [page]);
   const logout = async () => {
     await api("POST", "/logout").catch(() => {});
+    // The AI chat is kept in this browser; it goes with the session.
+    localStorage.removeItem("sealpilot.chat");
+    sessionStorage.removeItem("sealpilot.chat");
     onLogout();
   };
   // Collapsed to an icon rail; remembered in this browser only.

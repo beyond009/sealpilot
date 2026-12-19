@@ -829,6 +829,11 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
 
+        // A note that quotes the account label: the model sees the tag, never the label.
+        sqlx::query("INSERT INTO trip_notes (account_id, trip_key, note, tags, plan, updated_at) VALUES (1, 'k1', 'MY-PRIVATE-LABEL chased the move', '[\"chase\"]', 0, 0)")
+            .execute(&state.db)
+            .await
+            .unwrap();
         let (base, seen) = fake_model().await;
         let mut set = json!({"enabled": true, "preset": "custom", "protocol": "openai", "base_url": base,
             "model": "m", "features": {"ask": true}});
@@ -865,6 +870,7 @@ mod tests {
                 !sent.contains("MY-PRIVATE-LABEL"),
                 "account labels never reach the model"
             );
+            assert!(sent.contains("Their own tags: chase (1)"), "{sent}");
             let tool_result = seen[1]["messages"].as_array().unwrap().last().unwrap()["content"]
                 .as_str()
                 .unwrap()

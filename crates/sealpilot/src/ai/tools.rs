@@ -10,10 +10,19 @@ use sealpilot_core::{RuleSettings, Trip};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// All closed trades with their rule tags, loaded once per question.
+/// What the user wrote on a trade: a note, their own tags, and whether it went to plan.
+#[derive(Clone, Debug, Default)]
+pub struct Note {
+    pub text: String,
+    pub tags: Vec<String>,
+    pub plan: Option<bool>,
+}
+
+/// All closed trades with their rule tags and the user's notes, loaded once per question.
 pub struct Data {
     pub trips: Vec<(i64, Trip)>,
     pub tags: Vec<Vec<&'static str>>,
+    pub notes: Vec<Option<Note>>,
     pub tz: i32,
 }
 
@@ -23,7 +32,13 @@ impl Data {
         let refs: Vec<&Trip> = trips.iter().map(|(_, t)| t).collect();
         let tz = rules.tz_offset_min;
         let tags = tag_rules(&refs, &rules, tz);
-        Ok(Data { trips, tags, tz })
+        let notes = load_notes(s, &trips).await?;
+        Ok(Data {
+            trips,
+            tags,
+            notes,
+            tz,
+        })
     }
 
     fn select(&self, f: &TradeFilter) -> Vec<usize> {
@@ -35,11 +50,126 @@ impl Data {
             .collect()
     }
 
+    fn select_with(&self, f: &TradeFilter, n: &NoteFilter) -> Result<Vec<usize>, String> {
+        n.check()?;
+        Ok(self
+            .select(f)
+            .into_iter()
+            .filter(|&i| n.matches(self.notes[i].as_ref()))
+            .collect())
+    }
+
     pub fn row(&self, i: usize) -> Value {
         let (a, t) = &self.trips[i];
-        trade_json(*a, t, &self.tags[i], self.tz)
+        let mut v = trade_json(*a, t, &self.tags[i], self.tz);
+        if let Some(n) = &self.notes[i] {
+            note_into(&mut v, n);
+        }
+        v
+    }
+
+    /// The user's own tags with how many trades carry each, most used first.
+    pub fn tag_counts(&self) -> Vec<(String, usize)> {
+        let mut m: std::collections::BTreeMap<&str, usize> = Default::default();
+        for n in self.notes.iter().flatten() {
+            for t in &n.tags {
+                *m.entry(t.as_str()).or_default() += 1;
+            }
+        }
+        let mut v: Vec<(String, usize)> = m.into_iter().map(|(k, n)| (k.to_string(), n)).collect();
+        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        v
+    }
+
+    pub fn noted(&self) -> usize {
+        self.notes.iter().flatten().count()
     }
 }
+
+/// Adds the user's note fields to a trade row.
+pub fn note_into(v: &mut Value, n: &Note) {
+    if !n.text.is_empty() {
+        v["my_note"] = json!(n.text);
+    }
+    if !n.tags.is_empty() {
+        v["my_tags"] = json!(n.tags);
+    }
+    if let Some(p) = n.plan {
+        v["went_to_plan"] = json!(p);
+    }
+}
+
+/// Notes for each trade, in the order of `trips`; account labels in the text are replaced.
+async fn load_notes(s: &AppState, trips: &[(i64, Trip)]) -> anyhow::Result<Vec<Option<Note>>> {
+    let rows: Vec<(i64, String, String, String, Option<i64>)> =
+        sqlx::query_as("SELECT account_id, trip_key, note, tags, plan FROM trip_notes")
+            .fetch_all(&s.db)
+            .await?;
+    let labels = account_labels(s).await;
+    let mut m: std::collections::HashMap<(i64, String), Note> = Default::default();
+    for (a, k, text, tags, plan) in rows {
+        let mut text = Value::String(text.trim().chars().take(2000).collect());
+        strip_labels(&mut text, &labels);
+        let n = Note {
+            text: text.as_str().unwrap_or_default().to_string(),
+            tags: serde_json::from_str(&tags).unwrap_or_default(),
+            plan: plan.map(|p| p != 0),
+        };
+        if !n.text.is_empty() || !n.tags.is_empty() || n.plan.is_some() {
+            m.insert((a, k), n);
+        }
+    }
+    Ok(trips
+        .iter()
+        .map(|(a, t)| m.remove(&(*a, t.key.clone())))
+        .collect())
+}
+
+/// Filters on what the user wrote: one of their tags, the plan mark, or having a note.
+#[derive(Deserialize, Default, Debug)]
+#[serde(default)]
+pub struct NoteFilter {
+    my_tag: Option<String>,
+    /// followed, not_followed, unmarked
+    plan: Option<String>,
+    has_note: Option<bool>,
+}
+
+impl NoteFilter {
+    fn check(&self) -> Result<(), String> {
+        match self.plan.as_deref() {
+            None | Some("followed" | "not_followed" | "unmarked") => Ok(()),
+            Some(p) => Err(format!(
+                "plan must be followed, not_followed or unmarked, not {p:?}"
+            )),
+        }
+    }
+
+    fn matches(&self, n: Option<&Note>) -> bool {
+        if let Some(tag) = &self.my_tag {
+            let tag = tag.trim().to_lowercase();
+            if !n.is_some_and(|n| n.tags.iter().any(|t| t.to_lowercase() == tag)) {
+                return false;
+            }
+        }
+        let plan = n.and_then(|n| n.plan);
+        match self.plan.as_deref() {
+            Some("followed") if plan != Some(true) => return false,
+            Some("not_followed") if plan != Some(false) => return false,
+            Some("unmarked") if plan.is_some() => return false,
+            _ => {}
+        }
+        if let Some(h) = self.has_note {
+            if n.is_some_and(|n| !n.text.is_empty()) != h {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Groupings on what the user wrote, next to the ones in `GROUP_BY`.
+const NOTE_GROUPS: &[&str] = &["my_tag", "plan"];
 
 /// One trade as the model sees it.
 pub fn trade_json(account: i64, t: &Trip, tags: &[&str], tz: i32) -> Value {
@@ -152,6 +282,9 @@ fn filter_props() -> serde_json::Map<String, Value> {
         "min_net": {"type": "number", "description": "Net result in USD at least"},
         "max_net": {"type": "number", "description": "Net result in USD at most"},
         "liquidated": {"type": "boolean"},
+        "my_tag": {"type": "string", "description": "Trades the user tagged with this tag of their own"},
+        "plan": {"type": "string", "enum": ["followed", "not_followed", "unmarked"], "description": "Whether the user marked the trade as going to plan"},
+        "has_note": {"type": "boolean", "description": "Trades the user wrote a note on"},
     });
     match v {
         Value::Object(m) => m,
@@ -172,18 +305,20 @@ pub fn definitions() -> Vec<Tool> {
             name: "trade_stats".into(),
             description: "Results of the closed trades that match the filter: count, win rate, net, fees, funding, \
                 averages, profit factor, longest streaks. With group_by, the same figures per group \
-                (weekday and open_hour use the open time; the others the close time; rule lists each broken rule)."
+                (weekday and open_hour use the open time; the others the close time; rule lists each broken rule; \
+                my_tag lists each of the user's own tags; plan splits by the user's to-plan mark)."
                 .into(),
             schema: object(
                 filter_props(),
-                json!({"group_by": {"type": "string", "enum": GROUP_BY}}),
+                json!({"group_by": {"type": "string", "enum": GROUP_BY.iter().chain(NOTE_GROUPS).collect::<Vec<_>>()}}),
                 &[],
             ),
         },
         Tool {
             name: "list_trades".into(),
             description: "Closed trades that match the filter, sorted, at most `limit` (default 20, max 50). \
-                Each has times, prices, size, fees, funding, net result, leverage, adds and the rules it broke."
+                Each has times, prices, size, fees, funding, net result, leverage, adds and the rules it broke, \
+                plus the user's own note, tags and to-plan mark where they wrote one."
                 .into(),
             schema: object(
                 filter_props(),
@@ -223,6 +358,8 @@ pub fn definitions() -> Vec<Tool> {
 struct StatsArgs {
     #[serde(flatten)]
     filter: TradeFilter,
+    #[serde(flatten)]
+    note: NoteFilter,
     group_by: Option<String>,
 }
 
@@ -231,6 +368,8 @@ struct StatsArgs {
 struct ListArgs {
     #[serde(flatten)]
     filter: TradeFilter,
+    #[serde(flatten)]
+    note: NoteFilter,
     sort: Option<String>,
     limit: Option<usize>,
 }
@@ -282,8 +421,39 @@ impl Runner<'_> {
     fn stats(&self, a: StatsArgs) -> Result<Value, String> {
         a.filter.check()?;
         let d = self.data;
-        let idx = d.select(&a.filter);
+        let idx = d.select_with(&a.filter, &a.note)?;
         let refs: Vec<&Trip> = idx.iter().map(|&i| &d.trips[i].1).collect();
+        if let Some(by) = a.group_by.as_deref().filter(|b| NOTE_GROUPS.contains(b)) {
+            let mut m: std::collections::BTreeMap<String, Vec<&Trip>> = Default::default();
+            for &i in &idx {
+                let n = d.notes[i].as_ref();
+                let keys: Vec<String> = if by == "plan" {
+                    vec![match n.and_then(|n| n.plan) {
+                        Some(true) => "followed".into(),
+                        Some(false) => "not_followed".into(),
+                        None => "unmarked".into(),
+                    }]
+                } else {
+                    match n.map(|n| n.tags.clone()).filter(|t| !t.is_empty()) {
+                        Some(t) => t,
+                        None => vec!["(no tag)".into()],
+                    }
+                };
+                for k in keys {
+                    m.entry(k).or_default().push(&d.trips[i].1);
+                }
+            }
+            let groups: Vec<Value> = m
+                .into_iter()
+                .take(120)
+                .map(|(k, v)| {
+                    let mut g = summary_json(&v);
+                    g["group"] = json!(k);
+                    g
+                })
+                .collect();
+            return Ok(json!({"groups": groups, "total": summary_json(&refs)}));
+        }
         if let Some(by) = a.group_by {
             let rows: Vec<(i64, &Trip, &[&str])> = idx
                 .iter()
@@ -326,7 +496,7 @@ impl Runner<'_> {
     fn list(&self, a: ListArgs) -> Result<Value, String> {
         a.filter.check()?;
         let d = self.data;
-        let mut idx = d.select(&a.filter);
+        let mut idx = d.select_with(&a.filter, &a.note)?;
         let t = |i: &usize| &d.trips[*i].1;
         match a.sort.as_deref().unwrap_or("newest") {
             "oldest" => idx.sort_by_key(|i| t(i).closed_ms),
@@ -462,6 +632,30 @@ pub async fn trade_fills(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn note_filters() {
+        let n = Note {
+            text: "chased".into(),
+            tags: vec!["Chase".into()],
+            plan: Some(false),
+        };
+        let f = |v: Value| serde_json::from_value::<NoteFilter>(v).unwrap();
+        assert!(f(json!({"my_tag": "chase"})).matches(Some(&n)));
+        assert!(!f(json!({"my_tag": "fomo"})).matches(Some(&n)));
+        assert!(f(json!({"plan": "not_followed"})).matches(Some(&n)));
+        assert!(!f(json!({"plan": "followed"})).matches(Some(&n)));
+        assert!(f(json!({"plan": "unmarked"})).matches(None));
+        assert!(f(json!({"has_note": false})).matches(None));
+        assert!(!f(json!({"has_note": true})).matches(None));
+        assert!(f(json!({"plan": "maybe"})).check().is_err());
+        let mut v = json!({});
+        note_into(&mut v, &n);
+        assert_eq!(
+            v,
+            json!({"my_note": "chased", "my_tags": ["Chase"], "went_to_plan": false})
+        );
+    }
 
     #[test]
     fn labels_are_removed_from_fields_and_free_text() {

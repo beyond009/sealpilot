@@ -485,7 +485,13 @@ mod tests {
             (1, trip(5, Dir::Long, 5010, 60, -10.0)),
         ];
         let tags = vec![Vec::new(); trips.len()];
-        let data = Data { trips, tags, tz: 0 };
+        let notes = vec![None; trips.len()];
+        let data = Data {
+            trips,
+            tags,
+            notes,
+            tz: 0,
+        };
         let f = facts(&data, &RuleSettings::default());
         assert_eq!(f["trades"]["trades"], 5);
         assert_eq!(f["losing_trades_usd"]["count"], 3);
