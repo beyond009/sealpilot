@@ -41,6 +41,8 @@ let tripNotes: TripNote[] = TRIPS.slice(0, 40)
         : ["Clean retest of the range high, stop under the wick, took half at 2R.", ""][i % 2],
       tags: off ? (i % 2 ? ["addedLoser", "heldTooLong"] : ["chase", "fomo"]) : ["plan", "pullback"],
       plan: !off,
+      // A planned stop 1% away on the trades marked to plan, so the R figures show.
+      stop: off ? null : Number((t.dir === "long" ? t.entry_px * 0.99 : t.entry_px * 1.01).toPrecision(6)),
       updated_at: t.closed_ms + 3_600_000,
     };
   });
