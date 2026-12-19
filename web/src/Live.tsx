@@ -7,7 +7,8 @@ import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
 import { FlagGlyph } from "./RuleFlag";
 import { alertText } from "./alertText";
-import { Flash, Refreshing, useStaggerOnce } from "@sealpilot/ui";
+import { Flash, Refreshing, useActivity, useStaggerOnce } from "@sealpilot/ui";
+import { usePlugins } from "./plugins/host";
 import { ChartSkeleton, LiveSkeleton, LoadError } from "./loading";
 import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
@@ -36,7 +37,7 @@ const BANNERS_KEY = "sealpilot.liveBanners";
  * The live.banner slot. Its height is remembered for the tab: on the next visit that space is held for the first
  * seconds (while the banners fetch what they show), so a banner that comes back does not push the page down.
  */
-function LiveBanners() {
+function LiveBanners({ waiting = false }: { waiting?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [hold, setHold] = useState(() => Number(sessionStorage.getItem(BANNERS_KEY)) || 0);
   useEffect(() => {
@@ -61,7 +62,9 @@ function LiveBanners() {
     };
   }, []);
   return (
-    <div ref={box} className="live-banners" style={hold ? { minHeight: hold } : undefined}>
+    // While the page waits, the banners are mounted (so they fetch) but out of the flow: they appear together
+    // with the page instead of pushing its placeholder down.
+    <div ref={box} className={waiting ? "live-banners live-banners-wait" : "live-banners"} style={hold && !waiting ? { minHeight: hold } : undefined}>
       <Slot name="live.banner" className="plugin-banners" />
     </div>
   );
@@ -113,7 +116,21 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
     const id = setInterval(load, REFRESH_MS);
     return () => clearInterval(id);
   }, [round]);
-  const stagger = useStaggerOnce(!!v);
+  // The first view waits, briefly, for the requests the page's plugins started with it (a banner deciding whether
+  // to show): it then appears whole, rather than being pushed down a moment later. At most 2.5 s after /live;
+  // with an ordinary server that is a few tens of milliseconds.
+  const plugins = usePlugins();
+  const idle = useActivity() === 0;
+  const [revealed, setRevealed] = useState(false);
+  const arrived = useRef(0);
+  if (v !== undefined && !arrived.current) arrived.current = Date.now();
+  useEffect(() => {
+    if (revealed || v === undefined) return;
+    const left = Math.max(0, 2500 - (Date.now() - arrived.current));
+    const t = setTimeout(() => setRevealed(true), plugins.loaded && idle ? Math.min(80, left) : left);
+    return () => clearTimeout(t);
+  }, [revealed, v, plugins.loaded, idle]);
+  const stagger = useStaggerOnce(!!v && revealed);
   const label = (id: number) => accounts.find((a) => a.id === id)?.label ?? "";
   const posId = (p: { account: number; key: string; opened_ms: number }) => `${p.account}|${p.key}|${p.opened_ms}`;
   // Coming from an "opened" message: open that position's plan once it is on the page.
@@ -129,14 +146,14 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   }, [wanted, !v]);
 
   // A failed first load blanks nothing: it says so, with a retry. A failed refresh keeps the last view.
-  // The plugins' banners (ai.mind's "rough moment") are mounted with the skeleton already, so their own requests
-  // run alongside /live and they are in place when the page appears instead of pushing it down afterwards.
-  if (v === undefined)
-    return err ? (
+  // The plugins' banners (ai.mind's "rough moment") are mounted, hidden, with the skeleton already, so their own
+  // requests run alongside /live and they are in place when the page appears instead of pushing it down afterwards.
+  if (v === undefined || !revealed)
+    return err && v === undefined ? (
       <LoadError error={err} onRetry={() => setRound((n) => n + 1)} />
     ) : (
       <section className="log">
-        <LiveBanners key="banners" />
+        <LiveBanners key="banners" waiting />
         <LiveSkeleton />
       </section>
     );

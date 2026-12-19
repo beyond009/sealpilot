@@ -80,3 +80,4 @@ section:has(> .rules-loading) > .plugin-sections, section:has(> .sp-loading) > .
 .live-banners:not([style]):not(:has(.plugin-banners > *)) { display: none; }
 .live-banners .plugin-banners > * { animation: sp-fade 0.3s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .live-banners .plugin-banners > * { animation: none; } }
+.live-banners-wait { position: absolute; visibility: hidden; pointer-events: none; left: 0; right: 0; }

@@ -1,5 +1,3 @@
-import { activity } from "@sealpilot/ui";
-
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -10,12 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Every request is counted while in flight (the top-of-page bar on a page change reads the count). */
-export function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return activity.track(request<T>(method, path, body));
-}
-
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "same-origin",
