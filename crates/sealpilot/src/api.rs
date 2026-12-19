@@ -17,43 +17,101 @@ use std::sync::Arc;
 
 // ---------- accounts ----------
 
-/// id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at
-type AccountRow = (
-    i64,
-    String,
-    String,
-    String,
-    Option<i64>,
-    i64,
-    Option<i64>,
-    Option<String>,
-    i64,
-);
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: i64,
+    exchange: String,
+    label: String,
+    account_kind: String,
+    ip_restricted: Option<i64>,
+    created_at: i64,
+    last_sync_at: Option<i64>,
+    sync_error: Option<String>,
+    trades: i64,
+    key_state: String,
+    key_checked_at: Option<i64>,
+    key_problems: Option<String>,
+    key_error: Option<String>,
+    key_error_at: Option<i64>,
+}
 
+/// The accounts, without secrets. `key_check` (the last re-check of the key's permissions, see `keycheck`) is
+/// present once a re-check has run.
 pub async fn list_accounts(
     _: Authed,
     State(s): State<Arc<AppState>>,
 ) -> Result<Json<Value>, ApiError> {
     let rows: Vec<AccountRow> =
         sqlx::query_as("SELECT id, exchange, label, account_kind, ip_restricted, created_at, last_sync_at, sync_error,
-                (SELECT COUNT(*) FROM trips t WHERE t.account_id = accounts.id) FROM accounts ORDER BY id")
+                (SELECT COUNT(*) FROM trips t WHERE t.account_id = accounts.id) AS trades,
+                key_state, key_checked_at, key_problems, key_error, key_error_at
+                FROM accounts ORDER BY id")
             .fetch_all(&s.db)
             .await?;
     let sync = s.kernel.service::<dyn HistorySync>();
     let running = |id: i64| sync.as_ref().map(|h| h.running(id)).unwrap_or_default();
     Ok(Json(json!(rows
         .into_iter()
-        .filter(|r| r.3 != "pending")
-        .map(
-            |(id, ex, label, kind, ip, created, sync, sync_error, trades)| json!({
-                "id": id, "exchange": ex, "label": label, "account_kind": kind,
-                "ip_restricted": ip.map(|v| v != 0), "created_at": created, "last_sync_at": sync,
-                "sync_error": sync_error, "trades": trades,
-                "syncing": running(id).0,
-                "history_running": running(id).1,
-            })
-        )
+        .filter(|r| r.account_kind != "pending")
+        .map(|r| {
+            let mut v = json!({
+                "id": r.id, "exchange": r.exchange, "label": r.label, "account_kind": r.account_kind,
+                "ip_restricted": r.ip_restricted.map(|v| v != 0), "created_at": r.created_at,
+                "last_sync_at": r.last_sync_at, "sync_error": r.sync_error, "trades": r.trades,
+                "syncing": running(r.id).0,
+                "history_running": running(r.id).1,
+            });
+            if let Some(k) = crate::keycheck::api_view(
+                &r.key_state,
+                r.key_checked_at,
+                r.key_problems.as_deref(),
+                r.key_error.as_deref(),
+                r.key_error_at,
+            ) {
+                v["key_check"] = k;
+            }
+            v
+        })
         .collect::<Vec<_>>())))
+}
+
+/// `POST /api/accounts/{id}/key-check`: re-checks the key's permissions now (after any check in progress).
+/// Answers the outcome and the stored check; an exchange that does not answer is not an error.
+pub async fn key_check_now(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let outcome = crate::keycheck::check_now(&s, id).await.map_err(|e| {
+        tracing::warn!("key check: account {id}: {e}");
+        ApiError::internal()
+    })?;
+    if let crate::keycheck::Outcome::Skipped { reason } = &outcome {
+        return Err(match reason.as_str() {
+            "no_account" => ApiError::new(StatusCode::NOT_FOUND, "no such account"),
+            _ => ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the exchange's plugin is off; turn it on under Plugins",
+            ),
+        });
+    }
+    type K = (
+        String,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+    );
+    let (st, at, problems, error, error_at): K = sqlx::query_as(
+        "SELECT key_state, key_checked_at, key_problems, key_error, key_error_at FROM accounts WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
+    Ok(Json(json!({
+        "outcome": outcome,
+        "key_check": crate::keycheck::api_view(&st, at, problems.as_deref(), error.as_deref(), error_at),
+    })))
 }
 
 #[derive(Deserialize)]
