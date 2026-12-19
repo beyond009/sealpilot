@@ -33,6 +33,8 @@ pub struct RuleSettings {
     pub alert_lang: String,
     /// Also push every new, filled and cancelled order (not only rule alerts).
     pub push_orders: bool,
+    /// When a position opens, ask for its plan; when it closes, ask for a note (each with a link).
+    pub note_prompts: bool,
     /// Send a daily report at `report_at` (HH:MM, local to `tz_offset_min`).
     pub daily_report: bool,
     pub report_at: String,
@@ -90,6 +92,7 @@ impl Default for RuleSettings {
             tz_source: "default".into(),
             alert_lang: "en".into(),
             push_orders: false,
+            note_prompts: true,
             daily_report: true,
             report_at: "23:55".into(),
         }

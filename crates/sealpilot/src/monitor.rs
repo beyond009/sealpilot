@@ -23,6 +23,8 @@ const POLL: Duration = Duration::from_secs(60);
 const SETTLE: Duration = Duration::from_secs(3);
 /// A closed position whose result never shows up is recorded without one after this long.
 const RESULT_WAIT_MS: i64 = 30 * 60_000;
+/// A position seen within this long of its open time gets a plan prompt.
+const OPEN_PROMPT_MS: i64 = 10 * 60_000;
 
 #[derive(Default)]
 pub struct Monitor {
@@ -191,7 +193,31 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     // Forget trips of removed accounts.
     ls.trips.retain(|_, t| names.contains_key(&t.account));
     ls.pending.retain(|t| names.contains_key(&t.account));
+    let known: std::collections::HashSet<(String, i64)> = ls
+        .trips
+        .values()
+        .map(|t| (t.key.clone(), t.opened_ms))
+        .collect();
     let (mut alerts, closed) = evaluate(&mut ls, &snap, &rules, &names);
+    // Plan and note prompts go out after the rule alerts. A position first seen long after it was
+    // opened (a fresh install, a new account) gets no plan prompt.
+    let url = crate::journal::app_url(state).await;
+    let mut prompts: Vec<String> = Vec::new();
+    if rules.note_prompts {
+        for t in ls.trips.values() {
+            if !known.contains(&(t.key.clone(), t.opened_ms))
+                && t.first_seen - t.opened_ms <= OPEN_PROMPT_MS
+            {
+                let name = names.get(&t.account).map(String::as_str).unwrap_or("");
+                prompts.push(crate::journal::open_prompt(
+                    t,
+                    name,
+                    &rules.alert_lang,
+                    url.as_deref(),
+                ));
+            }
+        }
+    }
     crate::trial::record_cover(state, &closed).await;
     ls.pending.extend(closed);
     let pending = std::mem::take(&mut ls.pending);
@@ -202,6 +228,15 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         };
         match close_result(state, a, &t).await {
             Some(r) => {
+                if rules.note_prompts {
+                    prompts.push(crate::journal::close_prompt(
+                        &t,
+                        &a.label,
+                        Some(r.pnl),
+                        &rules.alert_lang,
+                        url.as_deref(),
+                    ));
+                }
                 alerts.extend(on_close(
                     &mut ls,
                     &t,
@@ -213,6 +248,15 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
                 resync.push(a.id);
             }
             None if now - t.closed_ms.unwrap_or(now) > RESULT_WAIT_MS => {
+                if rules.note_prompts {
+                    prompts.push(crate::journal::close_prompt(
+                        &t,
+                        &a.label,
+                        None,
+                        &rules.alert_lang,
+                        url.as_deref(),
+                    ));
+                }
                 alerts.extend(on_close(&mut ls, &t, None, false, &rules, &a.label))
             }
             None => ls.pending.push(t),
@@ -239,6 +283,9 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         streams,
     });
     send(state, &rules, alerts).await;
+    for p in prompts {
+        deliver(state, "SealPilot", &p).await;
+    }
     // A closed trade shows up in the history and dashboard after a sync.
     resync.sort_unstable();
     resync.dedup();

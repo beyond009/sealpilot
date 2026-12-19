@@ -173,6 +173,284 @@ pub async fn report_line(s: &AppState, today: &[(i64, String)], lang: &str) -> O
     })
 }
 
+// ---------- plans written while a position is open ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PositionPlan {
+    pub account_id: i64,
+    #[serde(default)]
+    pub inst: String,
+    pub base: String,
+    pub dir: String,
+    pub opened_ms: i64,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub stop: Option<f64>,
+    #[serde(default)]
+    pub target: Option<f64>,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+type PlanRow = (
+    i64,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    Option<f64>,
+    Option<f64>,
+    i64,
+);
+
+pub async fn plans(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> Result<Json<Vec<PositionPlan>>, ApiError> {
+    let rows: Vec<PlanRow> = sqlx::query_as(
+        "SELECT account_id, inst, base, dir, opened_ms, reason, stop, target, updated_at FROM position_plans ORDER BY opened_ms DESC",
+    )
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(
+                |(account_id, inst, base, dir, opened_ms, reason, stop, target, updated_at)| {
+                    PositionPlan {
+                        account_id,
+                        inst,
+                        base,
+                        dir,
+                        opened_ms,
+                        reason,
+                        stop,
+                        target,
+                        updated_at,
+                    }
+                },
+            )
+            .collect(),
+    ))
+}
+
+/// Save a position's plan; an empty one (no reason, stop or target) is removed.
+pub async fn put_plan(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(p): Json<PositionPlan>,
+) -> Result<Json<Option<PositionPlan>>, ApiError> {
+    if p.base.is_empty() || p.base.len() > 40 || !matches!(p.dir.as_str(), "long" | "short") {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad position"));
+    }
+    if p.reason.chars().count() > MAX_NOTE_CHARS {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!("a plan holds at most {MAX_NOTE_CHARS} characters"),
+        ));
+    }
+    let bad = |x: Option<f64>| x.is_some_and(|v| !v.is_finite() || v <= 0.0);
+    if bad(p.stop) || bad(p.target) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "stop and target are prices above zero",
+        ));
+    }
+    let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM accounts WHERE id = ?")
+        .bind(p.account_id)
+        .fetch_optional(&s.db)
+        .await?;
+    if exists.is_none() {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such account"));
+    }
+    let reason = p.reason.trim_end().to_string();
+    if reason.trim().is_empty() && p.stop.is_none() && p.target.is_none() {
+        sqlx::query("DELETE FROM position_plans WHERE account_id = ? AND base = ? AND dir = ? AND opened_ms = ?")
+            .bind(p.account_id)
+            .bind(&p.base)
+            .bind(&p.dir)
+            .bind(p.opened_ms)
+            .execute(&s.db)
+            .await?;
+        return Ok(Json(None));
+    }
+    let saved = PositionPlan {
+        reason,
+        updated_at: now_ms(),
+        ..p
+    };
+    sqlx::query(
+        "INSERT INTO position_plans (account_id, inst, base, dir, opened_ms, reason, stop, target, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (account_id, base, dir, opened_ms) DO UPDATE SET inst = excluded.inst, reason = excluded.reason,
+         stop = excluded.stop, target = excluded.target, updated_at = excluded.updated_at",
+    )
+    .bind(saved.account_id)
+    .bind(&saved.inst)
+    .bind(&saved.base)
+    .bind(&saved.dir)
+    .bind(saved.opened_ms)
+    .bind(&saved.reason)
+    .bind(saved.stop)
+    .bind(saved.target)
+    .bind(saved.updated_at)
+    .execute(&s.db)
+    .await?;
+    Ok(Json(Some(saved)))
+}
+
+// ---------- links in messages ----------
+
+#[derive(Deserialize)]
+pub struct AppUrl {
+    url: String,
+}
+
+/// The address the app is opened at, sent by the browser, so messages can link back to a trade.
+/// Only an https origin is kept (or localhost, for trying it out).
+pub fn clean_origin(url: &str) -> Option<String> {
+    let u = url.trim().trim_end_matches('/');
+    let rest = u.strip_prefix("https://").or_else(|| {
+        u.strip_prefix("http://")
+            .filter(|r| r.starts_with("localhost") || r.starts_with("127.0.0.1"))
+    })?;
+    let host_ok = !rest.is_empty()
+        && rest.len() <= 200
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
+    host_ok.then(|| u.to_string())
+}
+
+pub async fn put_app_url(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Json(a): Json<AppUrl>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let Some(url) = clean_origin(&a.url) else {
+        return Ok(Json(serde_json::json!({"kept": false})));
+    };
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('app_url', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .bind(&url)
+        .execute(&s.db)
+        .await?;
+    Ok(Json(serde_json::json!({"kept": true})))
+}
+
+pub async fn app_url(s: &AppState) -> Option<String> {
+    sqlx::query_scalar("SELECT value FROM settings WHERE key = 'app_url'")
+        .fetch_optional(&s.db)
+        .await
+        .ok()?
+}
+
+fn dir_word(dir: sealpilot_core::Dir, zh: bool) -> &'static str {
+    match (dir, zh) {
+        (sealpilot_core::Dir::Long, true) => "多单",
+        (sealpilot_core::Dir::Short, true) => "空单",
+        (sealpilot_core::Dir::Long, false) => "long",
+        (sealpilot_core::Dir::Short, false) => "short",
+    }
+}
+
+fn dir_slug(dir: sealpilot_core::Dir) -> &'static str {
+    match dir {
+        sealpilot_core::Dir::Long => "long",
+        sealpilot_core::Dir::Short => "short",
+    }
+}
+
+fn enc(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The message when a position opens: write the plan now.
+pub fn open_prompt(
+    t: &sealpilot_core::live::LiveTrip,
+    account: &str,
+    lang: &str,
+    url: Option<&str>,
+) -> String {
+    let zh = lang == "zh";
+    let link = url.map(|u| {
+        format!(
+            "{u}/#live/plan/{}/{}/{}/{}",
+            t.account,
+            enc(&t.base),
+            dir_slug(t.dir),
+            t.opened_ms
+        )
+    });
+    let head = if zh {
+        format!(
+            "{} {}开仓了（{account}）。趁现在写下计划：为什么进、止损在哪、目标在哪。",
+            t.base,
+            dir_word(t.dir, true)
+        )
+    } else {
+        format!("{} {} opened ({account}). Write the plan while it is fresh: why in, where the stop is, where the target is.", t.base, dir_word(t.dir, false))
+    };
+    match link {
+        Some(l) => format!("{head}\n{l}"),
+        None => head,
+    }
+}
+
+/// The message when a position closes: a line or two while it is fresh.
+pub fn close_prompt(
+    t: &sealpilot_core::live::LiveTrip,
+    account: &str,
+    pnl: Option<f64>,
+    lang: &str,
+    url: Option<&str>,
+) -> String {
+    let zh = lang == "zh";
+    let link = url.map(|u| {
+        format!(
+            "{u}/#trades/t/{}/{}/{}/{}",
+            t.account,
+            enc(&t.base),
+            dir_slug(t.dir),
+            t.opened_ms
+        )
+    });
+    let result = pnl.map(|p| format!("{}{:.2}", if p > 0.0 { "+" } else { "" }, p));
+    let head = match (zh, result) {
+        (true, Some(r)) => format!(
+            "{} {}已平仓（{account}），{r}。趁还记得，写两句笔记。",
+            t.base,
+            dir_word(t.dir, true)
+        ),
+        (true, None) => format!(
+            "{} {}已平仓（{account}）。趁还记得，写两句笔记。",
+            t.base,
+            dir_word(t.dir, true)
+        ),
+        (false, Some(r)) => format!(
+            "{} {} closed ({account}), {r}. A line or two of notes while you still remember.",
+            t.base,
+            dir_word(t.dir, false)
+        ),
+        (false, None) => format!(
+            "{} {} closed ({account}). A line or two of notes while you still remember.",
+            t.base,
+            dir_word(t.dir, false)
+        ),
+    };
+    match link {
+        Some(l) => format!("{head}\n{l}"),
+        None => head,
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct ObservedStop {
     pub account_id: i64,
@@ -307,6 +585,44 @@ pub async fn rename_tag(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompts_link_to_the_position() {
+        let t: sealpilot_core::live::LiveTrip = serde_json::from_value(serde_json::json!({
+            "key": "k", "account": 3, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "short", "first_seen": 1,
+            "opened_ms": 1700000000000i64, "entry": 100.0, "mark": 100.0, "qty": 1.0, "upl": 0.0, "notional": 100.0,
+            "last_qty": 1.0, "last_upl": 0.0, "max_qty": 1.0, "max_notional": 100.0, "stop_frac": 0.0, "stop_loss": 0.0,
+            "closed_ms": null
+        }))
+        .unwrap();
+        let o = open_prompt(&t, "main", "zh", Some("https://x.org"));
+        assert!(o.starts_with("BTC 空单开仓了（main）"), "{o}");
+        assert!(
+            o.ends_with("\nhttps://x.org/#live/plan/3/BTC/short/1700000000000"),
+            "{o}"
+        );
+        let c = close_prompt(&t, "main", Some(-12.345), "en", None);
+        assert_eq!(
+            c,
+            "BTC short closed (main), -12.35. A line or two of notes while you still remember."
+        );
+        assert_eq!(enc("1000 PEPE"), "1000%20PEPE");
+    }
+
+    #[test]
+    fn only_an_https_origin_is_kept() {
+        assert_eq!(
+            clean_origin("https://my.example.org/").as_deref(),
+            Some("https://my.example.org")
+        );
+        assert_eq!(
+            clean_origin("http://localhost:5173").as_deref(),
+            Some("http://localhost:5173")
+        );
+        assert!(clean_origin("http://my.example.org").is_none());
+        assert!(clean_origin("https://x.org/a?b").is_none());
+        assert!(clean_origin("javascript:alert(1)").is_none());
+    }
 
     #[test]
     fn tags_are_cleaned() {

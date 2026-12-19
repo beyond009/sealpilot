@@ -152,6 +152,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/trade/fills", get(history_api::trade_fills))
         .route("/trade/notes", get(journal::list).put(journal::put))
         .route("/trade/observed-stops", get(journal::observed_stops))
+        .route("/plans", get(journal::plans).put(journal::put_plan))
+        .route(
+            "/settings/app-url",
+            axum::routing::put(journal::put_app_url),
+        )
         .route(
             "/journal/tags",
             get(journal::get_tags).put(journal::put_tags),
@@ -1251,6 +1256,53 @@ mod tests {
         .await;
         assert_eq!(v[0]["stop_px"], 95.0);
         assert_eq!(v[0]["dir"], "long");
+        // A plan written while the position is open; an empty one is removed.
+        let plan = json!({"account_id": 1, "inst": "BTC-USDT-SWAP", "base": "BTC", "dir": "long", "opened_ms": 5, "reason": "range low", "stop": 95.0, "target": 120.0});
+        let (st, v, _) = call(&app, "PUT", "/api/plans", plan, Some(&c)).await;
+        assert_eq!((st, &v["stop"]), (StatusCode::OK, &json!(95.0)));
+        let (st, _, _) = call(
+            &app,
+            "PUT",
+            "/api/plans",
+            json!({"account_id": 1, "base": "BTC", "dir": "up", "opened_ms": 5}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (_, v, _) = call(&app, "GET", "/api/plans", json!({}), Some(&c)).await;
+        assert_eq!(v[0]["reason"], "range low");
+        call(
+            &app,
+            "PUT",
+            "/api/plans",
+            json!({"account_id": 1, "base": "BTC", "dir": "long", "opened_ms": 5, "reason": " "}),
+            Some(&c),
+        )
+        .await;
+        let (_, v, _) = call(&app, "GET", "/api/plans", json!({}), Some(&c)).await;
+        assert_eq!(v.as_array().unwrap().len(), 0);
+        // The app's address: only an https origin is kept.
+        let (_, v, _) = call(
+            &app,
+            "PUT",
+            "/api/settings/app-url",
+            json!({"url": "http://evil.example"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(v["kept"], false);
+        call(
+            &app,
+            "PUT",
+            "/api/settings/app-url",
+            json!({"url": "https://my.example.org/"}),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(
+            journal::app_url(&state).await.as_deref(),
+            Some("https://my.example.org")
+        );
         // Deleting the account deletes its notes.
         sqlx::query("DELETE FROM accounts WHERE id = 1")
             .execute(&state.db)

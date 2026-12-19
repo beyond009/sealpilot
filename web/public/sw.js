@@ -6,15 +6,26 @@ self.addEventListener("push", (event) => {
   } catch {
     if (event.data) data.body = event.data.text();
   }
-  event.waitUntil(self.registration.showNotification(data.title, { body: data.body, icon: "/icon-192.png", badge: "/icon-192.png", tag: undefined, renotify: false }));
+  // A link to this app in the text (a trade to write notes on, a position to plan) opens on click.
+  const link = (String(data.body).match(/https?:\/\/\S+/) || [])[0];
+  const url = link && link.startsWith(self.location.origin + "/") ? link : "/";
+  event.waitUntil(
+    self.registration.showNotification(data.title, { body: data.body, icon: "/icon-192.png", badge: "/icon-192.png", tag: undefined, renotify: false, data: { url } }),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const c of list) if ("focus" in c) return c.focus();
-      return self.clients.openWindow("/");
+      const url = (event.notification.data && event.notification.data.url) || "/";
+      for (const c of list) {
+        if ("focus" in c) {
+          if (url !== "/" && "navigate" in c) return c.navigate(url).then((w) => (w || c).focus());
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
     }),
   );
 });
