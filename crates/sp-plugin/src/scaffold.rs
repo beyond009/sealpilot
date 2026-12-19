@@ -6,11 +6,15 @@
 
 use crate::manifest::{self, Profile, WORLDS};
 use anyhow::{bail, ensure, Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Toolchain pinned in new projects.
 pub const PINNED_TOOLCHAIN: &str = "1.100.1";
 pub const SDK_VERSION: &str = "0.1";
+/// Where new projects take the guest SDK from (a git dependency; `Cargo.lock` pins the commit).
+pub const SDK_GIT: &str = "https://github.com/beyond009/sealpilot";
+/// esbuild version pinned in the client scaffold.
+pub const ESBUILD_VERSION: &str = "0.25.0";
 
 #[derive(Debug, Clone)]
 pub struct NewOptions {
@@ -22,6 +26,35 @@ pub struct NewOptions {
     pub license: String,
     pub repository: Option<String>,
     pub official: bool,
+    /// Take the guest SDK from a local checkout instead of [`SDK_GIT`]: the SealPilot repository root or its
+    /// `crates/plugin-guest`. For developing against unreleased SDK changes; not for published plugins.
+    pub sdk_path: Option<PathBuf>,
+}
+
+/// The guest SDK crate directory under `p`: `p` itself or `p/crates/plugin-guest`, as an absolute path.
+pub fn resolve_sdk_path(p: &Path) -> Result<PathBuf> {
+    let is_sdk = |d: &Path| {
+        std::fs::read_to_string(d.join("Cargo.toml"))
+            .ok()
+            .and_then(|t| t.parse::<toml::Table>().ok())
+            .and_then(|t| {
+                t.get("package")?
+                    .get("name")?
+                    .as_str()
+                    .map(|n| n == "sealpilot-plugin")
+            })
+            .unwrap_or(false)
+    };
+    for d in [p.to_path_buf(), p.join("crates").join("plugin-guest")] {
+        if is_sdk(&d) {
+            return d.canonicalize().with_context(|| d.display().to_string());
+        }
+    }
+    bail!(
+        "{} is not the guest SDK: expected the SealPilot repository or its crates/plugin-guest \
+         (a Cargo.toml with name = \"sealpilot-plugin\")",
+        p.display()
+    )
 }
 
 struct WorldTemplate {
@@ -161,6 +194,58 @@ fn render(t: &str, id: &str, short: &str, crate_name: &str) -> String {
         .replace("{{sdk}}", SDK_VERSION)
 }
 
+/// The client build script: one ES module in `dist/index.js`. React, `@sealpilot/ui` and
+/// `@sealpilot/plugin-client` are not bundled; they are read from the modules the sandbox runtime
+/// provides (`globalThis.__sealpilot.modules`), the same way `bundlePlugin` in
+/// `@sealpilot/plugin-client/vite` does it. A plain `--external` would leave bare imports that a
+/// sandboxed frame cannot resolve.
+const CLIENT_BUILD_MJS: &str = r#"// Builds dist/index.js for SealPilot's plugin sandbox. Run with `npm run build`
+// (sp-plugin build does it for you).
+import { build } from "esbuild";
+
+// Provided by the sandbox runtime; never bundled.
+const SHARED = [
+  "react",
+  "react/jsx-runtime",
+  "react/jsx-dev-runtime",
+  "react-dom",
+  "react-dom/client",
+  "@sealpilot/ui",
+  "@sealpilot/plugin-client",
+];
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+const shared = {
+  name: "sealpilot-shared",
+  setup(b) {
+    const filter = new RegExp(`^(${SHARED.map(escape).join("|")})$`);
+    b.onResolve({ filter }, (a) => ({ path: a.path, namespace: "sp-shared" }));
+    b.onLoad({ filter: /.*/, namespace: "sp-shared" }, (a) => ({
+      contents:
+        `var m = globalThis.__sealpilot && globalThis.__sealpilot.modules[${JSON.stringify(a.path)}];\n` +
+        `if (!m) throw new Error(${JSON.stringify("the sandbox runtime does not provide " + a.path)});\n` +
+        `module.exports = m;`,
+      loader: "js",
+    }));
+  },
+};
+
+await build({
+  entryPoints: ["index.tsx"],
+  outfile: "dist/index.js",
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  jsx: "automatic",
+  minify: true,
+  legalComments: "none",
+  define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [shared],
+  logLevel: "warning",
+});
+"#;
+
 /// Create the project; returns its directory.
 pub fn create(opts: &NewOptions) -> Result<PathBuf> {
     let profile = Profile {
@@ -189,6 +274,24 @@ pub fn create(opts: &NewOptions) -> Result<PathBuf> {
         "{} exists and is not empty",
         dir.display()
     );
+    let sdk_dep = match &opts.sdk_path {
+        None => format!(
+            "# The guest SDK. Cargo.lock pins the exact commit; CI builds with --locked.\n\
+             sealpilot-plugin = {{ git = \"{SDK_GIT}\" }}\n"
+        ),
+        Some(p) => {
+            let sdk = resolve_sdk_path(p)?;
+            let path = sdk.to_str().context("the SDK path is not UTF-8")?;
+            format!(
+                "# The guest SDK from a local checkout (sp-plugin new --sdk-path), for development only.\n\
+                 # The marketplace rebuilds from your repository alone: before publishing, switch to\n\
+                 #   sealpilot-plugin = {{ git = \"{SDK_GIT}\" }}\n\
+                 # and run `cargo update -p sealpilot-plugin`.\n\
+                 sealpilot-plugin = {{ path = {} }}\n",
+                toml::Value::String(path.to_string())
+            )
+        }
+    };
     let w = world_template(&opts.world);
     let r = |t: &str| render(t, id, &short, &crate_name);
 
@@ -249,9 +352,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# The guest SDK. Cargo.lock pins the exact commit; CI builds with --locked.
-sealpilot-plugin = { git = "https://github.com/beyond009/sealpilot" }
-serde = { version = "1", features = ["derive"] }
+{{sdk_dep}}serde = { version = "1", features = ["derive"] }
 
 [profile.release]
 opt-level = "s"
@@ -260,7 +361,8 @@ codegen-units = 1
 panic = "abort"
 strip = true
 debug = false
-"#);
+"#)
+    .replace("{{sdk_dep}}", &sdk_dep);
 
     let toolchain = r(r#"[toolchain]
 # Pinned for reproducible builds: the marketplace rebuilds with exactly this.
@@ -326,9 +428,12 @@ sp-plugin build .              # pinned toolchain, reproducible flags → target
 sp-plugin lint .               # manifest, permissions, licence, migrations, client bundle
 sp-plugin inspect target/sp-plugin/plugin.wasm --manifest plugin.toml
 sp-plugin pack . -o {id}-0.1.0.spx
+sp-plugin test {id}-0.1.0.spx  # hostile-behaviour suite and privacy probe (needs the `wasm` feature)
 ```
 
 `sp-plugin build` needs `rustup`{client_note}; without the `wasm` feature it also needs `wasm-tools`.
+{client_lock}
+The guest SDK (`sealpilot-plugin` in Cargo.toml) {sdk_note}
 
 ## Publish
 
@@ -349,6 +454,22 @@ README for every check.
             " (and `npm` for client/)"
         } else {
             ""
+        },
+        client_lock = if opts.client {
+            "\nThe first build runs `npm install` in client/ and creates `client/package-lock.json`. Commit it:\n\
+             later builds, and the marketplace, use `npm ci` with exactly those versions.\n"
+        } else {
+            ""
+        },
+        sdk_note = if opts.sdk_path.is_some() {
+            "comes from a local checkout. That is for development only: the\n\
+             marketplace rebuilds from your repository alone, so switch Cargo.toml back to the git\n\
+             dependency shown there and run `cargo update -p sealpilot-plugin` before publishing."
+        } else {
+            "comes from the SealPilot repository on GitHub, pinned by\n\
+             Cargo.lock. To develop against a local checkout, create the project with\n\
+             `sp-plugin new … --sdk-path <sealpilot checkout>`, or replace the dependency with\n\
+             `sealpilot-plugin = { path = \"<sealpilot checkout>/crates/plugin-guest\" }`."
         },
     );
 
@@ -385,14 +506,16 @@ README for every check.
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild index.tsx --bundle --format=esm --target=es2022 --outfile=dist/index.js --external:react --external:react/jsx-runtime --external:@sealpilot/ui --external:@sealpilot/plugin-client"
+    "build": "node build.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.25.0"
+    "esbuild": "{{esbuild}}"
   }
 }
-"#),
+"#)
+            .replace("{{esbuild}}", ESBUILD_VERSION),
         ));
+        files.push(("client/build.mjs".into(), CLIENT_BUILD_MJS.to_string()));
         files.push((
             "client/index.tsx".into(),
             r(r#"import { definePlugin } from "@sealpilot/plugin-client";

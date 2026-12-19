@@ -20,12 +20,18 @@ Requirements, all checked by CI:
 
 - `kind = "wasm"` and a `world`; only WASM plugins are listed.
 - An id outside the official prefixes (`sealpilot.` `exchange.` `llm.`
-  `notify.` `rules.` `ai.` `journal.` `kernel.`). Use your own namespace,
+  `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.`
+  `trial.` `bench.`). Use your own namespace,
   e.g. `yourname.heatmap`.
 - An OSI-approved licence (SPDX id) and a public repository.
 - `rust-toolchain.toml` with an exact version (`channel = "1.100.1"`) and a
   committed `Cargo.lock`. A `client/` needs `package.json`,
-  `package-lock.json` and a `build` script writing `client/dist/index.js`.
+  `package-lock.json` (the first `sp-plugin build` creates it; commit it) and
+  a `build` script writing `client/dist/index.js`.
+- Dependencies from crates.io or git, none on a local path outside the
+  repository: CI has only your repository. A project created with
+  `sp-plugin new --sdk-path` must switch the SDK back to the git dependency
+  (`sp-plugin lint` warns with `build/path-dependency`).
 - Two builds of the same commit give the same bytes.
 - Migrations only touch tables named `p_<id>__*` (dots and dashes become `_`).
 - The browser bundle has no `eval`, `new Function`, remote scripts or cookie access.
@@ -73,11 +79,14 @@ CI 会检查以下要求：
 
 - `kind = "wasm"` 并声明 `world`；市场只收录 WASM 插件。
 - id 不使用官方保留前缀（`sealpilot.` `exchange.` `llm.` `notify.` `rules.`
-  `ai.` `journal.` `kernel.`），请使用自己的命名空间，例如 `yourname.heatmap`。
+  `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.`），请使用自己的命名空间，例如 `yourname.heatmap`。
 - OSI 认可的开源许可证（SPDX 标识）和公开仓库。
 - `rust-toolchain.toml` 固定到具体版本（`channel = "1.100.1"`），并提交
-  `Cargo.lock`。有 `client/` 时需要 `package.json`、`package-lock.json` 和写出
-  `client/dist/index.js` 的 `build` 脚本。
+  `Cargo.lock`。有 `client/` 时需要 `package.json`、`package-lock.json`（第一次
+  `sp-plugin build` 会生成，请提交）和写出 `client/dist/index.js` 的 `build` 脚本。
+- 依赖来自 crates.io 或 git，不能指向仓库之外的本地路径：CI 只有你的仓库。
+  用 `sp-plugin new --sdk-path` 创建的项目，发布前要把 SDK 改回 git 依赖
+  （`sp-plugin lint` 会给出 `build/path-dependency` 警告）。
 - 同一提交构建两次，结果逐字节相同。
 - 迁移只能操作 `p_<id>__*` 表（点和短横线换成 `_`）。
 - 浏览器代码中没有 `eval`、`new Function`、远程脚本或 cookie 访问。
