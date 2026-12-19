@@ -1,0 +1,1214 @@
+{
+ "steps": [
+  {
+   "accounts": {
+    "1": {
+     "set": {
+      "balance": [
+       {
+        "totalEq": "5230.5"
+       }
+      ],
+      "bills": [
+       {
+        "balChg": "10.5",
+        "billId": "990001",
+        "fee": "-1.5",
+        "instType": "SWAP",
+        "pnl": "12",
+        "ts": "1773025200000",
+        "type": "2"
+       },
+       {
+        "balChg": "-0.8",
+        "billId": "990002",
+        "fee": "0",
+        "instType": "SWAP",
+        "pnl": "0",
+        "ts": "1773043200000",
+        "type": "8"
+       },
+       {
+        "balChg": "99",
+        "billId": "990003",
+        "fee": "0",
+        "instType": "SPOT",
+        "pnl": "99",
+        "ts": "1773046800000",
+        "type": "2"
+       }
+      ],
+      "orders_pending": [
+       {
+        "instId": "BTC-USDT-SWAP",
+        "ordId": "o131",
+        "ordType": "limit",
+        "posSide": "long",
+        "px": "97400",
+        "reduceOnly": "false",
+        "side": "buy",
+        "sz": "5"
+       }
+      ],
+      "positions": [
+       {
+        "avgPx": "98000",
+        "cTime": "1773070680000",
+        "closeOrderAlgo": [],
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "last": "97900",
+        "lever": "10",
+        "liqPx": "89000",
+        "markPx": "97900",
+        "mgnMode": "cross",
+        "notionalUsd": "9790",
+        "pos": "10",
+        "posSide": "long",
+        "upl": "-10"
+       }
+      ]
+     }
+    },
+    "2": {
+     "append": {
+      "income": [
+       {
+        "asset": "USDT",
+        "income": "-2.4",
+        "incomeType": "COMMISSION",
+        "symbol": "XRPUSDT",
+        "time": 1773064800000,
+        "tradeId": "3000286",
+        "tranId": 88000045
+       }
+      ],
+      "user_trades": [
+       {
+        "buyer": true,
+        "commission": "2.4",
+        "commissionAsset": "USDT",
+        "id": 3000286,
+        "maker": false,
+        "orderId": 7700026,
+        "positionSide": "BOTH",
+        "price": "2.4",
+        "qty": "2000",
+        "quoteQty": "4800",
+        "realizedPnl": "0",
+        "side": "BUY",
+        "symbol": "XRPUSDT",
+        "time": 1773064800000
+       }
+      ]
+     },
+     "set": {
+      "open_orders": [
+       {
+        "closePosition": true,
+        "orderId": 8800001,
+        "origQty": "0",
+        "positionSide": "BOTH",
+        "price": "0",
+        "reduceOnly": true,
+        "side": "SELL",
+        "stopPrice": "2.3",
+        "symbol": "XRPUSDT",
+        "type": "STOP_MARKET"
+       }
+      ],
+      "position_risk": [
+       {
+        "entryPrice": "2.4",
+        "leverage": "5",
+        "liquidationPrice": "1.9",
+        "markPrice": "2.41",
+        "notional": "4820",
+        "positionAmt": "2000",
+        "positionSide": "BOTH",
+        "symbol": "XRPUSDT",
+        "unRealizedProfit": "20"
+       }
+      ]
+     }
+    },
+    "3": {
+     "append": {
+      "income": [
+       {
+        "asset": "USDT",
+        "income": "-0.94",
+        "incomeType": "COMMISSION",
+        "symbol": "SOLUSDT",
+        "time": 1773062400000,
+        "tradeId": "3000308",
+        "tranId": 88000048
+       }
+      ],
+      "user_trades": [
+       {
+        "buyer": true,
+        "commission": "0.94",
+        "commissionAsset": "USDT",
+        "id": 3000308,
+        "maker": false,
+        "orderId": 7700028,
+        "positionSide": "LONG",
+        "price": "188",
+        "qty": "10",
+        "quoteQty": "1880",
+        "realizedPnl": "0",
+        "side": "BUY",
+        "symbol": "SOLUSDT",
+        "time": 1773062400000
+       }
+      ]
+     },
+     "set": {
+      "algo_orders": [
+       {
+        "algoId": 55001,
+        "closePosition": false,
+        "orderType": "STOP_MARKET",
+        "positionSide": "LONG",
+        "quantity": "10",
+        "side": "SELL",
+        "symbol": "SOLUSDT",
+        "triggerPrice": "185"
+       }
+      ],
+      "position_risk": [
+       {
+        "entryPrice": "188",
+        "leverage": "5",
+        "liquidationPrice": "150",
+        "markPrice": "189.5",
+        "notional": "1895",
+        "positionAmt": "10",
+        "positionSide": "LONG",
+        "symbol": "SOLUSDT",
+        "unRealizedProfit": "15"
+       }
+      ]
+     }
+    },
+    "4": {
+     "append": {
+      "executions": [
+       {
+        "execId": "e-solusdt-40195",
+        "execTime": "1773069000000",
+        "execType": "Trade",
+        "isMaker": false,
+        "symbol": "SOLUSDT"
+       }
+      ],
+      "transaction_log": [
+       {
+        "cashFlow": "0",
+        "category": "linear",
+        "change": "-2.85",
+        "currency": "USDT",
+        "fee": "2.85",
+        "funding": "",
+        "id": "tx-40195",
+        "orderId": "ord-40195",
+        "qty": "30",
+        "side": "Sell",
+        "size": "30",
+        "symbol": "SOLUSDT",
+        "tradeId": "e-solusdt-40195",
+        "tradePrice": "190",
+        "transactionTime": "1773069000000",
+        "type": "TRADE"
+       }
+      ]
+     },
+     "set": {
+      "positions": [
+       {
+        "avgPrice": "190",
+        "leverage": "10",
+        "liqPrice": "210",
+        "markPrice": "189.5",
+        "openTime": "1773069000000",
+        "positionIdx": 0,
+        "positionValue": "5685",
+        "settleCoin": "USDT",
+        "side": "Sell",
+        "size": "30",
+        "stopLoss": "195",
+        "symbol": "SOLUSDT",
+        "unrealisedPnl": "15"
+       }
+      ]
+     }
+    },
+    "6": {
+     "append": {
+      "fills": [
+       {
+        "closedPnl": "0",
+        "coin": "ETH",
+        "crossed": true,
+        "dir": "Open Short",
+        "fee": "2.31",
+        "feeToken": "USDC",
+        "hash": "0x00000000000000000000000000000000000000000000000000000000363d803b",
+        "liquidation": null,
+        "oid": 4400011,
+        "px": "3300",
+        "side": "A",
+        "startPosition": "0",
+        "sz": "2",
+        "tid": 910000187,
+        "time": 1773067800000
+       }
+      ]
+     },
+     "set": {
+      "clearinghouse": {
+       "assetPositions": [
+        {
+         "position": {
+          "coin": "ETH",
+          "entryPx": "3300",
+          "leverage": {
+           "type": "cross",
+           "value": 10
+          },
+          "liquidationPx": "3600",
+          "positionValue": "6580",
+          "szi": "-2",
+          "unrealizedPnl": "20"
+         }
+        }
+       ],
+       "marginSummary": {
+        "accountValue": "2400"
+       }
+      },
+      "open_orders": [
+       {
+        "coin": "ETH",
+        "isPositionTpsl": false,
+        "isTrigger": true,
+        "limitPx": "3360",
+        "oid": 66001,
+        "orderType": "Stop Market",
+        "reduceOnly": true,
+        "side": "B",
+        "sz": "1",
+        "triggerPx": "3350"
+       },
+       {
+        "coin": "ETH",
+        "isPositionTpsl": false,
+        "isTrigger": false,
+        "limitPx": "3200",
+        "oid": 66002,
+        "orderType": "Limit",
+        "reduceOnly": false,
+        "side": "B",
+        "sz": "0.5",
+        "triggerPx": "0"
+       }
+      ]
+     }
+    }
+   },
+   "clock": 1773070800000,
+   "name": "open-no-stop"
+  },
+  {
+   "accounts": {
+    "1": {
+     "set": {
+      "balance": [
+       {
+        "totalEq": "4800"
+       }
+      ],
+      "positions": [
+       {
+        "avgPx": "98000",
+        "cTime": "1773070680000",
+        "closeOrderAlgo": [],
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "last": "97800",
+        "lever": "10",
+        "liqPx": "89000",
+        "markPx": "97800",
+        "mgnMode": "cross",
+        "notionalUsd": "9780",
+        "pos": "10",
+        "posSide": "long",
+        "upl": "-20"
+       }
+      ]
+     }
+    },
+    "6": {
+     "set": {
+      "clearinghouse": {
+       "assetPositions": [
+        {
+         "position": {
+          "coin": "ETH",
+          "entryPx": "3300",
+          "leverage": {
+           "type": "cross",
+           "value": 10
+          },
+          "liquidationPx": "3600",
+          "positionValue": "6620",
+          "szi": "-2",
+          "unrealizedPnl": "-20"
+         }
+        }
+       ],
+       "marginSummary": {
+        "accountValue": "2400"
+       }
+      }
+     }
+    }
+   },
+   "clock": 1773071220000,
+   "name": "grace-passed",
+   "stream": [
+    {
+     "account": 4,
+     "raw": {
+      "data": [
+       {
+        "avgPrice": "",
+        "closedPnl": "0",
+        "createType": "CreateByUser",
+        "cumExecQty": "0",
+        "orderId": "by-live-1",
+        "orderStatus": "New",
+        "orderType": "Limit",
+        "price": "185",
+        "qty": "10",
+        "reduceOnly": true,
+        "side": "Buy",
+        "stopOrderType": "",
+        "symbol": "SOLUSDT",
+        "updatedTime": "1773071160000"
+       }
+      ],
+      "topic": "order"
+     }
+    },
+    {
+     "account": 4,
+     "raw": {
+      "data": [
+       {}
+      ],
+      "topic": "position"
+     }
+    }
+   ]
+  },
+  {
+   "accounts": {
+    "1": {
+     "set": {
+      "algo_pending": [
+       {
+        "algoId": "a-97000",
+        "closeFraction": "",
+        "instId": "BTC-USDT-SWAP",
+        "ordType": "conditional",
+        "posSide": "long",
+        "side": "sell",
+        "slTriggerPx": "97000",
+        "sz": "15"
+       }
+      ],
+      "orders_pending": [],
+      "positions": [
+       {
+        "avgPx": "97800",
+        "cTime": "1773070680000",
+        "closeOrderAlgo": [],
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "last": "97300",
+        "lever": "10",
+        "liqPx": "89000",
+        "markPx": "97300",
+        "mgnMode": "cross",
+        "notionalUsd": "14595",
+        "pos": "15",
+        "posSide": "long",
+        "upl": "-75"
+       }
+      ]
+     }
+    }
+   },
+   "clock": 1773071520000,
+   "name": "add-and-stop",
+   "stream": [
+    {
+     "account": 1,
+     "raw": {
+      "arg": {
+       "channel": "orders",
+       "instType": "SWAP"
+      },
+      "data": [
+       {
+        "accFillSz": "5",
+        "avgPx": "97400",
+        "category": "normal",
+        "instId": "BTC-USDT-SWAP",
+        "ordId": "o131",
+        "ordType": "limit",
+        "pnl": "0",
+        "px": "97400",
+        "reduceOnly": "false",
+        "side": "buy",
+        "state": "filled",
+        "sz": "5",
+        "uTime": "1773071460000"
+       }
+      ]
+     }
+    },
+    {
+     "account": 1,
+     "raw": {
+      "arg": {
+       "channel": "orders-algo"
+      },
+      "data": [
+       {
+        "algoId": "a-97000"
+       }
+      ]
+     }
+    },
+    {
+     "account": 2,
+     "raw": {
+      "E": 1773071490000,
+      "T": 1773071490000,
+      "e": "ORDER_TRADE_UPDATE",
+      "o": {
+       "R": true,
+       "S": "SELL",
+       "X": "NEW",
+       "ap": "0",
+       "c": "web_1",
+       "i": 8800002,
+       "o": "LIMIT",
+       "p": "2.5",
+       "q": "2000",
+       "rp": "0",
+       "s": "XRPUSDT",
+       "z": "0"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "accounts": {
+    "1": {
+     "set": {
+      "algo_pending": [
+       {
+        "algoId": "a-97500",
+        "closeFraction": "",
+        "instId": "BTC-USDT-SWAP",
+        "ordType": "conditional",
+        "posSide": "long",
+        "side": "sell",
+        "slTriggerPx": "97500",
+        "sz": "15"
+       }
+      ],
+      "positions": [
+       {
+        "avgPx": "97800",
+        "cTime": "1773070680000",
+        "closeOrderAlgo": [],
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "last": "97700",
+        "lever": "10",
+        "liqPx": "89000",
+        "markPx": "97700",
+        "mgnMode": "cross",
+        "notionalUsd": "14655",
+        "pos": "15",
+        "posSide": "long",
+        "upl": "-15"
+       }
+      ]
+     }
+    },
+    "4": {
+     "append": {
+      "closed_pnl": [
+       {
+        "closedPnl": "-161.9295",
+        "execType": "Trade",
+        "qty": "30",
+        "side": "Buy",
+        "symbol": "SOLUSDT",
+        "updatedTime": "1773072060000"
+       }
+      ],
+      "executions": [
+       {
+        "execId": "e-solusdt-40208",
+        "execTime": "1773072060000",
+        "execType": "Trade",
+        "isMaker": false,
+        "symbol": "SOLUSDT"
+       }
+      ],
+      "transaction_log": [
+       {
+        "cashFlow": "-159",
+        "category": "linear",
+        "change": "-161.9295",
+        "currency": "USDT",
+        "fee": "2.9295",
+        "funding": "",
+        "id": "tx-40208",
+        "orderId": "ord-40208",
+        "qty": "30",
+        "side": "Buy",
+        "size": "30",
+        "symbol": "SOLUSDT",
+        "tradeId": "e-solusdt-40208",
+        "tradePrice": "195.3",
+        "transactionTime": "1773072060000",
+        "type": "TRADE"
+       }
+      ]
+     },
+     "set": {
+      "positions": []
+     }
+    }
+   },
+   "clock": 1773072120000,
+   "name": "midnight-loss"
+  },
+  {
+   "accounts": {
+    "2": {
+     "append": {
+      "income": [
+       {
+        "asset": "USDT",
+        "income": "-2.4125",
+        "incomeType": "COMMISSION",
+        "symbol": "XRPUSDT",
+        "time": 1773071880000,
+        "tradeId": "3000297",
+        "tranId": 88000046
+       },
+       {
+        "asset": "USDT",
+        "income": "25",
+        "incomeType": "REALIZED_PNL",
+        "symbol": "XRPUSDT",
+        "time": 1773071880000,
+        "tradeId": "3000297",
+        "tranId": 88000047
+       }
+      ],
+      "user_trades": [
+       {
+        "buyer": false,
+        "commission": "2.4125",
+        "commissionAsset": "USDT",
+        "id": 3000297,
+        "maker": false,
+        "orderId": 7700027,
+        "positionSide": "BOTH",
+        "price": "2.4125",
+        "qty": "2000",
+        "quoteQty": "4825",
+        "realizedPnl": "25",
+        "side": "SELL",
+        "symbol": "XRPUSDT",
+        "time": 1773071880000
+       }
+      ]
+     },
+     "set": {
+      "open_orders": [],
+      "position_risk": []
+     }
+    },
+    "6": {
+     "append": {
+      "fills": [
+       {
+        "closedPnl": "-520",
+        "coin": "ETH",
+        "crossed": true,
+        "dir": "Close Short",
+        "fee": "2.492",
+        "feeToken": "USDC",
+        "hash": "0x00000000000000000000000000000000000000000000000000000000363d804c",
+        "liquidation": {
+         "liquidatedUser": "0x0000000000000000000000000000000000c0ffee",
+         "markPx": "3560",
+         "method": "market"
+        },
+        "oid": 4400012,
+        "px": "3560",
+        "side": "B",
+        "startPosition": "0",
+        "sz": "2",
+        "tid": 910000204,
+        "time": 1773072480000
+       }
+      ]
+     },
+     "set": {
+      "clearinghouse": {
+       "assetPositions": [],
+       "marginSummary": {
+        "accountValue": "1880"
+       }
+      },
+      "open_orders": []
+     }
+    }
+   },
+   "clock": 1773072600000,
+   "name": "liquidation",
+   "stream": [
+    {
+     "account": 6,
+     "raw": {
+      "channel": "user",
+      "data": {
+       "fills": [
+        {
+         "closedPnl": "-520",
+         "coin": "ETH",
+         "crossed": true,
+         "dir": "Close Short",
+         "fee": "2.492",
+         "feeToken": "USDC",
+         "hash": "0x00000000000000000000000000000000000000000000000000000000363d804c",
+         "liquidation": {
+          "liquidatedUser": "0x0000000000000000000000000000000000c0ffee",
+          "markPx": "3560",
+          "method": "market"
+         },
+         "oid": 4400012,
+         "px": "3560",
+         "side": "B",
+         "startPosition": "0",
+         "sz": "2",
+         "tid": 910000204,
+         "time": 1773072480000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "account": 6,
+     "raw": {
+      "channel": "user",
+      "data": {
+       "fills": [
+        {
+         "closedPnl": "-520",
+         "coin": "ETH",
+         "crossed": true,
+         "dir": "Close Short",
+         "fee": "2.492",
+         "feeToken": "USDC",
+         "hash": "0x00000000000000000000000000000000000000000000000000000000363d804c",
+         "liquidation": {
+          "liquidatedUser": "0x0000000000000000000000000000000000c0ffee",
+          "markPx": "3560",
+          "method": "market"
+         },
+         "oid": 4400012,
+         "px": "3560",
+         "side": "B",
+         "startPosition": "0",
+         "sz": "2",
+         "tid": 910000204,
+         "time": 1773072480000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "account": 1,
+     "raw": {
+      "arg": {
+       "channel": "liquidation-warning"
+      },
+      "data": [
+       {
+        "instId": "BTC-USDT-SWAP",
+        "liqPx": "89000",
+        "markPx": "97700"
+       }
+      ]
+     }
+    },
+    {
+     "account": 2,
+     "raw": {
+      "E": 1773072540000,
+      "e": "riskLevelChange",
+      "s": "MARGIN_CALL"
+     }
+    },
+    {
+     "account": 2,
+     "raw": {
+      "E": 1773072540000,
+      "e": "riskLevelChange",
+      "s": "NORMAL"
+     }
+    }
+   ]
+  },
+  {
+   "accounts": {
+    "5": {
+     "append": {
+      "account_book": [
+       {
+        "change": "-4.5",
+        "text": "DOGE_USDT",
+        "time": 1773073200.0,
+        "type": "fee"
+       }
+      ],
+      "my_trades": [
+       {
+        "contract": "DOGE_USDT",
+        "create_time": 1773073200.125,
+        "fee": "4.5",
+        "id": 61081,
+        "order_id": "61082",
+        "point_fee": "0",
+        "price": "0.3",
+        "role": "taker",
+        "size": 3000,
+        "text": "web",
+        "trade_id": "61081"
+       }
+      ]
+     },
+     "set": {
+      "positions": [
+       {
+        "contract": "DOGE_USDT",
+        "cross_leverage_limit": "10",
+        "entry_price": "0.3",
+        "leverage": "0",
+        "liq_price": "0.21",
+        "mark_price": "0.2995",
+        "mode": "single",
+        "open_time": 1773073200,
+        "size": 3000,
+        "unrealised_pnl": "-15",
+        "value": "8985"
+       }
+      ],
+      "price_orders": [
+       {
+        "id": 4401,
+        "initial": {
+         "close": true,
+         "contract": "DOGE_USDT",
+         "price": "0",
+         "size": 0
+        },
+        "order_type": "close-long-position",
+        "trigger": {
+         "price": "0.29",
+         "rule": 2
+        }
+       }
+      ]
+     }
+    }
+   },
+   "clock": 1773073500000,
+   "name": "rush-and-crowd",
+   "stream": [
+    {
+     "account": 5,
+     "raw": {
+      "channel": "futures.orders",
+      "event": "update",
+      "result": [
+       {
+        "contract": "DOGE_USDT",
+        "create_time_ms": 1773073200000,
+        "fill_price": "0.3",
+        "finish_as": "filled",
+        "id": 4402,
+        "is_liq": false,
+        "is_reduce_only": false,
+        "left": 0,
+        "price": "0",
+        "size": 3000,
+        "status": "finished",
+        "update_time": 1773073200000
+       }
+      ],
+      "time": 1773073200
+     }
+    }
+   ]
+  },
+  {
+   "accounts": {
+    "3": {
+     "append": {
+      "income": [
+       {
+        "asset": "USDT",
+        "income": "-0.9235",
+        "incomeType": "COMMISSION",
+        "symbol": "SOLUSDT",
+        "time": 1773077100000,
+        "tradeId": "3000319",
+        "tranId": 88000049
+       },
+       {
+        "asset": "USDT",
+        "income": "-33",
+        "incomeType": "REALIZED_PNL",
+        "symbol": "SOLUSDT",
+        "time": 1773077100000,
+        "tradeId": "3000319",
+        "tranId": 88000050
+       }
+      ],
+      "user_trades": [
+       {
+        "buyer": false,
+        "commission": "0.9235",
+        "commissionAsset": "USDT",
+        "id": 3000319,
+        "maker": false,
+        "orderId": 7700029,
+        "positionSide": "LONG",
+        "price": "184.7",
+        "qty": "10",
+        "quoteQty": "1847",
+        "realizedPnl": "-33",
+        "side": "SELL",
+        "symbol": "SOLUSDT",
+        "time": 1773077100000
+       }
+      ]
+     },
+     "set": {
+      "algo_orders": [],
+      "position_risk": []
+     }
+    },
+    "5": {
+     "set": {
+      "positions": [
+       {
+        "contract": "DOGE_USDT",
+        "cross_leverage_limit": "10",
+        "entry_price": "0.3",
+        "leverage": "0",
+        "liq_price": "0.21",
+        "mark_price": "0.296",
+        "mode": "single",
+        "open_time": 1773073200,
+        "size": 3000,
+        "unrealised_pnl": "-120",
+        "value": "8880"
+       }
+      ]
+     }
+    }
+   },
+   "clock": 1773077400000,
+   "name": "lang-zh",
+   "rules": {
+    "alert_lang": "zh",
+    "cooldown_after_win_min": 30,
+    "daily_loss_limit_usd": 150,
+    "daily_report": true,
+    "enabled": {
+     "add_loser": true,
+     "crowded": true,
+     "daily_limit": true,
+     "liquidation": true,
+     "long_hold": true,
+     "loss_cap": true,
+     "no_stop": true,
+     "off_list": true,
+     "open_risk": true,
+     "risk_cap": true,
+     "win_rush": true
+    },
+    "max_hold_hours": 48,
+    "max_loss_usd": 50,
+    "max_open_risk_mult": 3,
+    "max_same_direction": 2,
+    "no_stop_grace_min": 5,
+    "note_prompts": true,
+    "push_orders": true,
+    "remind_min": 60,
+    "report_at": "23:55",
+    "tz_name": "Asia/Shanghai",
+    "tz_offset_min": 0,
+    "tz_source": "manual",
+    "watchlist": [
+     "BTC",
+     "ETH",
+     "SOL",
+     "DOGE",
+     "PEPE"
+    ]
+   },
+   "stream": [
+    {
+     "account": 6,
+     "raw": {
+      "channel": "orderUpdates",
+      "data": [
+       {
+        "order": {
+         "coin": "ETH",
+         "limitPx": "3200",
+         "oid": 66002,
+         "origSz": "0.5",
+         "reduceOnly": false,
+         "side": "B",
+         "sz": "0.5"
+        },
+        "status": "canceled",
+        "statusTimestamp": 1773077340000
+       }
+      ]
+     }
+    },
+    {
+     "account": 3,
+     "raw": {
+      "E": 1773077340000,
+      "e": "listenKeyExpired"
+     }
+    }
+   ]
+  },
+  {
+   "accounts": {
+    "1": {
+     "set": {
+      "balance": [
+       {
+        "totalEq": "4950"
+       }
+      ],
+      "bills": [],
+      "positions": [
+       {
+        "avgPx": "97800",
+        "cTime": "1773070680000",
+        "closeOrderAlgo": [],
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "last": "98200",
+        "lever": "10",
+        "liqPx": "89000",
+        "markPx": "98200",
+        "mgnMode": "cross",
+        "notionalUsd": "14730",
+        "pos": "15",
+        "posSide": "long",
+        "upl": "60"
+       }
+      ]
+     }
+    },
+    "5": {
+     "set": {
+      "positions": [
+       {
+        "contract": "DOGE_USDT",
+        "cross_leverage_limit": "10",
+        "entry_price": "0.3",
+        "leverage": "0",
+        "liq_price": "0.21",
+        "mark_price": "0.2985",
+        "mode": "single",
+        "open_time": 1773073200,
+        "size": 3000,
+        "unrealised_pnl": "-45",
+        "value": "8955"
+       }
+      ]
+     }
+    }
+   },
+   "api": [
+    "/api/report"
+   ],
+   "clock": 1773244800000,
+   "name": "two-days-later"
+  },
+  {
+   "accounts": {
+    "1": {
+     "append": {
+      "fills_history": [
+       {
+        "billId": "900161",
+        "execType": "T",
+        "fee": "-4.9",
+        "feeCcy": "USDT",
+        "fillPnl": "0",
+        "fillPx": "98000",
+        "fillSz": "10",
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "ordId": "o130",
+        "posSide": "long",
+        "side": "buy",
+        "tradeId": "500069",
+        "ts": "1773070680000"
+       },
+       {
+        "billId": "900168",
+        "execType": "M",
+        "fee": "-0.974",
+        "feeCcy": "USDT",
+        "fillPnl": "0",
+        "fillPx": "97400",
+        "fillSz": "5",
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "ordId": "o131",
+        "posSide": "long",
+        "side": "buy",
+        "tradeId": "500072",
+        "ts": "1773071460000"
+       },
+       {
+        "billId": "900175",
+        "execType": "T",
+        "fee": "-7.395",
+        "feeCcy": "USDT",
+        "fillPnl": "120",
+        "fillPx": "98600",
+        "fillSz": "15",
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "ordId": "o132",
+        "posSide": "long",
+        "side": "sell",
+        "tradeId": "500075",
+        "ts": "1773251700000"
+       }
+      ],
+      "positions_history": [
+       {
+        "cTime": "1773070680000",
+        "ccy": "USDT",
+        "closeAvgPx": "98600",
+        "closeTotalPos": "15",
+        "direction": "long",
+        "fee": "-13.269",
+        "fundingFee": "-2.6",
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "lever": "10",
+        "liqPenalty": "0",
+        "mgnMode": "cross",
+        "openAvgPx": "97800",
+        "openMaxPos": "15",
+        "pnl": "120",
+        "posId": "7011",
+        "posSide": "long",
+        "realizedPnl": "104.131",
+        "type": "2",
+        "uTime": "1773251700200"
+       }
+      ]
+     },
+     "set": {
+      "algo_pending": [],
+      "balance": [
+       {
+        "totalEq": "5160"
+       }
+      ],
+      "positions": []
+     }
+    },
+    "5": {
+     "append": {
+      "my_trades": [
+       {
+        "contract": "DOGE_USDT",
+        "create_time": 1773250800.125,
+        "fee": "4.344",
+        "id": 61090,
+        "order_id": "61091",
+        "point_fee": "0",
+        "price": "0.2896",
+        "role": "taker",
+        "size": -3000,
+        "text": "web",
+        "trade_id": "61090"
+       }
+      ],
+      "position_close": [
+       {
+        "accum_size": "0",
+        "contract": "DOGE_USDT",
+        "first_open_time": 1773073200,
+        "long_price": "0.3",
+        "max_size": "3000",
+        "pnl": "-320.844",
+        "pnl_fee": "-8.844",
+        "pnl_fund": "0",
+        "pnl_pnl": "-312",
+        "short_price": "0.2896",
+        "side": "long",
+        "text": "web",
+        "time": 1773250800.5
+       }
+      ]
+     },
+     "set": {
+      "positions": [],
+      "price_orders": []
+     }
+    }
+   },
+   "api": [
+    "/api/report",
+    "/api/dashboard?tz=480"
+   ],
+   "clock": 1773252000000,
+   "name": "closes"
+  }
+ ]
+}

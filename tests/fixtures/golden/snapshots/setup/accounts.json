@@ -1,0 +1,80 @@
+[
+  {
+    "account_kind": "okx",
+    "created_at": 1773021600000,
+    "exchange": "okx",
+    "history_running": false,
+    "id": 1,
+    "ip_restricted": true,
+    "label": "OKX main",
+    "last_sync_at": 1773021600000,
+    "sync_error": null,
+    "syncing": false,
+    "trades": 10
+  },
+  {
+    "account_kind": "binance_pm",
+    "created_at": 1773021600000,
+    "exchange": "binance",
+    "history_running": false,
+    "id": 2,
+    "ip_restricted": true,
+    "label": "BN portfolio",
+    "last_sync_at": 1773021600000,
+    "sync_error": null,
+    "syncing": false,
+    "trades": 7
+  },
+  {
+    "account_kind": "binance_um",
+    "created_at": 1773021600000,
+    "exchange": "binance",
+    "history_running": false,
+    "id": 3,
+    "ip_restricted": false,
+    "label": "BN hedge",
+    "last_sync_at": 1773021600000,
+    "sync_error": null,
+    "syncing": false,
+    "trades": 5
+  },
+  {
+    "account_kind": "bybit",
+    "created_at": 1773021600000,
+    "exchange": "bybit",
+    "history_running": false,
+    "id": 4,
+    "ip_restricted": true,
+    "label": "Bybit UTA",
+    "last_sync_at": 1773021600000,
+    "sync_error": null,
+    "syncing": false,
+    "trades": 5
+  },
+  {
+    "account_kind": "gate",
+    "created_at": 1773021600000,
+    "exchange": "gate",
+    "history_running": false,
+    "id": 5,
+    "ip_restricted": false,
+    "label": "Gate perp",
+    "last_sync_at": 1773021600000,
+    "sync_error": null,
+    "syncing": false,
+    "trades": 4
+  },
+  {
+    "account_kind": "hyperliquid",
+    "created_at": 1773021600000,
+    "exchange": "hyperliquid",
+    "history_running": false,
+    "id": 6,
+    "ip_restricted": null,
+    "label": "HL wallet",
+    "last_sync_at": 1773021600000,
+    "sync_error": null,
+    "syncing": false,
+    "trades": 5
+  }
+]

@@ -1,0 +1,225 @@
+{
+  "fills": [
+    {
+      "fee": -0.975,
+      "inst": "BTC_USDT",
+      "maker": false,
+      "order_id": "61010",
+      "pos_side": "both",
+      "px": 97500,
+      "qty": 0.02,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "61009",
+      "ts": 1771398000125
+    },
+    {
+      "fee": -0.3936,
+      "inst": "BTC_USDT",
+      "maker": true,
+      "order_id": "61019",
+      "pos_side": "both",
+      "px": 98400,
+      "qty": 0.02,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "61018",
+      "ts": 1771444800125
+    },
+    {
+      "fee": -2.475,
+      "inst": "ETH_USDT",
+      "maker": false,
+      "order_id": "61028",
+      "pos_side": "both",
+      "px": 3300,
+      "qty": 1.5,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "61027",
+      "ts": 1771495200125
+    },
+    {
+      "fee": -2.52,
+      "inst": "ETH_USDT",
+      "maker": false,
+      "order_id": "61037",
+      "pos_side": "both",
+      "px": 3360,
+      "qty": 1.5,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "61036",
+      "ts": 1771538400125
+    },
+    {
+      "fee": -1.55,
+      "inst": "DOGE_USDT",
+      "maker": false,
+      "order_id": "61046",
+      "pos_side": "both",
+      "px": 0.31,
+      "qty": 10000,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "61045",
+      "ts": 1771646400125
+    },
+    {
+      "fee": -1.25,
+      "inst": "PEPE_USDT",
+      "maker": false,
+      "order_id": "61055",
+      "pos_side": "both",
+      "px": 0.0000125,
+      "qty": 200000000,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "61054",
+      "ts": 1772499600125
+    },
+    {
+      "fee": -0.24,
+      "inst": "PEPE_USDT",
+      "maker": true,
+      "order_id": "61064",
+      "pos_side": "both",
+      "px": 0.000012,
+      "qty": 100000000,
+      "realized": 0,
+      "side": "buy",
+      "trade_id": "61063",
+      "ts": 1772514000125
+    },
+    {
+      "fee": -1.785,
+      "inst": "PEPE_USDT",
+      "maker": false,
+      "order_id": "61073",
+      "pos_side": "both",
+      "px": 0.0000119,
+      "qty": 300000000,
+      "realized": 0,
+      "side": "sell",
+      "trade_id": "61072",
+      "ts": 1772560800125
+    }
+  ],
+  "income": [],
+  "trips": [
+    {
+      "key": "BTC_USDT:long:1771444800500",
+      "source": "gate",
+      "trip": {
+        "base": "BTC",
+        "carried": false,
+        "closed_ms": 1771444800500,
+        "dir": "long",
+        "entry_px": 97500,
+        "exit_px": 98400,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 0.5
+        },
+        "fee": -1.3686,
+        "funding": -0.22,
+        "gross": 18,
+        "inst": "BTC_USDT",
+        "key": "BTC_USDT:long:1771444800500",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 0.02,
+        "net": 16.4114,
+        "notional": 1950,
+        "opened_ms": 1771398000000
+      }
+    },
+    {
+      "key": "ETH_USDT:short:1771538400500",
+      "source": "gate",
+      "trip": {
+        "base": "ETH",
+        "carried": false,
+        "closed_ms": 1771538400500,
+        "dir": "short",
+        "entry_px": 3300,
+        "exit_px": 3360,
+        "facts": {
+          "adds": 0,
+          "adds_loser": 0,
+          "fills": 2,
+          "orders": 2,
+          "taker_share": 1
+        },
+        "fee": -4.995,
+        "funding": 0,
+        "gross": -90,
+        "inst": "ETH_USDT",
+        "key": "ETH_USDT:short:1771538400500",
+        "leverage": null,
+        "liquidated": true,
+        "max_qty": 1.5,
+        "net": -94.995,
+        "notional": 4950,
+        "opened_ms": 1771495200000
+      }
+    },
+    {
+      "key": "DOGE_USDT:long:1771646400500",
+      "source": "gate",
+      "trip": {
+        "base": "DOGE",
+        "carried": true,
+        "closed_ms": 1771646400500,
+        "dir": "long",
+        "entry_px": 0.2988,
+        "exit_px": 0.31,
+        "facts": null,
+        "fee": -1.55,
+        "funding": 0,
+        "gross": 12,
+        "inst": "DOGE_USDT",
+        "key": "DOGE_USDT:long:1771646400500",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 10000,
+        "net": 10.45,
+        "notional": 2988,
+        "opened_ms": 1771646400500
+      }
+    },
+    {
+      "key": "PEPE_USDT:long:1772560800500",
+      "source": "gate",
+      "trip": {
+        "base": "PEPE",
+        "carried": false,
+        "closed_ms": 1772560800500,
+        "dir": "long",
+        "entry_px": 0.000012333333,
+        "exit_px": 0.0000119,
+        "facts": {
+          "adds": 1,
+          "adds_loser": 1,
+          "fills": 3,
+          "orders": 3,
+          "taker_share": 0.833333333333
+        },
+        "fee": -3.275,
+        "funding": 0,
+        "gross": -130,
+        "inst": "PEPE_USDT",
+        "key": "PEPE_USDT:long:1772560800500",
+        "leverage": null,
+        "liquidated": false,
+        "max_qty": 300000000,
+        "net": -133.275,
+        "notional": 3699.9999,
+        "opened_ms": 1772499600000
+      }
+    }
+  ]
+}
