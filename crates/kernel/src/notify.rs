@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::ctx::{lock, Ctx};
 use crate::error::{KernelError, Result};
+use crate::kernel::Kernel;
 use crate::permissions::Permission;
 use crate::services::{Notification, NotifyChannel};
 
@@ -48,30 +49,42 @@ impl Notifier {
             w.push_back(now);
         }
         n.plugin = self.ctx.id().to_string();
-        let channels = k.services.all::<dyn NotifyChannel>();
-        if channels.is_empty() {
-            return Err(
-                KernelError::Unavailable("no notification channel is enabled".into()).into(),
-            );
-        }
         self.ctx.allow("notify:send");
-        let timeout = k.limits.listener_timeout;
-        let n = &n;
-        let results = join_all(channels.iter().map(|(name, ch)| async move {
-            let r = match tokio::time::timeout(timeout, ch.send(n)).await {
-                Ok(r) => r,
-                Err(_) => Err(KernelError::Timeout(format!("channel {name}")).into()),
-            };
-            (name.clone(), r)
-        }))
-        .await;
-        let mut report = NotifyReport::default();
-        for (name, r) in results {
-            match r {
-                Ok(()) => report.delivered.push(name),
-                Err(e) => report.failed.push((name, format!("{e:#}"))),
-            }
+        fan_out(&k, &n).await
+    }
+}
+
+/// Sends to every `NotifyChannel` provider at once, each under the listener timeout; one slow or failing
+/// channel never holds up or fails the others.
+pub(crate) async fn fan_out(k: &Kernel, n: &Notification) -> Result<NotifyReport> {
+    let channels = k.services.all::<dyn NotifyChannel>();
+    if channels.is_empty() {
+        return Err(KernelError::Unavailable("no notification channel is enabled".into()).into());
+    }
+    let timeout = k.limits.listener_timeout;
+    let results = join_all(channels.iter().map(|(name, ch)| async move {
+        let r = match tokio::time::timeout(timeout, ch.send(n)).await {
+            Ok(r) => r,
+            Err(_) => Err(KernelError::Timeout(format!("channel {name}")).into()),
+        };
+        (name.clone(), r)
+    }))
+    .await;
+    let mut report = NotifyReport::default();
+    for (name, r) in results {
+        match r {
+            Ok(()) => report.delivered.push(name),
+            Err(e) => report.failed.push((name, format!("{e:#}"))),
         }
-        Ok(report)
+    }
+    Ok(report)
+}
+
+impl Kernel {
+    /// Sends a notification from the app itself (rule alerts, reports) to every enabled channel. The app is not
+    /// a plugin: no permission check and no per-plugin rate limit; `plugin` is set to `sealpilot`.
+    pub async fn notify(&self, mut n: Notification) -> Result<NotifyReport> {
+        n.plugin = "sealpilot".to_string();
+        fan_out(self, &n).await
     }
 }

@@ -7,6 +7,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+pub mod adopt;
 mod audit;
 mod bus;
 mod ctx;
@@ -20,18 +21,23 @@ mod llm;
 mod manifest;
 mod notify;
 mod permissions;
+mod secret_use;
 mod services;
+mod smtp;
 mod storage;
 pub mod testing;
+mod transport;
 mod vault;
+mod webpush;
 
+pub use adopt::{Adopted, AdoptedChanged, AdoptedRow, SealOps, SealedRows};
 pub use audit::{Audit, AuditEntry};
 pub use bus::{Event, Next, Query, Step, Waterfall, WaterfallFn};
 pub use ctx::Ctx;
 pub use effects::{EffectId, Scope};
 pub use egress::{
     is_public_ip, EgressClient, EgressRequest, EgressResponse, Resolver, SecretPlacement,
-    SystemResolver,
+    SystemResolver, SECRET_PLACEHOLDER,
 };
 pub use error::{KernelError, Result};
 pub use http::{AllowAll, AuthCheck, DenyAll, HookLimits};
@@ -46,8 +52,13 @@ pub use manifest::{
 };
 pub use notify::{Notifier, NotifyReport};
 pub use permissions::{Grants, Permission, Risk, RouteKind, READ_OBJECTS, UI_SLOTS, WRITE_OBJECTS};
+pub use secret_use::HeldSecret;
 pub use services::{Notification, NotifyChannel, NotifyLevel, Service, ServiceInfo, DEFAULT_NAME};
+pub use smtp::{SmtpClient, SmtpRequest, Sourced};
 pub use storage::{check_sql, Kv, Migration, PluginDb, SqlMode};
+pub use transport::{
+    EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire, WireRequest,
+};
 pub use vault::{hmac_sha256, NoSecrets, SecretBackend, SecretBytes, SecretRef, VaultHandle};
 
 #[doc(hidden)]

@@ -164,6 +164,8 @@ pub struct Manifest {
     pub events: EventDecls,
     pub provides: Vec<ServiceDecl>,
     pub migrations: Option<String>,
+    /// `[storage] adopt`: app tables whose rows this plugin owns, read-only through [`crate::Ctx::adopted`].
+    pub adopt: Vec<String>,
     pub client_entry: Option<String>,
 }
 
@@ -269,7 +271,11 @@ struct RawProvides {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawStorage {
-    migrations: String,
+    #[serde(default)]
+    migrations: Option<String>,
+    /// Existing app tables whose rows this plugin owns (see `adopt.rs`).
+    #[serde(default)]
+    adopt: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -442,12 +448,22 @@ impl Manifest {
         }
 
         if let Some(st) = &raw.storage {
-            if st.migrations.contains("..") || st.migrations.starts_with('/') {
-                return Err(KernelError::InvalidManifest(
-                    "storage.migrations must be a relative path".into(),
-                ));
+            if let Some(m) = &st.migrations {
+                if m.contains("..") || m.starts_with('/') {
+                    return Err(KernelError::InvalidManifest(
+                        "storage.migrations must be a relative path".into(),
+                    ));
+                }
+            }
+            for t in &st.adopt {
+                crate::adopt::check_claim(&raw.id, t)
+                    .map_err(|e| KernelError::InvalidManifest(format!("storage.adopt: {e}")))?;
             }
         }
+        let (migrations, adopt) = match raw.storage {
+            Some(s) => (s.migrations, s.adopt),
+            None => (None, Vec::new()),
+        };
 
         Ok(Manifest {
             id: raw.id,
@@ -464,7 +480,8 @@ impl Manifest {
             llm,
             events,
             provides,
-            migrations: raw.storage.map(|s| s.migrations),
+            migrations,
+            adopt,
             client_entry: raw.client.map(|c| c.entry),
         })
     }

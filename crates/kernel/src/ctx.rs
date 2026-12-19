@@ -565,6 +565,16 @@ impl Ctx {
         LlmGateway::new(self.clone())
     }
 
+    /// Read-only access to this plugin's rows of an adopted app table (`[storage] adopt`).
+    pub fn adopted(&self, table: &str) -> Result<crate::adopt::Adopted> {
+        crate::adopt::Adopted::open(self, table)
+    }
+
+    /// SMTP submission with the egress rules (see [`crate::SmtpClient`]).
+    pub fn smtp(&self) -> crate::smtp::SmtpClient {
+        crate::smtp::SmtpClient::new(self.clone())
+    }
+
     /// Notifications to the owner.
     pub fn notify(&self) -> Notifier {
         Notifier::new(self.clone())

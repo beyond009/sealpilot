@@ -12,6 +12,7 @@ use zeroize::Zeroize;
 use crate::ctx::Ctx;
 use crate::error::{KernelError, Result};
 use crate::permissions::Permission;
+use crate::secret_use::HeldSecret;
 
 /// A handle on a secret: `<scope>/<path>`, such as `exchange/7/secret` or `llm/openai`.
 ///
@@ -97,6 +98,13 @@ pub trait SecretBackend: Send + Sync + 'static {
             "EIP-712 signing is not supported by this secret backend".into(),
         )
         .into())
+    }
+
+    /// Stores a secret the kernel created (the Web Push key). If one is already stored, the stored one is kept.
+    /// Backends that hold such secrets implement it; see [`crate::SealedRows`].
+    async fn store(&self, r: &SecretRef, secret: SecretBytes) -> Result<()> {
+        let _ = secret;
+        Err(KernelError::Unavailable(format!("this secret backend cannot store {r}")).into())
     }
 }
 
@@ -186,6 +194,35 @@ impl VaultHandle {
         self.ctx.allow("secrets:sign:exchange");
         Ok(sig)
     }
+
+    /// Hands a secret the plugin received (a token typed into a setup form) to the kernel. Attach it with
+    /// [`HeldSecret::secret_ref`]; only this plugin can, and only until the guard is dropped.
+    pub fn hold(&self, secret: impl Into<Vec<u8>>) -> HeldSecret {
+        HeldSecret::new(self.ctx.id(), secret.into())
+    }
+
+    /// The public half of a Web Push (VAPID) key, base64url, creating and storing the key on first use. `r` is a
+    /// secret this plugin may use (for `notify.webpush`, `adopted/settings/vapid`).
+    pub async fn webpush_public_key(&self, r: &SecretRef) -> Result<String> {
+        let k = self.ctx.kernel()?;
+        let (secret, label) = match crate::secret_use::load_for(&self.ctx, r).await {
+            Ok(s) => s,
+            Err(e) if is_missing(&e) => {
+                k.secrets.store(r, crate::webpush::generate()).await?;
+                crate::secret_use::load_for(&self.ctx, r).await?
+            }
+            Err(e) => return Err(e),
+        };
+        self.ctx.allow(&label);
+        crate::webpush::public_key(&secret)
+    }
+}
+
+fn is_missing(e: &anyhow::Error) -> bool {
+    matches!(
+        e.downcast_ref::<KernelError>(),
+        Some(KernelError::Unavailable(_))
+    )
 }
 
 #[cfg(test)]
