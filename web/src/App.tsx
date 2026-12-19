@@ -324,6 +324,17 @@ function Rules() {
     <section>
       <h2>{t("rulesTitle")}</h2>
       <p className="muted">{t("rulesIntro")}</p>
+      <button
+        type="button"
+        className="secondary coach-entry"
+        onClick={() => {
+          sessionStorage.setItem("sealpilot.aiTab", "rules");
+          window.location.hash = "ai";
+        }}
+      >
+        <IconSpark />
+        {t("aiCoachEntry")}
+      </button>
       <form className="stack" onSubmit={save}>
         <div className="card">
           <div className="toggles">

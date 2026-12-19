@@ -397,6 +397,7 @@ tr.detail-row:hover td, tr.detail-row td { background: var(--bg); }
 .trade-detail .review { display: flex; flex-direction: column; gap: 8px; }
 .trade-detail .review h4 { margin: 0; }
 .mcp { margin-top: 16px; }
+.coach-entry { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; width: auto; }
 .coach { display: flex; flex-direction: column; gap: 14px; }
 .coach-start p { margin: 0 0 6px; }
 .coach-start ul { margin: 0 0 12px; padding-left: 18px; }

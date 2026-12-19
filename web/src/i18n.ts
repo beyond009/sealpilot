@@ -549,6 +549,7 @@ const en = {
   aiCoachApplied: "Applied {n} changes to your rules.",
   aiCoachSeeRules: "See the rules page →",
   aiCoachNote: "Suggestions are about risk and discipline only, never about which way to trade.",
+  aiCoachEntry: "Let AI suggest rules from my trade history",
 };
 
 type Dict = typeof en;
@@ -1101,6 +1102,7 @@ const zh: Dict = {
   aiCoachApplied: "已把 {n} 项改动应用到你的规则。",
   aiCoachSeeRules: "去规则页查看 →",
   aiCoachNote: "建议只涉及风险和纪律，不会告诉你做多还是做空。",
+  aiCoachEntry: "让 AI 根据我的交易历史建议规则",
 };
 
 export type Lang = "en" | "zh";

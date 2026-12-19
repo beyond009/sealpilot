@@ -37,7 +37,12 @@ export function AiPage() {
   const [view, setView] = useAiView();
   const [tab, setTab] = useState<"ask" | "rules" | "settings" | null>(null);
   useEffect(() => {
-    if (view && tab === null) setTab(view.settings.enabled && view.settings.features.ask ? "ask" : "settings");
+    if (!view || tab !== null) return;
+    // Another page can ask for a tab (the rules page opens the coach).
+    const want = sessionStorage.getItem("sealpilot.aiTab");
+    sessionStorage.removeItem("sealpilot.aiTab");
+    if (want === "rules") setTab("rules");
+    else setTab(view.settings.enabled && view.settings.features.ask ? "ask" : "settings");
   }, [view, tab]);
   if (!view || !tab) return null;
   return (
