@@ -13,7 +13,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use rust_embed::RustEmbed;
-use sealpilot_kernel::{KernelError, Manifest, Permission, PluginStatus, Trust, TRADE_EVENTS};
+use sealpilot_kernel::{KernelError, Manifest, Permission, PluginStatus, Trust};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -40,7 +40,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/events", get(events))
         .route("/client-plugins", get(client_plugins))
         .route("/dev-mode", get(get_dev_mode).put(put_dev_mode))
-        .route("/plugins/{id}/rollback", post(rollback))
+        .route("/plugins/{id}/rollback", get(rollback_plan).post(rollback))
         // Signed packages and the marketplace.
         .route("/install/settings", get(install_settings))
         .route("/install/index-url", axum::routing::put(put_index_url))
@@ -495,31 +495,29 @@ async fn audit(
     Ok(Json(json!({"entries": rows, "since": since})))
 }
 
-/// Event types the browser may see: listened to by an enabled plugin with a browser part, and for trade events
-/// only if that plugin may read trades.
-fn browser_events(s: &AppState) -> BTreeSet<(String, u32)> {
+/// The enabled plugins with a browser part that may receive this event: the manifest listens to it and the
+/// plugin's grants cover it, with the kernel listeners' rule ([`Kernel::may_receive`]): trade events need
+/// `read:trades`, and a filtered grant receives only its accounts' events.
+///
+/// [`Kernel::may_receive`]: sealpilot_kernel::Kernel::may_receive
+fn audience(s: &AppState, ev: &sealpilot_kernel::TappedEvent) -> Vec<String> {
     let k = &s.kernel;
-    let mut out = BTreeSet::new();
-    for st in k.status().into_iter().filter(|p| p.enabled) {
-        let Some(m) = k.manifest(&st.id) else {
-            continue;
-        };
-        if bundle_url(s, m, st.trust).is_none() {
-            continue;
-        }
-        let trades = m.grants.allows_read("trades", None) || m.grants.trade_accounts().is_some();
-        for e in &m.events.listen {
-            if TRADE_EVENTS.contains(&e.name.as_str()) && !trades {
-                continue;
-            }
-            out.insert((e.name.clone(), e.version));
-        }
-    }
-    out
+    k.status()
+        .into_iter()
+        .filter(|st| st.enabled && k.may_receive(&st.id, ev))
+        .filter(|st| {
+            k.manifest(&st.id)
+                .is_some_and(|m| bundle_url(s, m, st.trust).is_some())
+        })
+        .map(|st| st.id)
+        .collect()
 }
 
-/// GET /api/kernel/events: server-sent events for browser plugins. Account labels are stripped from payloads;
-/// a heartbeat comment goes out every 15 s.
+/// GET /api/kernel/events: server-sent events for browser plugins. Each event carries `to`, the plugins that may
+/// receive it (see [`audience`]); the page's plugin host hands it to those plugins only, so a sandboxed plugin
+/// never sees an account its grants do not cover. One stream serves every plugin, so the page stays within the
+/// browser's per-origin connection limit. Account labels and account fields are stripped from payloads; a
+/// heartbeat comment goes out every 15 s.
 async fn events(
     _: Authed,
     State(s): State<Arc<AppState>>,
@@ -531,7 +529,9 @@ async fn events(
         async move {
             let ev = ev.ok()?;
             let s = weak.upgrade()?;
-            if !browser_events(&s).contains(&(ev.event.clone(), ev.version)) {
+            // Decided on the full payload, before the account fields are stripped.
+            let to = audience(&s, &ev);
+            if to.is_empty() {
                 return None;
             }
             let mut payload = ev.payload;
@@ -542,6 +542,7 @@ async fn events(
                 "seq": ev.seq,
                 "ts": crate::now_ms(),
                 "payload": payload,
+                "to": to,
             });
             Some(Ok(SseEvent::default().data(data.to_string())))
         }
@@ -649,7 +650,9 @@ fn install_error(e: super::install::InstallError) -> ApiError {
             details,
         } => {
             let status = match code {
-                "consent_required" | "same_version" | "id_taken" => StatusCode::CONFLICT,
+                "consent_required" | "same_version" | "id_taken" | "irreversible_migrations" => {
+                    StatusCode::CONFLICT
+                }
                 "fetch" => StatusCode::BAD_GATEWAY,
                 "expired" | "not_installed" | "no_previous" | "not_listed" => StatusCode::NOT_FOUND,
                 "attestation" | "signer" | "trust" | "manifest" | "register" => {
@@ -858,13 +861,34 @@ async fn market(_: Authed, State(s): State<Arc<AppState>>) -> Result<Json<Value>
     Ok(Json(v))
 }
 
-/// POST /api/kernel/plugins/<id>/rollback
-async fn rollback(
+/// GET /api/kernel/plugins/<id>/rollback: what going back does to the plugin's tables, for the dialog.
+async fn rollback_plan(
     _: Authed,
     State(s): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let entry = super::install::rollback(&s, &id)
+    let plan = super::install::rollback_plan(&s, &id)
+        .await
+        .map_err(install_error)?;
+    Ok(Json(json!(plan)))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RollbackBody {
+    /// The owner saw that some of the newer version's migrations cannot be undone, and goes back anyway.
+    keep_newer_tables: bool,
+}
+
+/// POST /api/kernel/plugins/<id>/rollback `{keep_newer_tables?}`
+async fn rollback(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Option<Json<RollbackBody>>,
+) -> Result<Json<Value>, ApiError> {
+    let keep = body.map(|b| b.0.keep_newer_tables).unwrap_or_default();
+    let entry = super::install::rollback(&s, &id, keep)
         .await
         .map_err(install_error)?;
     let plugin = one(&s, &id).await.map(|j| j.0).unwrap_or(Value::Null);

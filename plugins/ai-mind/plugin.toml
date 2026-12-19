@@ -8,12 +8,15 @@ default = "on"
 license = "MIT"
 
 [inject]
-optional = ["health"]
+# `health.link` and `locale` serve the iPhone Health card (set up / cut off the Shortcut, the app's address).
+optional = ["health", "health.link", "locale"]
 
 [permissions]
 # Check-ins against results need the trades, notes, tags and stops, and the rules (for the day's cut); the
-# calm-down chat uses the same history tools as ai.chat; iPhone Health is read when a provider runs.
+# calm-down chat uses the same history tools as ai.chat; iPhone Health is read when a provider runs. The
+# iPhone Health card sets up and cuts off the Shortcut's token (and may delete the days): `write:health`.
 read = ["trades", "notes", "tags", "plans", "rules", "alerts", "accounts", "health"]
+write = ["health"]
 llm = { use = true, purpose = { zh = "情绪上头时陪你冷静下来，并参考你自己的历史", en = "Help you calm down when trading gets to you, using your own history" } }
 routes = ["api"]
 ui = ["ai.tab", "live.banner", "settings.section"]

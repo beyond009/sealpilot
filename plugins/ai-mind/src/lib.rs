@@ -6,6 +6,9 @@
 //! - `PUT /api/p/ai.mind/checkin`: today's check-in (replaces an earlier one from today); emits
 //!   `checkin.saved@1`.
 //! - `POST /api/p/ai.mind/ask/stream` (and `/ask`): the calm-down chat, with the history tools.
+//! - `GET /api/p/ai.mind/health`, `POST /api/p/ai.mind/health/token`, `DELETE /api/p/ai.mind/health/token`
+//!   (`?data=1` also deletes the days): the iPhone Health card, through the kernel's `health` and
+//!   `health.link` services (`read:health`, `write:health`).
 //! - Service `checkins:mind` for `ai.chat` and `mcp.server` (`read:checkins`).
 //! - Storage: the app's `mind_checkins` table, adopted in place.
 //! - Browser part: the 心态 / State of mind tab, a calm-down banner on the Live page on rough days, and the
@@ -14,6 +17,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use axum::extract::Query;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -27,7 +31,10 @@ use sealpilot_ai_kit::Data;
 use sealpilot_core::history::local_day;
 use sealpilot_core::query::local_time;
 use sealpilot_kernel::events::CheckinSaved;
-use sealpilot_kernel::{BoxFuture, CheckinRecord, CheckinStore, Ctx, Manifest, Plugin, Result};
+use sealpilot_kernel::{
+    BoxFuture, CheckinRecord, CheckinStore, Ctx, HealthLink, HealthStore, Locale, Manifest, Plugin,
+    Result,
+};
 use serde_json::{json, Value};
 
 pub const ID: &str = "ai.mind";
@@ -52,6 +59,7 @@ impl Plugin for MindPlugin {
             let store: Arc<dyn CheckinStore> = Arc::new(Store { ctx: ctx.clone() });
             ctx.provide::<dyn CheckinStore>("mind", store.clone())?;
             let (c1, c2, c3, c4) = (ctx.clone(), ctx.clone(), ctx.clone(), ctx.clone());
+            let (h1, h2, h3) = (ctx.clone(), ctx.clone(), ctx.clone());
             let (s1, s2) = (store.clone(), store);
             ctx.route(
                 Router::new()
@@ -61,6 +69,27 @@ impl Plugin for MindPlugin {
                             let ctx = c1.clone();
                             async move { view(&ctx).await.unwrap_or_else(fail) }
                         }),
+                    )
+                    .route(
+                        "/health",
+                        get(move || {
+                            let ctx = h1.clone();
+                            async move { health_view(&ctx).await.unwrap_or_else(fail) }
+                        }),
+                    )
+                    .route(
+                        "/health/token",
+                        post(move || {
+                            let ctx = h2.clone();
+                            async move { health_token(&ctx).await.unwrap_or_else(fail) }
+                        })
+                        .delete(
+                            move |Query(q): Query<std::collections::HashMap<String, String>>| {
+                                let ctx = h3.clone();
+                                let wipe = q.get("data").is_some_and(|v| v == "1");
+                                async move { health_disconnect(&ctx, wipe).await.unwrap_or_else(fail) }
+                            },
+                        ),
                     )
                     .route(
                         "/checkin",
@@ -176,6 +205,73 @@ async fn view(ctx: &Ctx) -> anyhow::Result<Response> {
         "preset_tags": PRESET_TAGS,
     }))
     .into_response())
+}
+
+/// The `health.link` service, or a 503 when no health provider runs (or this plugin lacks the grant).
+fn health_link(ctx: &Ctx) -> anyhow::Result<Arc<dyn HealthLink>> {
+    ctx.get::<dyn HealthLink>().ok_or_else(|| {
+        sealpilot_kernel::KernelError::Unavailable("the iPhone Health plugin is turned off".into())
+            .into()
+    })
+}
+
+/// GET /health: the iPhone Health card. Days and the last send through `health` (`read:health`), whether
+/// the Shortcut is set up through `health.link` (`write:health`), and the app's address for the hook URL.
+async fn health_view(ctx: &Ctx) -> anyhow::Result<Response> {
+    let store = ctx.get::<dyn HealthStore>();
+    let days: Vec<Value> = match &store {
+        Some(h) => h.days(30).await?,
+        None => Vec::new(),
+    }
+    .into_iter()
+    .map(|d| {
+        let mut v = json!(d);
+        v["date"] = json!(day_string(d.day));
+        v
+    })
+    .collect();
+    let last = match &store {
+        Some(h) => h.last_send().await?,
+        None => None,
+    };
+    let link = match ctx.get::<dyn HealthLink>() {
+        Some(l) => l.state().await?,
+        None => Default::default(),
+    };
+    let app_url = match ctx.get::<dyn Locale>() {
+        Some(l) => l.app_url().await,
+        None => None,
+    };
+    Ok(Json(json!({
+        "token_set": link.token_set,
+        "token_created_at": link.created_at,
+        "last_at": last.as_ref().map(|l| l.at),
+        "last_raw": last.as_ref().and_then(|l| l.raw.clone()),
+        "last_parsed": last.and_then(|l| l.parsed),
+        "plugin_on": store.is_some(),
+        "days": days,
+        "app_url": app_url,
+    }))
+    .into_response())
+}
+
+/// POST /health/token: a new Shortcut token, replacing any old one. Shown once.
+async fn health_token(ctx: &Ctx) -> anyhow::Result<Response> {
+    let token = health_link(ctx)?.new_token().await?;
+    Ok(Json(json!({"token": token})).into_response())
+}
+
+/// DELETE /health/token: stop accepting sends; `wipe` also deletes the stored days.
+async fn health_disconnect(ctx: &Ctx, wipe: bool) -> anyhow::Result<Response> {
+    health_link(ctx)?.disconnect(wipe).await?;
+    Ok(Json(json!({"ok": true})).into_response())
+}
+
+/// `YYYY-MM-DD` of a day number (days since 1970-01-01).
+fn day_string(day: i64) -> String {
+    chrono::DateTime::from_timestamp(day * 86_400, 0)
+        .map(|d| d.format("%Y-%m-%d").to_string())
+        .unwrap_or_default()
 }
 
 /// PUT /checkin.

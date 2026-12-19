@@ -48,8 +48,16 @@ fn write(dir: &Path, rel: &str, content: impl AsRef<[u8]>) {
 
 /// A canonical `.spx` of the heatmap example, with this manifest and component.
 fn pack(manifest: &str, wasm: &str) -> Vec<u8> {
+    pack_with(manifest, wasm, &[])
+}
+
+/// [`pack`] with extra files (more migrations).
+fn pack_with(manifest: &str, wasm: &str, extra: &[(&str, &str)]) -> Vec<u8> {
     let t = tempfile::tempdir().unwrap();
     let d = t.path();
+    for (rel, text) in extra {
+        write(d, rel, text);
+    }
     write(d, "plugin.toml", manifest);
     write(d, "plugin.wasm", std::fs::read(fixture(wasm)).unwrap());
     write(d, "Cargo.toml", "[package]\nname = \"acme-heatmap\"\n");
@@ -1330,4 +1338,105 @@ async fn the_python_example_runs() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
+}
+
+/// Rolling back undoes the newer version's migrations with their down scripts; when one has none, the dialog's
+/// plan says so and the rollback needs the owner's go-ahead, and then nothing is undone.
+#[tokio::test]
+async fn rollback_undoes_newer_migrations_or_warns() {
+    let (app, state, _dir) = app().await;
+    let c = login(&app).await;
+    let sk = SecretKey::generate().unwrap();
+    trust(&state, &sk);
+    let install = |pkg: Vec<u8>| {
+        let (app, c, sig) = (app.clone(), c.clone(), sign_pkg(&sk, &pkg));
+        async move {
+            let (st, staged) = upload(&app, &c, &pkg, &sig).await;
+            assert_eq!(st, StatusCode::OK, "{staged}");
+            let (st, v) = confirm(&app, &c, &staged, staged["consent_required"].clone()).await;
+            assert_eq!(st, StatusCode::OK, "{v}");
+        }
+    };
+    install(pack(HEATMAP, "acme-stats.wasm")).await;
+    let reversible = [
+        (
+            "migrations/0002_notes.sql",
+            "CREATE TABLE p_acme_heatmap__notes (k TEXT PRIMARY KEY, v TEXT);\nALTER TABLE p_acme_heatmap__cells ADD COLUMN n INTEGER;\n",
+        ),
+        (
+            "migrations/0002_notes.down.sql",
+            "ALTER TABLE p_acme_heatmap__cells DROP COLUMN n;\nDROP TABLE p_acme_heatmap__notes;\n",
+        ),
+    ];
+    install(pack_with(
+        &version(HEATMAP, "1.1.0"),
+        "acme-stats.wasm",
+        &reversible,
+    ))
+    .await;
+    assert_eq!(tables(&state, "p_acme_heatmap__").await.len(), 2);
+
+    let (st, plan) = get(&app, &c, "/api/kernel/plugins/acme.heatmap/rollback").await;
+    assert_eq!(st, StatusCode::OK, "{plan}");
+    assert_eq!(plan["to"], "1.0.0");
+    assert_eq!(plan["keep_through"], 1);
+    assert_eq!(plan["revert"], json!([{"version": 2, "reversible": true}]));
+    assert_eq!(plan["irreversible"], json!([]));
+    let (st, v) = post(
+        &app,
+        &c,
+        "/api/kernel/plugins/acme.heatmap/rollback",
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["plugin"]["version"], "1.0.0");
+    assert_eq!(v["plugin"]["status"]["state"], "active", "{v}");
+    assert_eq!(
+        tables(&state, "p_acme_heatmap__").await,
+        vec!["p_acme_heatmap__cells".to_string()]
+    );
+    let applied: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM kernel_plugin_migrations WHERE plugin = 'acme.heatmap' ORDER BY version",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(applied, vec![1]);
+
+    // 1.2.0 adds a migration without a down script: the plan warns, and going back needs the go-ahead.
+    install(pack_with(
+        &version(HEATMAP, "1.2.0"),
+        "acme-stats.wasm",
+        &[(
+            "migrations/0002_more.sql",
+            "CREATE TABLE p_acme_heatmap__more (v TEXT);\n",
+        )],
+    ))
+    .await;
+    let (_, plan) = get(&app, &c, "/api/kernel/plugins/acme.heatmap/rollback").await;
+    assert_eq!(plan["to"], "1.0.0");
+    assert_eq!(plan["irreversible"], json!([2]), "{plan}");
+    let (st, v) = post(
+        &app,
+        &c,
+        "/api/kernel/plugins/acme.heatmap/rollback",
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["details"]["code"], "irreversible_migrations");
+    assert_eq!(v["details"]["details"]["irreversible"], json!([2]));
+    let (_, v) = get(&app, &c, "/api/kernel/plugins").await;
+    assert!(v.to_string().contains("1.2.0"), "nothing changed");
+    let (st, v) = post(
+        &app,
+        &c,
+        "/api/kernel/plugins/acme.heatmap/rollback",
+        json!({"keep_newer_tables": true}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["plugin"]["version"], "1.0.0");
+    assert_eq!(tables(&state, "p_acme_heatmap__").await.len(), 2, "kept");
 }

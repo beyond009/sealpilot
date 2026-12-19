@@ -29,6 +29,14 @@
 //! An upgrade replaces the running version (its data stays) and keeps the version before it on disk, so one
 //! click goes back. Only those two versions are kept. A rollback re-verifies the old package first.
 //!
+//! Migrations the newer version applied and the older one does not have are undone with their down scripts
+//! (`NNNN_name.down.sql`, kept by the kernel when each migration was applied), newest first, in one
+//! transaction, before the older version starts ([`sealpilot_kernel::Kernel::revert_migrations`]). If any of
+//! them has no down script, the rollback dialog says so ([`rollback_plan`]) and the rollback goes ahead only
+//! when the owner confirms keeping the newer tables (`keep_newer_tables`); nothing is undone then.
+//!
+//! The package cap is the marketplace CI's (16 MiB, [`spx::MAX_SPX_BYTES`]).
+//!
 //! # Marketplace
 //!
 //! `index.json` and `revoked.json` (each with a `.minisig`) are fetched from the configured index URL only when
@@ -1088,7 +1096,76 @@ async fn restore_revoked(s: &AppState, cached: &str) -> anyhow::Result<()> {
 }
 
 /// Rolls back to the previous version. Returns the new lock entry.
-pub async fn rollback(s: &AppState, id: &str) -> Result<Locked, InstallError> {
+/// What rolling back `id` does to its tables: the migrations above the older version's last one, and which of
+/// them cannot be undone.
+#[derive(Debug, Clone, Serialize)]
+pub struct RollbackPlan {
+    pub from: String,
+    pub to: String,
+    /// The older version's last migration; everything above it belongs to the newer version.
+    pub keep_through: i64,
+    /// Applied migrations of the newer version, oldest first.
+    pub revert: Vec<sealpilot_kernel::AppliedMigration>,
+    /// Those without a down script: they stay applied if the owner goes ahead.
+    pub irreversible: Vec<i64>,
+}
+
+async fn plan_for(s: &AppState, cur: &Locked, prev: &Locked) -> Result<RollbackPlan, InstallError> {
+    let files = read_installed_files(&s.plug.install, prev)
+        .map_err(|e| InstallError::stop("no_previous", format!("{e:#}")))?;
+    let m =
+        kernel_manifest(&files).map_err(|e| InstallError::stop("manifest", format!("{e:#}")))?;
+    let keep_through = super::wasm::migrations_of(&files, &m)
+        .map_err(|e| InstallError::stop("manifest", format!("{e:#}")))?
+        .last()
+        .map_or(0, |m| m.version);
+    let revert: Vec<_> = s
+        .kernel
+        .applied_migrations(&cur.id)
+        .await?
+        .into_iter()
+        .filter(|m| m.version > keep_through)
+        .collect();
+    let irreversible = revert
+        .iter()
+        .filter(|m| !m.reversible)
+        .map(|m| m.version)
+        .collect();
+    Ok(RollbackPlan {
+        from: cur.version.clone(),
+        to: prev.version.clone(),
+        keep_through,
+        revert,
+        irreversible,
+    })
+}
+
+/// The rollback dialog's facts: see [`RollbackPlan`].
+pub async fn rollback_plan(s: &AppState, id: &str) -> Result<RollbackPlan, InstallError> {
+    let inst = &s.plug.install;
+    let lockfile = inst.read_lock()?;
+    let cur = lockfile
+        .plugins
+        .iter()
+        .find(|p| p.id == id)
+        .cloned()
+        .ok_or_else(|| {
+            InstallError::stop("not_installed", format!("{id} is not an installed package"))
+        })?;
+    let prev = cur.previous.clone().ok_or_else(|| {
+        InstallError::stop("no_previous", "there is no previous version to go back to")
+    })?;
+    plan_for(s, &cur, &prev).await
+}
+
+/// Goes back to the version kept before the last upgrade. The newer version's migrations are undone with their
+/// down scripts; if any has none, `keep_newer_tables` must be set (the owner saw the warning) and nothing is
+/// undone.
+pub async fn rollback(
+    s: &AppState,
+    id: &str,
+    keep_newer_tables: bool,
+) -> Result<Locked, InstallError> {
     let inst = &s.plug.install;
     let _g = inst.ops.lock().await;
     let mut lockfile = inst.read_lock()?;
@@ -1121,11 +1198,39 @@ pub async fn rollback(s: &AppState, id: &str) -> Result<Locked, InstallError> {
     };
     let v = verify_bytes(s, &bytes, &sig, &expect).await?;
     let trust = trust_for(&v.signed_by, id);
+    let plan = plan_for(s, &cur, &prev).await?;
+    if !plan.irreversible.is_empty() && !keep_newer_tables {
+        return Err(InstallError::Stop {
+            code: "irreversible_migrations",
+            message: format!(
+                "version {} changed the plugin's tables in a way it cannot undo (migrations {}); \
+                 going back keeps those changes",
+                plan.from,
+                plan.irreversible
+                    .iter()
+                    .map(|v| format!("{v:04}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            details: serde_json::to_value(&plan).unwrap_or(Value::Null),
+        });
+    }
     let was_enabled = s
         .kernel
         .status()
         .into_iter()
         .any(|p| p.id == id && p.enabled);
+    if plan.irreversible.is_empty() && !plan.revert.is_empty() && s.kernel.manifest(id).is_some() {
+        s.kernel.disable(id).await?;
+        if let Err(e) = s.kernel.revert_migrations(id, plan.keep_through).await {
+            if was_enabled {
+                if let Err(e2) = s.kernel.enable(id).await {
+                    tracing::error!(plugin = %id, "did not start again: {e2:#}");
+                }
+            }
+            return Err(InstallError::stop("migrations", format!("{e:#}")));
+        }
+    }
     if s.kernel.manifest(id).is_some() {
         s.kernel.uninstall(id, false).await?;
         s.plug.wasm.forget(id);
