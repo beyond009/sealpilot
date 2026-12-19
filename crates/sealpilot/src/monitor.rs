@@ -199,6 +199,19 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         .map(|t| (t.key.clone(), t.opened_ms))
         .collect();
     let (mut alerts, closed) = evaluate(&mut ls, &snap, &rules, &names);
+    // "前车之鉴": positions that opened since the last check, judged against the history in the background.
+    let open_now: Vec<LiveTrip> = ls
+        .trips
+        .values()
+        .filter(|t| t.closed_ms.is_none())
+        .cloned()
+        .collect();
+    let opened: Vec<LiveTrip> = open_now
+        .iter()
+        .filter(|t| !known.contains(&(t.key.clone(), t.opened_ms)))
+        .cloned()
+        .collect();
+    crate::ai::precedent::on_open(state.clone(), opened, open_now, rules.clone());
     // Plan and note prompts go out after the rule alerts. A position first seen long after it was
     // opened (a fresh install, a new account) gets no plan prompt.
     let url = crate::journal::app_url(state).await;

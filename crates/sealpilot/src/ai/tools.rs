@@ -21,6 +21,8 @@ pub struct Note {
     pub stop: Option<f64>,
     /// No stop in the note: the first loss-side stop the monitor saw stands in, as on the trades page.
     pub stop_seen: Option<f64>,
+    /// Where `stop_seen` came from: the plan written while the position was open, or the monitor.
+    pub stop_seen_from: &'static str,
 }
 
 impl Note {
@@ -81,7 +83,7 @@ impl Data {
                 (None, Some(seen)) => {
                     planned_risk_into(&mut v, t, Some(seen));
                     if v.get("planned_stop").is_some() {
-                        v["planned_stop_source"] = json!("first stop the monitor saw");
+                        v["planned_stop_source"] = json!(n.stop_seen_from);
                     }
                 }
                 _ => {}
@@ -166,33 +168,47 @@ async fn load_notes(s: &AppState, trips: &[(i64, Trip)]) -> anyhow::Result<Vec<O
             plan: plan.map(|p| p != 0),
             stop,
             stop_seen: None,
+            stop_seen_from: "",
         };
         if n.written() {
             m.insert((a, k), n);
         }
     }
-    // Stops the monitor saw, matched to a trade the way the trades page does: same account, asset and
-    // direction, opened within 3 minutes (the closest wins).
+    // With no stop in the note, the stop in the plan written while the position was open, then the
+    // first stop the monitor saw, matched to a trade the way the trades page does: same account,
+    // asset and direction, opened within 3 minutes (the closest wins).
+    let planned: Vec<(i64, String, String, i64, f64)> = sqlx::query_as(
+        "SELECT account_id, base, dir, opened_ms, stop FROM position_plans WHERE stop > 0",
+    )
+    .fetch_all(&s.db)
+    .await?;
     let seen: Vec<(i64, String, String, i64, f64)> = sqlx::query_as(
         "SELECT account_id, base, dir, opened_ms, first_stop_px FROM trip_stop_cover WHERE first_stop_px IS NOT NULL",
     )
     .fetch_all(&s.db)
     .await?;
     const MATCH_MS: i64 = 3 * 60_000;
+    let closest = |rows: &[(i64, String, String, i64, f64)], a: i64, t: &Trip| {
+        let dir = dir_name(t.dir);
+        rows.iter()
+            .filter(|o| o.0 == a && o.1 == t.base && o.2 == dir)
+            .map(|o| ((o.3 - t.opened_ms).abs(), o.4))
+            .filter(|(d, _)| *d <= MATCH_MS)
+            .min_by_key(|(d, _)| *d)
+            .map(|(_, px)| px)
+    };
     Ok(trips
         .iter()
         .map(|(a, t)| {
             let mut n = m.remove(&(*a, t.key.clone()));
             if n.as_ref().is_none_or(|n| n.stop.is_none()) {
-                let dir = dir_name(t.dir);
-                let best = seen
-                    .iter()
-                    .filter(|o| o.0 == *a && o.1 == t.base && o.2 == dir)
-                    .map(|o| ((o.3 - t.opened_ms).abs(), o.4))
-                    .filter(|(d, _)| *d <= MATCH_MS)
-                    .min_by_key(|(d, _)| *d);
-                if let Some((_, px)) = best {
-                    n.get_or_insert_with(Note::default).stop_seen = Some(px);
+                let found = closest(&planned, *a, t)
+                    .map(|px| (px, "the plan written while the position was open"))
+                    .or_else(|| closest(&seen, *a, t).map(|px| (px, "first stop the monitor saw")));
+                if let Some((px, from)) = found {
+                    let n = n.get_or_insert_with(Note::default);
+                    n.stop_seen = Some(px);
+                    n.stop_seen_from = from;
                 }
             }
             n
@@ -716,6 +732,7 @@ mod tests {
             plan: Some(false),
             stop: None,
             stop_seen: None,
+            stop_seen_from: "",
         };
         let f = |v: Value| serde_json::from_value::<NoteFilter>(v).unwrap();
         assert!(f(json!({"my_tag": "chase"})).matches(Some(&n)));

@@ -188,7 +188,7 @@ export type LiveView = {
 export type AlertRow = { id: number; ts: number; rule: string; text: string; advice?: string | null };
 
 export type AiProtocol = "openai" | "anthropic" | "gemini";
-export type AiFeatures = { ask: boolean; rule_coach: boolean; trade_review: boolean; daily_note: boolean; weekly_review: boolean; alert_advice: boolean };
+export type AiFeatures = { ask: boolean; rule_coach: boolean; precedent: boolean; trade_review: boolean; daily_note: boolean; weekly_review: boolean; alert_advice: boolean };
 export type AiSettings = {
   enabled: boolean;
   preset: string;

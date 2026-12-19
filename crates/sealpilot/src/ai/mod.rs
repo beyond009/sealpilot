@@ -6,6 +6,7 @@
 
 pub(crate) mod coach;
 pub(crate) mod features;
+pub(crate) mod precedent;
 pub(crate) mod tools;
 
 pub use features::{
@@ -57,6 +58,8 @@ pub struct Features {
     pub alert_advice: bool,
     /// Suggest rule settings from the history, on request.
     pub rule_coach: bool,
+    /// When a position opens, how the most similar past trades went ("前车之鉴").
+    pub precedent: bool,
 }
 
 impl Default for AiSettings {
@@ -85,6 +88,7 @@ pub enum Feature {
     WeeklyReview,
     AlertAdvice,
     RuleCoach,
+    Precedent,
     Test,
 }
 
@@ -97,6 +101,7 @@ impl Feature {
             Feature::WeeklyReview => "weekly_review",
             Feature::AlertAdvice => "alert_advice",
             Feature::RuleCoach => "rule_coach",
+            Feature::Precedent => "precedent",
             Feature::Test => "test",
         }
     }
@@ -112,6 +117,7 @@ impl AiSettings {
                 Feature::WeeklyReview => self.features.weekly_review,
                 Feature::AlertAdvice => self.features.alert_advice,
                 Feature::RuleCoach => self.features.rule_coach,
+                Feature::Precedent => self.features.precedent,
                 Feature::Test => true,
             }
     }
