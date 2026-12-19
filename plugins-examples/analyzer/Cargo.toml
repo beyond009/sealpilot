@@ -1,0 +1,15 @@
+[package]
+name = "acme-stats"
+description = "Example SealPilot analyzer plugin: trade statistics with an HTTP route"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+sealpilot-plugin = { workspace = true }
+serde = { workspace = true }
