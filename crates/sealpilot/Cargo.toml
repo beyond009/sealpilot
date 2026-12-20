@@ -29,6 +29,8 @@ sealpilot-plugin-journal-notes = { path = "../../plugins/journal-notes" }
 sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
 sealpilot-plugin-exchange-all = { path = "../../plugins/exchange-all" }
+# Only for the `e2e-mock` feature below.
+sealpilot-plugin-exchange-common = { path = "../../plugins/exchange-common", optional = true }
 sealpilot-plugin-sync-history = { path = "../../plugins/sync-history" }
 sealpilot-plugin-import-csv = { path = "../../plugins/import-csv" }
 sealpilot-plugin-export-reports = { path = "../../plugins/export-reports" }
@@ -75,6 +77,11 @@ zstd = { version = "0.14", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 zeroize = "1"
+
+[features]
+# Test-only: lets the server e2e suite (web/e2e/server) point the Bybit adapter at its local mock exchange through
+# SEALPILOT_E2E_EXCHANGE_URL. Off by default and never on in release builds (release.yml, Dockerfile).
+e2e-mock = ["dep:sealpilot-plugin-exchange-common", "sealpilot-plugin-exchange-common/e2e-mock"]
 
 [dev-dependencies]
 web-push-native = "0.6"

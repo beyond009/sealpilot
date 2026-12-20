@@ -93,7 +93,8 @@ jobs:
       # The binary embeds web/dist: build the web app first.
       - run: npm run build
         working-directory: web
-      - run: cargo build -p sealpilot
+      # With the test-only mock exchange (web/e2e/server/bybit-mock.ts); release builds never turn it on.
+      - run: cargo build -p sealpilot --features e2e-mock
       - name: Playwright version
         id: pw
         working-directory: web
