@@ -97,7 +97,7 @@ page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">`
 | --- | --- |
 | `sealpilot-core` | Domain types, round trips, live tracking, history statistics, trial and benchmark scoring, report text. Pure, no I/O. Re-exports the rule engine. |
 | `sealpilot-rules` (`plugins/rules-core/engine`) | The rule checks, rule costs, rule settings and alert texts. Pure. |
-| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate, Bitget, Deribit and Hyperliquid: REST, private streams, history files. Requests are signed through a `Keys` trait, so a client never holds the secret. |
+| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate, Bitget, Deribit, Hyperliquid, Coinbase Advanced Trade and Kraken Futures: REST, private streams, history files. Requests are signed through a `Keys` trait (HMACs, ES256), so a client never holds the secret. |
 | `sealpilot-notify` | Message formatting and the channel clients the app uses today. |
 | `sealpilot-ai`, `sealpilot-ai-kit` | Model wire protocols (OpenAI-compatible, Anthropic, Gemini) and shared parts of the `ai.*` and `llm.*` plugins. |
 | `sealpilot-kernel` | The plugin kernel (above). |
@@ -283,10 +283,30 @@ trial period adds its own equity-floor alert.
   stop rules can flag them), and their trades are kept out of fills and trips; they still count in the day's
   realized result (`realized_since`), which the daily loss limit reads.
 - Hyperliquid: a wallet address only, no key.
+- Coinbase Advanced Trade (`exchange.coinbase`): US futures through the FCM (`/cfm/positions`; fixed-expiry and
+  perpetual-style `-CDE` contracts, sized by the product's `contract_size`), open orders, and fills of futures and
+  USD-quoted spot. A CDP key: its name and an EC (P-256) private key; every request carries a 2-minute JWT signed
+  ES256 by the kernel vault (`VaultHandle::sign_es256`), the WebSocket subscription a JWT without `uri`. The key
+  check reads `/key_permissions` and refuses `can_trade` or `can_transfer`. Fills carry no realized result, so the
+  adapter replays them at average cost (spot cannot go short: sells of coins bought before the replay are left out;
+  coin-quoted pairs, reversals and corrections are skipped) and keeps the replay in its key-value store
+  (`coinbase/book/<account>`); if the store lacks fills the replay handed over, it starts again from the first
+  fill. Funding of perpetual-style futures is not listed per payment by the API, so it is not imported.
+  International (INTX) perpetuals moved to a separate gateway in 2026 and are not read.
+- Kraken Futures (`exchange.kraken`): perpetual (`PF_`) and fixed-maturity (`FF_`) contracts: positions with the
+  ticker's mark price, stops, orders, equity (`flex.portfolioValue`), executions with Kraken's realized result and
+  fee (history API, `continuationToken`), funding and liquidation fees from the account log. Requests are signed
+  `Authent = base64(HMAC-SHA512(base64-decode(secret), SHA-256(postData + nonce + path)))`, path without
+  `/derivatives`, HMAC in the vault (`VaultHandle::sign_hmac_sha512_b64key`); the stream's challenge is signed the
+  same way. The key check reads `/api/auth/v1/api-keys/v3/check` and refuses any key whose general permission is
+  not `READ_ONLY` or whose transfer permission is not `NO_ACCESS`. Legacy inverse (`PI_`, `FI_`) markets and Kraken
+  spot are not read.
 
 Notes learned the hard way:
 - OKX blocks requests without a User-Agent (Cloudflare 1010); WebSocket port 8443 is being retired (use 443);
   algo-order channels live on `/ws/v5/business`.
+- Kraken's WebSocket v1 (`wss://futures.kraken.com/ws/v1`) is deprecated (works until 1 March 2027) and drops a
+  connection with no frame from the client for 60 s: the stream pings every 30 s (`WsConn::ping`).
 - Binance returns HTTP 451 to US IPs (Bybit, Gate and Hyperliquid refuse some locations too). PM conditional-order
   endpoints return 404 since 2026-04; use `/papi/v1/um/algo/openAlgoOrders`. Async downloads are rate-limited per
   month: request once, never retry blindly.

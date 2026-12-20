@@ -4355,6 +4355,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac 0.12.1",
+ "p256",
  "reqwest",
  "sealpilot-core",
  "serde",
@@ -4385,6 +4386,7 @@ dependencies = [
  "lettre",
  "libsqlite3-sys",
  "linkme",
+ "p256",
  "percent-encoding",
  "proptest",
  "rand 0.8.8",
@@ -4602,10 +4604,12 @@ dependencies = [
  "sealpilot-plugin-exchange-binance",
  "sealpilot-plugin-exchange-bitget",
  "sealpilot-plugin-exchange-bybit",
+ "sealpilot-plugin-exchange-coinbase",
  "sealpilot-plugin-exchange-common",
  "sealpilot-plugin-exchange-deribit",
  "sealpilot-plugin-exchange-gate",
  "sealpilot-plugin-exchange-hyperliquid",
+ "sealpilot-plugin-exchange-kraken",
  "sealpilot-plugin-exchange-okx",
 ]
 
@@ -4631,6 +4635,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealpilot-plugin-exchange-coinbase"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
 name = "sealpilot-plugin-exchange-common"
 version = "0.1.0"
 dependencies = [
@@ -4638,11 +4649,13 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "hex",
+ "p256",
  "sealpilot-core",
  "sealpilot-exchange",
  "sealpilot-kernel",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
 ]
@@ -4663,6 +4676,13 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-exchange-hyperliquid"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-kraken"
 version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-exchange-common",

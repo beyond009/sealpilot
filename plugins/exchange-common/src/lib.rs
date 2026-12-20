@@ -6,7 +6,11 @@
 //! - [`KernelTransport`]: HTTPS through `ctx.http()` and WebSocket through `ctx.ws()`, so every request passes
 //!   the kernel's egress checks (manifest hosts, public addresses, audit). The OKX passphrase is attached by
 //!   the kernel (`SecretPlacement::Header` / `WsConn::send_with_secret`), and so is Bitget's;
-//! - [`VaultKeys`]: HMACs from the vault (`secrets:sign:exchange`). The adapter holds the public API key only.
+//! - [`VaultKeys`]: HMACs and ES256 signatures from the vault (`secrets:sign:exchange`). The adapter holds the
+//!   public API key only.
+//!
+//! Coinbase fills carry no realized result: the adapter replays them ([`sealpilot_exchange::coinbase::Book`])
+//! and keeps the replay in the plugin's key-value store (`coinbase/book/<account>`).
 
 use std::sync::Arc;
 
@@ -33,6 +37,7 @@ use tokio::sync::mpsc;
 pub use sealpilot_exchange as exchange;
 pub use sealpilot_kernel as kernel;
 
+mod coinbase_book;
 mod history;
 
 const DAY: i64 = 86_400_000;
@@ -138,6 +143,10 @@ impl WsLink for KernelWs {
         self.0.pong(payload).await.map_err(kernel_err)
     }
 
+    async fn ping(&mut self, payload: Vec<u8>) -> std::result::Result<(), ExchangeError> {
+        self.0.ping(payload).await.map_err(kernel_err)
+    }
+
     async fn recv(&mut self) -> Option<std::result::Result<WsFrame, ExchangeError>> {
         Some(match self.0.recv().await? {
             Ok(WsMessage::Text(t)) => Ok(WsFrame::Text(t)),
@@ -191,6 +200,21 @@ impl Keys for VaultKeys {
             .sign_hmac_sha512(&SecretRef::exchange(self.account, "secret"), msg)
             .await
             .map(|s| s.to_vec())
+            .map_err(kernel_err)
+    }
+    async fn hmac_sha512_b64key(&self, msg: &[u8]) -> std::result::Result<Vec<u8>, ExchangeError> {
+        self.ctx
+            .vault()
+            .sign_hmac_sha512_b64key(&SecretRef::exchange(self.account, "secret"), msg)
+            .await
+            .map(|s| s.to_vec())
+            .map_err(kernel_err)
+    }
+    async fn es256(&self, msg: &[u8]) -> std::result::Result<[u8; 64], ExchangeError> {
+        self.ctx
+            .vault()
+            .sign_es256(&SecretRef::exchange(self.account, "secret"), msg)
+            .await
             .map_err(kernel_err)
     }
 }
@@ -292,6 +316,8 @@ pub struct Adapter {
     ctx: Ctx,
     exchange: Exchange,
     client: Client,
+    /// One replay of an account's Coinbase fills at a time.
+    book_lock: tokio::sync::Mutex<()>,
 }
 
 impl Adapter {
@@ -301,6 +327,7 @@ impl Adapter {
             ctx,
             exchange,
             client,
+            book_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -333,9 +360,11 @@ impl Adapter {
     }
 
     fn urls(&self, a: &ExchangeAccount) -> Vec<&'static str> {
-        use sealpilot_exchange::{bybit, deribit, gate, hyperliquid, stream};
+        use sealpilot_exchange::{bybit, coinbase, deribit, gate, hyperliquid, kraken, stream};
         match self.exchange {
             Exchange::Okx => vec![stream::OKX_PRIVATE, stream::OKX_BUSINESS],
+            Exchange::Coinbase => vec![coinbase::COINBASE_WS_USER],
+            Exchange::Kraken => vec![kraken::KRAKEN_WS],
             Exchange::Bybit => vec![bybit::BYBIT_PRIVATE],
             Exchange::Gate => vec![gate::GATE_WS],
             Exchange::Hyperliquid => vec![hyperliquid::HL_WS],
@@ -379,6 +408,8 @@ impl ExchangeAdapter for Adapter {
             Exchange::Gate => ex.gate_view(&k, a.id).await,
             Exchange::Hyperliquid => ex.hl_view(k.key(), a.id).await,
             Exchange::Binance => ex.binance_view(&k, Self::binance(a)?, a.id).await,
+            Exchange::Coinbase => ex.coinbase_view(&k, a.id).await,
+            Exchange::Kraken => ex.kraken_view(&k, a.id).await,
             Exchange::Bitget => ex.bitget_view(&k, Self::bitget(a)?, a.id).await,
             Exchange::Deribit => ex.deribit_view(&k, a.id).await,
         }
@@ -397,6 +428,11 @@ impl ExchangeAdapter for Adapter {
             Exchange::Binance => {
                 ex.binance_realized_since(&k, Self::binance(a)?, start_ms, now_ms)
                     .await
+            }
+            Exchange::Kraken => ex.kraken_realized_since(&k, start_ms).await,
+            Exchange::Coinbase => {
+                let book = coinbase_book::advance(self, a, &k, now_ms).await?;
+                return Ok(book.realized_since(start_ms));
             }
             Exchange::Bitget => {
                 ex.bitget_realized_since(&k, Self::bitget(a)?, start_ms, now_ms)
@@ -432,6 +468,11 @@ impl ExchangeAdapter for Adapter {
                 ex.binance_close_result(&k, Self::binance(a)?, inst, opened_ms, now_ms)
                     .await
             }
+            Exchange::Kraken => ex.kraken_close_result(&k, inst, opened_ms).await,
+            Exchange::Coinbase => {
+                let book = coinbase_book::advance(self, a, &k, now_ms).await?;
+                Ok(book.close_result(inst, opened_ms))
+            }
             Exchange::Bitget => {
                 ex.bitget_close_result(&k, Self::bitget(a)?, inst, dir_core(dir), opened_ms, now_ms)
                     .await
@@ -448,17 +489,26 @@ impl ExchangeAdapter for Adapter {
     async fn equity(&self, a: &ExchangeAccount) -> Result<Option<f64>> {
         if !matches!(
             self.exchange,
-            Exchange::Okx | Exchange::Bitget | Exchange::Deribit
+            Exchange::Okx
+                | Exchange::Bitget
+                | Exchange::Deribit
+                | Exchange::Coinbase
+                | Exchange::Kraken
         ) {
             return Ok(None);
         }
         let k = self.keys(a).await?;
         match self.exchange {
-            Exchange::Bitget => self.client.bitget_equity(&k, Self::bitget(a)?).await,
-            Exchange::Deribit => self.client.deribit_equity(&k).await,
-            _ => self.client.okx_equity(&k).await,
+            Exchange::Bitget => self
+                .client
+                .bitget_equity(&k, Self::bitget(a)?)
+                .await
+                .map(Some),
+            Exchange::Deribit => self.client.deribit_equity(&k).await.map(Some),
+            Exchange::Coinbase => self.client.coinbase_equity(&k).await,
+            Exchange::Kraken => self.client.kraken_equity(&k).await,
+            _ => self.client.okx_equity(&k).await.map(Some),
         }
-        .map(Some)
         .map_err(adapter_err)
     }
 
@@ -475,7 +525,9 @@ impl ExchangeAdapter for Adapter {
         index: usize,
         tx: mpsc::Sender<StreamEvent>,
     ) -> Result<()> {
-        use sealpilot_exchange::{bitget, bybit, deribit, gate, hyperliquid, stream};
+        use sealpilot_exchange::{
+            bitget, bybit, coinbase, deribit, gate, hyperliquid, kraken, stream,
+        };
         let url = *self
             .urls(a)
             .get(index)
@@ -496,6 +548,8 @@ impl ExchangeAdapter for Adapter {
             Exchange::Gate => gate::gate_stream(ex, url, &k, &etx).await,
             Exchange::Hyperliquid => hyperliquid::hl_stream(ex, url, k.key(), &etx).await,
             Exchange::Binance => stream::binance(ex, &k, Self::binance(a)?, &etx).await,
+            Exchange::Coinbase => coinbase::coinbase_stream(ex, url, &k, &etx).await,
+            Exchange::Kraken => kraken::kraken_stream(ex, url, &k, &etx).await,
             Exchange::Bitget => bitget::bitget_stream(ex, Self::bitget(a)?, &k, &etx).await,
             Exchange::Deribit => deribit::deribit_stream(ex, &k, &etx).await,
         };
@@ -564,6 +618,16 @@ impl ExchangeAdapter for Adapter {
                     .okx_trade_candles(venue, inst, base, from_ms, to_ms, now_ms)
                     .await
             }
+            Exchange::Coinbase if venue == "coinbase" => {
+                self.client
+                    .coinbase_trade_candles(inst, from_ms, to_ms, now_ms)
+                    .await
+            }
+            Exchange::Kraken if venue == "kraken" => {
+                self.client
+                    .kraken_trade_candles(inst, from_ms, to_ms, now_ms)
+                    .await
+            }
             Exchange::Bitget => {
                 self.client
                     .bitget_trade_candles(inst, base, from_ms, to_ms, now_ms)
@@ -630,3 +694,5 @@ pub fn plugin(manifest: &'static Manifest, exchange: Exchange) -> Box<dyn Plugin
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_coinbase_kraken;

@@ -429,10 +429,20 @@ th .sub { font-size: 11.5px; font-weight: 500; }
 .ex-mono { color: #fff; line-height: 1; letter-spacing: -0.02em; font-stretch: normal; }
 .ex-mono[data-ex="bitget"] { background: #2f7f8a; border-color: #2f7f8a; }
 .ex-mono[data-ex="deribit"] { background: #3d6656; border-color: #3d6656; }
+.ex-mono[data-ex="coinbase"] { background: #3d62c4; border-color: #3d62c4; }
+.ex-mono[data-ex="kraken"] { background: #6a58b8; border-color: #6a58b8; }
 @media (prefers-color-scheme: dark) {
   .ex-mono[data-ex="bitget"] { background: #2a6670; border-color: #357a85; }
   .ex-mono[data-ex="deribit"] { background: #34574a; border-color: #44705f; }
+  .ex-mono[data-ex="coinbase"] { background: #3655a8; border-color: #4767bd; }
+  .ex-mono[data-ex="kraken"] { background: #5a4b9c; border-color: #6c5db3; }
 }
+/* The Coinbase private key: a PEM block pasted whole. */
+textarea.key-pem { width: 100%; box-sizing: border-box; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px; resize: vertical; min-height: 96px; transition: border-color 0.12s, box-shadow 0.12s; }
+@media (prefers-color-scheme: dark) { textarea.key-pem { background: #0d141d; } }
+textarea.key-pem::placeholder { color: var(--faint); }
+textarea.key-pem:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 
 /* =================== Night-watch log =================== */
 h1, h2, h3 { font-stretch: var(--cond); }

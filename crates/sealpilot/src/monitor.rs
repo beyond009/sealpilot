@@ -54,10 +54,18 @@ struct Acc {
 }
 
 async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
-    let rows: Vec<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid', 'bitget', 'bitget_uta', 'deribit') ORDER BY id")
-            .fetch_all(&state.db)
-            .await?;
+    // The kinds the monitor watches are the kinds that have history (one list, in sync.history). They are
+    // constants, so they go into the query as literals.
+    let kinds = sealpilot_plugin_sync_history::SYNCED_KINDS
+        .iter()
+        .map(|k| format!("'{k}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(&format!(
+        "SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ({kinds}) ORDER BY id"
+    ))
+    .fetch_all(&state.db)
+    .await?;
     Ok(rows
         .into_iter()
         .map(|(id, label, kind, exchange)| Acc {

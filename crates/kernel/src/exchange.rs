@@ -1,7 +1,7 @@
 //! The `ExchangeAdapter` service (RFC 0001 §7, kind `exchange`) and the wire types it speaks.
 //!
 //! `exchange.*` plugins provide one adapter each, named after the exchange (`okx`, `binance`, `bybit`, `gate`,
-//! `hyperliquid`, `bitget`, `deribit`). The live monitor and `sync.history` find the adapter for an account by its `exchange`
+//! `hyperliquid`, `bitget`, `deribit`, `coinbase`, `kraken`). The live monitor and `sync.history` find the adapter for an account by its `exchange`
 //! column. An adapter reads only: there is no order API, here or anywhere in the kernel.
 //!
 //! Adapters never hold an API secret. They sign through the vault (`secrets:sign:exchange`) with
@@ -26,10 +26,10 @@ use crate::services::Service;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExchangeAccount {
     pub id: i64,
-    /// `okx`, `binance`, `bybit`, `gate`, `hyperliquid`, `bitget`, `deribit`.
+    /// `okx`, `binance`, `bybit`, `gate`, `hyperliquid`, `bitget`, `deribit`, `coinbase`, `kraken`.
     pub exchange: String,
     /// The account kind found when the key was checked: `okx`, `binance_pm`, `binance_um`, `binance_spot`,
-    /// `bybit`, `gate`, `hyperliquid`, `bitget` (classic), `bitget_uta` (unified trading account), `deribit`.
+    /// `bybit`, `gate`, `hyperliquid`, `bitget` (classic), `bitget_uta` (unified trading account), `deribit`, `coinbase`, `kraken`.
     pub kind: String,
 }
 
@@ -229,7 +229,7 @@ pub struct HistoryBatch {
 /// Public candles around a trade (market data, no keys), for the trade chart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Candles {
-    /// The source exchange (`binance`, `okx`, `bitget`, `deribit`).
+    /// The source exchange (`binance`, `okx`, `bitget`, `deribit`, `coinbase`, `kraken`).
     pub source: String,
     /// The instrument as the source names it.
     pub inst: String,

@@ -59,7 +59,7 @@ the base asset (BTC, ETH, …).
 | `log(...values)` | function | Debug output, shown when you test the rule. Not sent anywhere. `console.log` does the same. |
 
 **Account**: `{ id, label, exchange }`. `exchange` is one of `okx`, `binance_pm`, `binance_um`, `bybit`,
-`gate`, `hyperliquid`, `bitget`, `bitget_uta`, `deribit`.
+`gate`, `hyperliquid`, `bitget`, `bitget_uta`, `deribit`, `coinbase`, `kraken`.
 
 **Position**:
 

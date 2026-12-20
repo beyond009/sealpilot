@@ -110,6 +110,9 @@ impl WsLink for FakeWs {
     async fn pong(&mut self, _payload: Vec<u8>) -> Result<(), ExchangeError> {
         Ok(())
     }
+    async fn ping(&mut self, _payload: Vec<u8>) -> Result<(), ExchangeError> {
+        Ok(())
+    }
     async fn recv(&mut self) -> Option<Result<WsFrame, ExchangeError>> {
         self.queue.pop_front().map(|t| Ok(WsFrame::Text(t)))
     }

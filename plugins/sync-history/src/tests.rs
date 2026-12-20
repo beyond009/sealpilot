@@ -338,3 +338,14 @@ fn bitget_and_deribit_sources() {
     assert_eq!(source_of("bitget_uta"), "fills");
     assert_eq!(source_of("deribit"), "fills");
 }
+
+#[test]
+fn coinbase_and_kraken_rebuild_from_fills() {
+    use crate::{source_of, SYNCED_KINDS};
+    for k in ["coinbase", "kraken"] {
+        assert!(SYNCED_KINDS.contains(&k), "{k}");
+        assert_eq!(source_of(k), "fills");
+    }
+    // Accounts made by a file import are never synced (and so never watched by the monitor either).
+    assert!(!SYNCED_KINDS.contains(&"manual"));
+}

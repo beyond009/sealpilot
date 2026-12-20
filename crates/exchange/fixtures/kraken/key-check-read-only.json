@@ -1,0 +1,9 @@
+{
+  "apiKey": "Gom9BsP75m41c9fuY6oJk/unMWaDZjYIcTP4/5kqPvtzdbj5JU5/Fyeb",
+  "accountUid": "e258dba9-4dd4-4da5-bfef-75beb91c098e",
+  "iiban": null,
+  "createdAt": "2019-08-24T14:15:22Z",
+  "permissions": {"general": "READ_ONLY", "transfer": "NO_ACCESS"},
+  "allowedCidrBlock": null,
+  "allowedCidrBlocks": ["203.0.113.0/24"]
+}

@@ -133,7 +133,7 @@ pub async fn add_account(
     let ex = Exchange::parse(&b.exchange).ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
-            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget or deribit",
+            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget, deribit, coinbase or kraken",
         )
     })?;
     let label = b.label.trim();

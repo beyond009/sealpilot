@@ -1,0 +1,4 @@
+{"channel": "user", "client_id": "", "timestamp": "2023-07-11T13:00:00Z", "sequence_num": 0,
+ "events": [{"type": "snapshot", "orders": [
+   {"order_id": "0000-000000-000001", "cumulative_quantity": "0", "leaves_quantity": "5", "avg_price": "0", "status": "OPEN",
+    "product_id": "BIT-28JUL23-CDE", "product_type": "FUTURE", "order_side": "SELL", "order_type": "STOP_LIMIT", "limit_price": "28900", "stop_price": "29000"}]}]}

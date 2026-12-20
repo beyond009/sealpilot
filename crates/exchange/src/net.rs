@@ -87,6 +87,8 @@ pub trait WsLink: Send {
     /// Sends `template` with [`PASSPHRASE`] replaced by the account passphrase.
     async fn send_login(&mut self, template: String, keys: &dyn Keys) -> Result<(), ExchangeError>;
     async fn pong(&mut self, payload: Vec<u8>) -> Result<(), ExchangeError>;
+    /// Sends a ping frame (keep-alive for servers that want the client to ping).
+    async fn ping(&mut self, payload: Vec<u8>) -> Result<(), ExchangeError>;
     /// The next frame; `None` when the connection closed.
     async fn recv(&mut self) -> Option<Result<WsFrame, ExchangeError>>;
 }
@@ -113,6 +115,16 @@ pub trait Keys: Send + Sync {
     fn key(&self) -> &str;
     async fn hmac_sha256(&self, msg: &[u8]) -> Result<[u8; 32], ExchangeError>;
     async fn hmac_sha512(&self, msg: &[u8]) -> Result<Vec<u8>, ExchangeError>;
+    /// HMAC-SHA512 keyed by the base64-decoded secret (Kraken).
+    async fn hmac_sha512_b64key(&self, msg: &[u8]) -> Result<Vec<u8>, ExchangeError> {
+        let _ = msg;
+        Err(ExchangeError::Missing("base64-keyed HMAC signing"))
+    }
+    /// ES256 (ECDSA P-256, SHA-256) with the PEM private key: the 64-byte `r‖s` of a JWT (Coinbase CDP keys).
+    async fn es256(&self, msg: &[u8]) -> Result<[u8; 64], ExchangeError> {
+        let _ = msg;
+        Err(ExchangeError::Missing("ES256 signing"))
+    }
     /// The passphrase, for transports that attach it themselves ([`DirectTransport`]).
     fn local_passphrase(&self) -> Option<String> {
         None
@@ -142,6 +154,22 @@ impl Keys for LocalKeys {
     async fn hmac_sha512(&self, msg: &[u8]) -> Result<Vec<u8>, ExchangeError> {
         let mut m = Hmac::<Sha512>::new_from_slice(self.creds.secret.as_bytes())
             .map_err(|_| ExchangeError::Missing("secret"))?;
+        m.update(msg);
+        Ok(m.finalize().into_bytes().to_vec())
+    }
+    async fn hmac_sha512_b64key(&self, msg: &[u8]) -> Result<Vec<u8>, ExchangeError> {
+        use base64::Engine;
+        let text: String = self
+            .creds
+            .secret
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .map_err(|_| ExchangeError::Missing("secret"))?;
+        let mut m =
+            Hmac::<Sha512>::new_from_slice(&key).map_err(|_| ExchangeError::Missing("secret"))?;
         m.update(msg);
         Ok(m.finalize().into_bytes().to_vec())
     }
@@ -239,6 +267,9 @@ impl WsLink for DirectWs {
     }
     async fn pong(&mut self, payload: Vec<u8>) -> Result<(), ExchangeError> {
         self.0.send(Ws::Pong(payload.into())).await.map_err(ws_err)
+    }
+    async fn ping(&mut self, payload: Vec<u8>) -> Result<(), ExchangeError> {
+        self.0.send(Ws::Ping(payload.into())).await.map_err(ws_err)
     }
     async fn recv(&mut self) -> Option<Result<WsFrame, ExchangeError>> {
         let m = self.0.next().await?;

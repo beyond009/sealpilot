@@ -105,6 +105,18 @@ impl Trip {
 
 /// Strip quote currency and 1000-style multipliers: "1000PEPEUSDT" → "PEPE", "ETH-USDT-SWAP" → "ETH".
 pub fn base_of(inst: &str) -> String {
+    // Kraken Futures: "PF_XBTUSD" (perpetual), "FF_ETHUSD_250926" (fixed maturity); XBT is Kraken's Bitcoin.
+    for p in ["PF_", "FF_", "PI_", "FI_"] {
+        if let Some(rest) = inst.strip_prefix(p) {
+            let pair = rest.split('_').next().unwrap_or(rest);
+            let b = pair.strip_suffix("USD").unwrap_or(pair);
+            return if b == "XBT" {
+                "BTC".into()
+            } else {
+                b.to_string()
+            };
+        }
+    }
     if let Some((b, _)) = inst.split_once(['-', '_']) {
         return b.to_string();
     }
@@ -484,6 +496,9 @@ mod tests {
         assert_eq!(base_of("ETH-USDT-SWAP"), "ETH");
         assert_eq!(base_of("BTCUSDC"), "BTC");
         assert_eq!(base_of("BTC_USDT"), "BTC");
+        assert_eq!(base_of("PF_XBTUSD"), "BTC");
+        assert_eq!(base_of("FF_ETHUSD_250926"), "ETH");
+        assert_eq!(base_of("BIT-28JUL23-CDE"), "BIT");
     }
 
     #[test]

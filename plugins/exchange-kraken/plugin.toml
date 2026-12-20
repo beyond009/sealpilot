@@ -1,0 +1,21 @@
+id = "exchange.kraken"
+name = { zh = "Kraken", en = "Kraken" }
+description = { zh = "读取 Kraken 合约（Kraken Futures）：永续与交割合约的持仓、止损、委托、成交和资金费，只读。", en = "Reads Kraken Futures: perpetual and fixed-maturity positions, stops, orders, fills and funding. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["futures.kraken.com"]
+# Requests and the WebSocket challenge are signed HMAC-SHA512 inside the vault; the plugin never reads the secret.
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:kraken"]
+
+[client]
+entry = "client/index.tsx"

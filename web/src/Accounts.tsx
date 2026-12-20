@@ -178,7 +178,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const manual = a.account_kind === "manual";
   const key = manual ? "ok" : keyState(a);
   const kc = manual ? undefined : a.key_check;
-  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit"].includes(a.account_kind);
+  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit", "coinbase", "kraken"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
     <li className={`acct-card key-${key}`}>

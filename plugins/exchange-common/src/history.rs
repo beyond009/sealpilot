@@ -16,6 +16,8 @@ const BINANCE_FIRST_SYNC_DAYS: i64 = 180;
 const BYBIT_FIRST_SYNC_DAYS: i64 = 730;
 /// First sync of a Gate account.
 const GATE_FIRST_SYNC_DAYS: i64 = 365;
+/// Pages of Kraken history read at most per sync (1000 executions, 500 account-log entries a page).
+const KRAKEN_MAX_PAGES: usize = 500;
 /// First sync of a Bitget account: Bitget keeps 90 days behind the API.
 const BITGET_FIRST_SYNC_DAYS: i64 = sealpilot_exchange::bitget::BITGET_HISTORY_DAYS;
 
@@ -36,6 +38,36 @@ pub(crate) async fn history(
         ad.ctx.now_ms()
     };
     match ad.exchange {
+        Exchange::Coinbase => crate::coinbase_book::history(ad, a, k, cur, now).await,
+        Exchange::Kraken => {
+            use sealpilot_exchange::kraken::{kraken_fill, kraken_income};
+            // Fills carry Kraken's realized result and fee; funding and liquidation fees come from the account
+            // log. The first sync reads everything the history API keeps.
+            let executions = ex
+                .kraken_executions(
+                    k,
+                    cur.last_fill_ms.map(|t| t + 1).unwrap_or(0),
+                    KRAKEN_MAX_PAGES,
+                )
+                .await
+                .map_err(ctx_err("Kraken executions"))?;
+            let log = ex
+                .kraken_account_log(
+                    k,
+                    cur.income_cursor.map(|t| t - DAY).unwrap_or(0),
+                    KRAKEN_MAX_PAGES,
+                )
+                .await
+                .map_err(ctx_err("Kraken account log"))?;
+            let fills: Vec<_> = executions.iter().filter_map(kraken_fill).collect();
+            Ok(HistoryBatch {
+                fills: fills_of(&fills)?,
+                income: income_of(&kraken_income(&log))?,
+                trips: Vec::new(),
+                source: "fills".into(),
+                income_cursor: Some(now),
+            })
+        }
         Exchange::Okx => {
             let contracts = ex
                 .okx_contracts()

@@ -7,6 +7,9 @@ import { api, errorText, type TripRow } from "./api";
 import { money } from "./format";
 import { useT } from "./i18n";
 
+/** Who the candles come from, as shown under the chart. */
+const SOURCES: Record<string, string> = { okx: "OKX", binance: "Binance", coinbase: "Coinbase", kraken: "Kraken" };
+
 type Candles = { source: string; inst: string; bar_ms: number; rows: [number, number, number, number, number, number][] };
 /** Extra fills to mark on the chart (entries, adds, exits). */
 export type Mark = { ts: number; px: number; side: "buy" | "sell" };
@@ -92,7 +95,7 @@ export function TradeChart({ trip, marks }: { trip: TripRow; marks?: Mark[] }) {
   return (
     <div className="trade-chart">
       <div className="trade-chart-head">
-        <span className="muted small">{data ? t("chartSource", { src: data.source === "okx" ? "OKX" : "Binance", inst: data.inst }) : err ? "" : t("chartLoading")}</span>
+        <span className="muted small">{data ? t("chartSource", { src: SOURCES[data.source] ?? data.source, inst: data.inst }) : err ? "" : t("chartLoading")}</span>
         <a className="sealhelm-link" href={sealhelmUrl(trip)} target="_blank" rel="noopener">
           {t("openInSealhelm")} ↗
         </a>

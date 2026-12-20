@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-kraken"
+description = "Built-in plugin exchange.kraken: Reads Kraken Futures: perpetual and fixed-maturity positions, orders, fills and history. Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

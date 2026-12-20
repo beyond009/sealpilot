@@ -14,7 +14,7 @@ test.describe("Live", () => {
     // More demo venues add rows; the OKX BTC long and the Binance SOL short are always there.
     expect(await rows.count()).toBeGreaterThanOrEqual(2);
     await expect(rows.filter({ hasText: "OKX main" }).filter({ hasText: "BTC" })).toContainText("Long");
-    await expect(rows.filter({ hasText: "SOL" })).toContainText("Short");
+    await expect(rows.filter({ hasText: "Binance futures" }).filter({ hasText: "SOL" })).toContainText("Short");
     // Each account's unrealized result and the daily loss budget are on the page.
     await expect(page.locator("main.page")).toContainText("OKX main");
     await expect(page.locator("main.page")).toContainText("Binance futures");

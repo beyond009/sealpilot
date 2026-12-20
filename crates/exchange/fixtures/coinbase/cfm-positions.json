@@ -1,0 +1,8 @@
+{
+  "positions": [
+    {"product_id": "BIT-28JUL23-CDE", "expiration_time": "2023-07-28T15:00:00Z", "side": "LONG", "number_of_contracts": "5",
+     "current_price": "30500", "avg_entry_price": "30000", "unrealized_pnl": "25", "daily_realized_pnl": "0"},
+    {"product_id": "ET-28JUL23-CDE", "expiration_time": "2023-07-28T15:00:00Z", "side": "SHORT", "number_of_contracts": "0",
+     "current_price": "1900", "avg_entry_price": "1950", "unrealized_pnl": "0", "daily_realized_pnl": "12.5"}
+  ]
+}

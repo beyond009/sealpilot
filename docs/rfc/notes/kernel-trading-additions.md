@@ -7,7 +7,7 @@ still parse (new fields are optional and omitted when empty).
 
 | Kind | Trait | Provided by | Notes |
 |---|---|---|---|
-| `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid`, `exchange.bitget`, `exchange.deribit` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
+| `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid`, `exchange.bitget`, `exchange.deribit`, `exchange.coinbase`, `exchange.kraken` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
 | `history.sync` | `exchange::HistorySync` | `sync.history` | `sync_now(account)` (the monitor awaits it before `trade.closed`), `spawn_sync`, `running`, and (default methods, added after 716a1a9) `spawn_full_history`, `jobs`, `import`. |
 | `rules` | `rules::RuleEngine` | `rules.core`, `rules.custom` | `rules()` lists what an engine checks; `check(&RuleSet, &LivePass)` is a dry run. Engines emit `rule.broken@1` themselves. `rules::active_engines(&Kernel)` backs the "risk control off" guard. |
 
@@ -19,6 +19,11 @@ so values convert through JSON.
 ## Vault
 
 - `VaultHandle::sign_hmac_sha512` (Gate.io), next to `sign_hmac_sha256` / `sign_ed25519` / `sign_eip712`.
+- `VaultHandle::sign_hmac_sha512_b64key` (Kraken Futures: the stored secret is base64, the HMAC key is its decoded
+  bytes) and `VaultHandle::sign_es256` / `es256_public_key` (Coinbase CDP keys: ES256 over a JWT's signing input,
+  64-byte `r || s`, deterministic per RFC 6979). The EC key is read from PEM (SEC1 `EC PRIVATE KEY` or PKCS#8),
+  also when pasted on one line or with literal `\n`. All need `secrets:sign:exchange` and are audited.
+- `WsConn::ping(payload)`: a WebSocket ping frame, for servers that drop a quiet client (Kraken Futures).
 - `VaultHandle::exchange_key(account)`: the public API key (`exchange/<id>/key`), which exchanges want beside
   each signature. Needs `secrets:sign:exchange`; only the `key` field is readable this way. `secret` and
   `passphrase` never leave the vault: signatures come from the sign calls, and the OKX passphrase is attached

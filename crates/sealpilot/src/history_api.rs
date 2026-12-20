@@ -288,10 +288,14 @@ pub async fn candles(
         .fetch_optional(&s.db)
         .await?;
     let venue = venue.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such account"))?;
-    // The venue's own candles first for Binance, Bitget and Deribit trades, then the coin's OKX perpetual.
+    // The venue's own candles first for Binance, Bitget, Deribit, Coinbase and Kraken trades, then the coin's OKX
+    // perpetual.
     let now = crate::now_ms();
     let mut first_err = None;
-    if matches!(venue.as_str(), "binance" | "bitget" | "deribit") {
+    if matches!(
+        venue.as_str(),
+        "binance" | "bitget" | "deribit" | "coinbase" | "kraken"
+    ) {
         if let Some(a) = crate::api::adapter(&s, &venue) {
             match a.candles(&venue, &q.inst, &q.base, q.from, q.to, now).await {
                 Ok(c) if !c.rows.is_empty() => return Ok(Json(c)),

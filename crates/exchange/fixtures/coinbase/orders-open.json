@@ -1,0 +1,21 @@
+{
+  "orders": [
+    {"order_id": "0000-000000-000000", "product_id": "BTC-USD", "user_id": "2222-000000-000000",
+     "order_configuration": {"limit_limit_gtc": {"quote_size": "10.00", "base_size": "0.001", "limit_price": "10000.00", "post_only": false}},
+     "side": "BUY", "client_order_id": "11111-000000-000000", "status": "OPEN", "time_in_force": "GOOD_UNTIL_CANCELLED",
+     "created_time": "2021-05-31T09:59:59Z", "completion_percentage": "0", "filled_size": "0", "average_filled_price": "0",
+     "number_of_fills": "0", "filled_value": "0", "pending_cancel": false, "size_in_quote": false, "total_fees": "0",
+     "order_type": "LIMIT", "product_type": "SPOT", "retail_portfolio_id": "b87a2d3f-8a1e-49b3-a4ea-402d8c389aca"},
+    {"order_id": "0000-000000-000001", "product_id": "BIT-28JUL23-CDE", "user_id": "2222-000000-000000",
+     "order_configuration": {"stop_limit_stop_limit_gtc": {"base_size": "5", "limit_price": "28900.00", "stop_price": "29000.00", "stop_direction": "STOP_DIRECTION_STOP_DOWN"}},
+     "side": "SELL", "client_order_id": "11111-000000-000001", "status": "OPEN", "time_in_force": "GOOD_UNTIL_CANCELLED",
+     "created_time": "2021-05-31T09:59:59Z", "completion_percentage": "0", "filled_size": "0", "average_filled_price": "0",
+     "number_of_fills": "0", "filled_value": "0", "pending_cancel": false, "size_in_quote": false, "total_fees": "0",
+     "order_type": "STOP_LIMIT", "product_type": "FUTURE", "retail_portfolio_id": "b87a2d3f-8a1e-49b3-a4ea-402d8c389aca"},
+    {"order_id": "0000-000000-000002", "product_id": "BIT-28JUL23-CDE", "user_id": "2222-000000-000000",
+     "order_configuration": {"trigger_bracket_gtc": {"base_size": 2, "limit_price": "33000.00", "stop_trigger_price": "31000.00"}},
+     "side": "SELL", "status": "OPEN", "filled_size": "0", "order_type": "BRACKET", "product_type": "FUTURE"}
+  ],
+  "has_next": false,
+  "cursor": ""
+}

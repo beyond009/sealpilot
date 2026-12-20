@@ -68,7 +68,7 @@ SealPilot is a small core plus plugins. Every plugin can be switched on and off 
 
 | | |
 | --- | --- |
-| **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Bitget USDT-M futures (classic and unified accounts), Deribit BTC/ETH perpetuals and futures (inverse and USDC-settled; options positions show in Live, read-only), Hyperliquid (wallet address only, no key). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
+| **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Bitget USDT-M futures (classic and unified accounts), Deribit BTC/ETH perpetuals and futures (inverse and USDC-settled; options positions show in Live, read-only), Hyperliquid (wallet address only, no key), Coinbase Advanced Trade (US futures, perpetual-style included, and USD spot fills), Kraken Futures (perpetual and fixed-maturity). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
 | **History dashboard** | Closed trades are synced every hour: cumulative and monthly result, largest losses, holding time, long vs short, instruments, costs, and a sortable trade list. Every trade is checked against your rules, so you see what breaking each one cost. |
 | **Rules** | Per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction, pause after a win, required stop, no adding to losers. Each can be switched off. |
 | **Custom rules** | Your own rules in JavaScript, written by hand or with any AI from [the specification](docs/custom-rules.md). Test a rule on past trades before turning it on. Rules run in a sandbox and can only read and alert. |

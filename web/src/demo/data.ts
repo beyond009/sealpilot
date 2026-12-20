@@ -37,6 +37,11 @@ export const ACCOUNTS: Account[] = [
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
   { id: 4, exchange: "deribit", label: "Deribit BTC", account_kind: "deribit", ip_restricted: true, created_at: NOW - DAY, last_sync_at: NOW - 4 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
+  // Read-only keys on the two newer exchanges; they have no demo trades of their own.
+  { id: 5, exchange: "coinbase", label: "Coinbase futures", account_kind: "coinbase", ip_restricted: null, created_at: NOW - 20 * DAY, last_sync_at: NOW - 14 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
+  { id: 6, exchange: "kraken", label: "Kraken Futures", account_kind: "kraken", ip_restricted: true, created_at: NOW - 6 * DAY, last_sync_at: NOW - 11 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
 ];
 
 // Daily price paths per coin (a random walk with drift), so entries and exits look plausible.
@@ -300,6 +305,8 @@ export function liveView(): LiveView {
       "2": round(-71.3 + 5 * Math.sin(ts / 9000 + 2)),
       "3": round(18.4 + 3 * Math.sin(ts / 9000 + 4)),
       "4": round(-12.9 + 4 * Math.sin(ts / 9000 + 1)),
+      "5": round(9.7 + 2 * Math.sin(ts / 9000 + 3)),
+      "6": round(-4.1 + 2 * Math.sin(ts / 9000 + 5)),
     },
     daily_limit: 150,
     max_loss: 50,
@@ -309,6 +316,8 @@ export function liveView(): LiveView {
       { key: "live-3", account: 3, inst: "ETHUSDT", base: "ETH", dir: "long", opened_ms: ts - 3.1 * H, entry: eth * 0.996, mark: eth, qty: 1.2, upl: round(eth * 1.2 * 0.004), notional: round(eth * 1.2), stop_frac: 1, stop_loss: round(eth * 1.2 * 0.016) },
       { key: "live-4", account: 4, inst: "BTC-PERPETUAL", base: "BTC", dir: "short", opened_ms: ts - 7.5 * H, entry: btc * 1.003, mark: btc, qty: round(5000 / btc, 4), upl: round(5000 * 0.003), notional: 5000, stop_frac: 1, stop_loss: round(5000 * 0.012) },
       { key: "live-5", account: 4, inst: "BTC-26DEC26-100000-C", base: "BTC", dir: "long", opened_ms: ts - 30 * H, entry: round(call * 1.12, 1), mark: call, qty: 0.5, upl: round((call - call * 1.12) * 0.5), notional: round(btc * 0.5), stop_frac: 0, stop_loss: 0 },
+      { key: "live-6", account: 5, inst: "ET-26DEC26-CDE", base: "ETH", dir: "long", opened_ms: ts - 9.4 * H, entry: eth * 0.992, mark: eth, qty: 0.5, upl: round(eth * 0.5 * 0.008), notional: round(eth * 0.5), stop_frac: 1, stop_loss: round(eth * 0.5 * 0.02) },
+      { key: "live-7", account: 6, inst: "PF_SOLUSD", base: "SOL", dir: "long", opened_ms: ts - 2.4 * H, entry: sol * 1.004, mark: sol, qty: 12, upl: round(-sol * 12 * 0.004), notional: round(sol * 12), stop_frac: 1, stop_loss: round(sol * 12 * 0.025) },
     ],
     orders: [
       { account: 1, inst: "BTC-USDT-SWAP", side: "sell", dir: "long", px: round(btc * 0.988, 1), qty: 0.08, kind: "stop", reduce_only: true, id: "o1" },
@@ -316,7 +325,7 @@ export function liveView(): LiveView {
       { account: 2, inst: "SOLUSDT", side: "sell", dir: "short", px: round(sol * 1.01, 2), qty: 15, kind: "limit", reduce_only: false, id: "o3" },
     ],
     failed: {},
-    streams: { "1": true, "2": true, "3": true, "4": true },
+    streams: { "1": true, "2": true, "3": true, "4": true, "5": true, "6": true },
   };
 }
 

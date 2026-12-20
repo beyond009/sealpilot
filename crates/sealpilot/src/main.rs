@@ -381,7 +381,7 @@ async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Resul
     };
     let ex = sealpilot_exchange::Exchange::parse(exchange).ok_or_else(|| {
         anyhow::anyhow!(
-            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget or deribit"
+            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget, deribit, coinbase or kraken"
         )
     })?;
     let exists: Option<i64> =
