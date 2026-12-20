@@ -30,7 +30,10 @@ export const ACCOUNTS: Account[] = [
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
   { id: 2, exchange: "binance", label: "Binance futures", account_kind: "binance_um", ip_restricted: true, created_at: START, last_sync_at: NOW - 9 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
     key_check: UNSAFE_KEY
-      ? { state: "unsafe", checked_at: NOW - 5 * H, problems: ["the key can trade futures (enableFutures)"], error: null, error_at: null }
+      ? { state: "unsafe", checked_at: NOW - 5 * H, error: null, error_at: null,
+          // As the server sends it: the English text for older clients, and the code the app translates.
+          problems: ["the key has more than read permission (enableFutures); turn those off"],
+          issues: [{ code: "extra_permissions", venue: "binance", detail: "enableFutures", text: "the key has more than read permission (enableFutures); turn those off" }] }
       : { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
   // Added recently (no closed trades in the demo yet); open positions show on the Live page.
   { id: 3, exchange: "bitget", label: "Bitget swing", account_kind: "bitget_uta", ip_restricted: true, created_at: NOW - 2 * DAY, last_sync_at: NOW - 7 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,

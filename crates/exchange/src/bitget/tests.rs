@@ -121,13 +121,20 @@ fn classic_key_permissions() {
     let bad =
         bitget_classic_key_check(&json!({"authorities": ["cpor", "coow", "wwow"], "ips": ""}));
     assert!(!bad.read_only);
-    assert!(bad.problems[0].contains("coow") && bad.problems[0].contains("wwow"));
+    assert_eq!(bad.codes(), [ProblemCode::ExtraPermissions]);
+    assert_eq!(bad.problems[0].venue, "bitget");
+    assert_eq!(bad.problems[0].detail.as_deref(), Some("coow, wwow"));
+    assert!(bad.texts()[0].contains("\"Read-only\""));
     assert_eq!(bad.ip_restricted, Some(false));
     // An unknown permission is not taken for a read-only one.
     assert!(!bitget_classic_key_check(&json!({"authorities": ["cpor", "zzzz"]})).read_only);
     // Spot-only read keys cannot read futures.
     let spot = bitget_classic_key_check(&json!({"authorities": ["stor"]}));
-    assert!(!spot.read_only && spot.problems[0].contains("futures"));
+    assert!(!spot.read_only);
+    assert_eq!(spot.codes(), [ProblemCode::CannotReadFutures]);
+    assert!(spot.problems[0]
+        .text_in("zh")
+        .contains("“合约”（Futures）只读权限"));
 }
 
 #[test]
@@ -135,7 +142,13 @@ fn unified_key_permissions() {
     // The documented example is a read-and-write key that can withdraw: refused for both.
     let bad = bitget_uta_key_check(&data(&fixture!("uta_account_info")));
     assert!(!bad.read_only);
-    assert_eq!(bad.problems.len(), 2, "{:?}", bad.problems);
+    assert_eq!(
+        bad.codes(),
+        [ProblemCode::NotReadOnly, ProblemCode::CanWithdraw],
+        "{:?}",
+        bad.problems
+    );
+    assert!(bad.texts()[1].contains("turn withdrawals off"));
     assert_eq!(bad.account_kind, "bitget_uta");
     assert_eq!(bad.ip_restricted, Some(true));
     let ok = bitget_uta_key_check(

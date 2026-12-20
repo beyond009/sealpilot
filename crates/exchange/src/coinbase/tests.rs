@@ -140,8 +140,16 @@ fn view_only_key_accepted_and_trading_key_refused() {
     );
     let bad = coinbase_key_check(&fx("key-permissions-trade"));
     assert!(!bad.read_only);
-    assert_eq!(bad.problems.len(), 2);
-    assert!(bad.problems[0].contains("trade") && bad.problems[1].contains("transfer"));
+    assert_eq!(
+        bad.codes(),
+        [ProblemCode::CanTrade, ProblemCode::CanTransfer]
+    );
+    assert!(bad.texts().iter().all(|t| t.contains("only \"View\"")));
+    assert_eq!(
+        coinbase_key_check(&json!({"can_view": false, "can_trade": false, "can_transfer": false}))
+            .codes(),
+        [ProblemCode::CannotRead]
+    );
     assert!(
         !coinbase_key_check(&json!({})).read_only,
         "a key whose permissions are not reported is refused"

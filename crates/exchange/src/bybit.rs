@@ -3,7 +3,10 @@
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{frame_text, Event, OrderEvent, StreamError};
-use crate::{encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
+use crate::{
+    encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
+    WsFrame,
+};
 use hmac::{Hmac, Mac};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
@@ -28,12 +31,10 @@ pub fn bybit_sign(secret: &str, payload: &str) -> String {
 pub fn bybit_key_check(r: &Value) -> KeyCheck {
     let mut problems = Vec::new();
     if int(r, "readOnly") != 1 {
-        problems.push(
-            "the key can trade or move funds: create a key with \"Read-Only\" selected".into(),
-        );
+        problems.push(KeyProblem::new("bybit", ProblemCode::NotReadOnly));
     }
     if int(r, "uta") != 1 {
-        problems.push("only unified trading accounts are supported".into());
+        problems.push(KeyProblem::new("bybit", ProblemCode::UnifiedOnly));
     }
     let ips: Vec<String> = r
         .get("ips")
@@ -613,7 +614,15 @@ mod tests {
         let ok = bybit_key_check(&json!({"readOnly": 1, "uta": 1, "ips": ["1.2.3.4"]}));
         assert!(ok.read_only && ok.ip_restricted == Some(true));
         let bad = bybit_key_check(&json!({"readOnly": 0, "uta": 0, "ips": ["*"]}));
-        assert!(!bad.read_only && bad.problems.len() == 2 && bad.ip_restricted == Some(false));
+        assert!(!bad.read_only && bad.ip_restricted == Some(false));
+        assert_eq!(
+            bad.codes(),
+            [ProblemCode::NotReadOnly, ProblemCode::UnifiedOnly]
+        );
+        assert!(bad.texts()[0].contains("\"Read-Only\" selected"));
+        assert!(bad.problems[0]
+            .text_in("zh")
+            .contains("勾选“只读”（Read-Only）"));
     }
 
     #[test]

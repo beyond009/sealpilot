@@ -118,14 +118,30 @@ fn read_only_key_accepted_and_trading_key_refused() {
     );
     let bad = kraken_key_check(&fx("key-check-full-access"));
     assert!(!bad.read_only);
-    assert_eq!(bad.problems.len(), 2, "{:?}", bad.problems);
-    assert!(bad.problems[0].contains("can trade"));
-    assert!(bad.problems[1].contains("withdraw"));
+    assert_eq!(
+        bad.codes(),
+        [ProblemCode::CanTrade, ProblemCode::CanWithdraw],
+        "{:?}",
+        bad.problems
+    );
+    assert!(bad.texts()[0].contains("General API \"Read Only\""));
+    assert!(bad.texts()[1].contains("set Withdrawal API to \"No Access\""));
+    assert!(bad.problems[1]
+        .text_in("zh")
+        .contains("请把 Withdrawal API 设为“无权限”（No Access）"));
     assert_eq!(bad.ip_restricted, Some(false));
     let none = kraken_key_check(
         &json!({"permissions": {"general": "NO_ACCESS", "transfer": "NO_ACCESS"}}),
     );
-    assert!(!none.read_only && none.problems[0].contains("cannot read"));
+    assert!(!none.read_only);
+    assert_eq!(none.codes(), [ProblemCode::CannotRead]);
+    assert_eq!(none.problems[0].venue, "kraken");
+    let odd = kraken_key_check(&json!({"permissions": {"general": "CUSTOM"}}));
+    assert_eq!(
+        odd.codes(),
+        [ProblemCode::GeneralUnknown, ProblemCode::WithdrawalUnknown]
+    );
+    assert_eq!(odd.problems[0].detail.as_deref(), Some("CUSTOM"));
     let silent = kraken_key_check(&json!({}));
     assert!(
         !silent.read_only,

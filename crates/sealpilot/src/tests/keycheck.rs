@@ -6,7 +6,7 @@ use crate::keycheck::{self, classify, KeyState, Outcome};
 use async_trait::async_trait;
 use sealpilot_kernel::exchange::{
     AccountView, AdapterError, CloseResult, ExchangeAccount, ExchangeAdapter, HistoryBatch,
-    HistoryCursor, KeyCheck, StreamEvent,
+    HistoryCursor, KeyCheck, KeyIssue, StreamEvent,
 };
 use sealpilot_kernel::{Notification, NotifyChannel};
 use std::collections::VecDeque;
@@ -18,6 +18,8 @@ use std::time::Duration;
 enum Answer {
     ReadOnly,
     CanTrade,
+    /// Problems as text only, like an adapter that predates codes.
+    TextOnly,
     Revoked,
     Network,
     RateLimited,
@@ -56,18 +58,26 @@ impl ExchangeAdapter for Fake {
                 s.front().cloned().unwrap()
             }
         };
-        let ok = |read_only: bool, problems: Vec<String>| KeyCheck {
+        let ok = |read_only: bool, problems: Vec<String>, issues: Vec<KeyIssue>| KeyCheck {
             read_only,
             problems,
+            issues,
             account_kind: "okx".into(),
             ip_restricted: Some(true),
         };
         match a {
-            Answer::ReadOnly => Ok(ok(true, vec![])),
+            Answer::ReadOnly => Ok(ok(true, vec![], vec![])),
             Answer::CanTrade => Ok(ok(
                 false,
                 vec!["the key can trade (perm: read_only,trade)".into()],
+                vec![KeyIssue {
+                    code: "extra_permissions".into(),
+                    venue: "okx".into(),
+                    detail: Some("read_only,trade".into()),
+                    text: "the key can trade (perm: read_only,trade)".into(),
+                }],
             )),
+            Answer::TextOnly => Ok(ok(false, vec!["withdrawals are on".into()], vec![])),
             Answer::Revoked => {
                 Err(AdapterError::Refused("OKX 50111 Invalid OK-ACCESS-KEY".into()).into())
             }
@@ -249,7 +259,8 @@ async fn ok_then_unsafe_alerts_once() {
         o,
         Outcome::Checked {
             state: KeyState::Ok,
-            problems: vec![]
+            problems: vec![],
+            issues: vec![]
         }
     );
     assert!(e.inbox.texts().is_empty());
@@ -278,6 +289,10 @@ async fn ok_then_unsafe_alerts_once() {
     assert_eq!(
         a["key_check"]["problems"][0],
         "the key can trade (perm: read_only,trade)"
+    );
+    assert_eq!(
+        a["key_check"]["issues"][0],
+        json!({"code": "extra_permissions", "venue": "okx", "detail": "read_only,trade", "text": "the key can trade (perm: read_only,trade)"})
     );
 
     // Unchanged: no second alert, however many checks.
@@ -317,6 +332,94 @@ async fn ok_then_invalid_alerts_once_in_the_alert_language() {
         .as_str()
         .unwrap()
         .contains("50111"));
+    assert_eq!(a["key_check"]["issues"][0]["code"], "rejected");
+    assert_eq!(
+        a["key_check"]["issues"][0]["detail"],
+        "OKX 50111 Invalid OK-ACCESS-KEY"
+    );
+    assert!(
+        texts[0].contains("交易所拒绝了这个 Key（OKX 50111 Invalid OK-ACCESS-KEY）"),
+        "{}",
+        texts[0]
+    );
+}
+
+#[tokio::test]
+async fn an_unsafe_alert_lists_the_problems_in_the_alert_language() {
+    let (e, _fake, id) = env(&[Answer::CanTrade]).await;
+    let mut rules = crate::api::load_rules(&e.state).await.unwrap();
+    rules.alert_lang = "zh".into();
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('rules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+        .bind(serde_json::to_string(&rules).unwrap())
+        .execute(&e.state.db)
+        .await
+        .unwrap();
+    keycheck::check_now(&e.state, id).await.unwrap();
+    let texts = e.inbox.texts();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(
+        texts[0].contains(
+            "Key 拥有读取以外的权限（read_only,trade）；请新建只有“读取”（Read）权限的 Key"
+        ),
+        "{}",
+        texts[0]
+    );
+    assert!(!texts[0].contains("the key"), "{}", texts[0]);
+}
+
+#[tokio::test]
+async fn an_adapter_without_codes_still_shows_its_text() {
+    let (e, _fake, id) = env(&[Answer::TextOnly]).await;
+    keycheck::check_now(&e.state, id).await.unwrap();
+    let a = e.account(id).await;
+    assert_eq!(a["key_check"]["state"], "unsafe");
+    assert_eq!(a["key_check"]["problems"], json!(["withdrawals are on"]));
+    assert_eq!(
+        a["key_check"]["issues"],
+        json!([{"code": "", "text": "withdrawals are on"}])
+    );
+    assert!(e.inbox.texts()[0].contains("withdrawals are on"));
+}
+
+#[tokio::test]
+async fn an_old_stored_row_of_plain_strings_is_shown_as_is() {
+    let (e, _fake, id) = env(&[Answer::ReadOnly]).await;
+    // As stored before problems had codes: a JSON array of English strings.
+    sqlx::query("UPDATE accounts SET key_state = 'unsafe', key_checked_at = 5, key_problems = ? WHERE id = ?")
+        .bind(r#"["the key has more than read permission (read_only,trade); create a key with only \"Read\""]"#)
+        .bind(id)
+        .execute(&e.state.db)
+        .await
+        .unwrap();
+    let a = e.account(id).await;
+    assert_eq!(a["key_check"]["state"], "unsafe");
+    assert_eq!(
+        a["key_check"]["problems"],
+        json!(["the key has more than read permission (read_only,trade); create a key with only \"Read\""])
+    );
+    assert_eq!(a["key_check"]["issues"][0]["code"], "");
+    assert_eq!(
+        a["key_check"]["issues"][0]["text"],
+        a["key_check"]["problems"][0]
+    );
+    // A mixed or damaged array keeps what it can read.
+    let mixed = keycheck::stored_issues(Some(
+        r#"["plain", {"code": "can_trade", "venue": "kraken", "text": "the key can trade"}, 7]"#,
+    ));
+    assert_eq!(mixed.len(), 2);
+    assert_eq!(mixed[0], KeyIssue::plain("plain"));
+    assert_eq!(mixed[1].code, "can_trade");
+    assert!(keycheck::stored_issues(Some("not json")).is_empty());
+    assert!(keycheck::stored_issues(None).is_empty());
+    // An old row alerts with its text, in either language.
+    let zh = keycheck::message(
+        "zh",
+        "Main",
+        "okx",
+        KeyState::Unsafe,
+        &keycheck::stored_issues(Some(r#"["old text"]"#)),
+    );
+    assert!(zh.contains("old text"));
 }
 
 #[tokio::test]
@@ -555,15 +658,56 @@ fn classify_sorts_answers() {
 
 #[test]
 fn messages_in_both_languages() {
-    let p = vec!["withdraw".to_string()];
+    let p = vec![
+        KeyIssue {
+            code: "can_withdraw".into(),
+            venue: "kraken".into(),
+            detail: Some("Withdrawal API: Funding".into()),
+            text: "the key can withdraw (Withdrawal API: Funding); set Withdrawal API to \"No Access\"".into(),
+        },
+        KeyIssue {
+            code: "from_the_future".into(),
+            venue: "kraken".into(),
+            detail: None,
+            text: "an unknown code".into(),
+        },
+    ];
     let en = keycheck::message("en", "Main", "okx", KeyState::Unsafe, &p);
     assert!(
         en.contains("Key gained trading permission: create a new read-only key")
             && en.contains("OKX")
     );
+    assert!(en.contains("the key can withdraw (Withdrawal API: Funding); set Withdrawal API to \"No Access\"; an unknown code"), "{en}");
     let zh = keycheck::message("zh", "Main", "okx", KeyState::Unsafe, &p);
     assert!(zh.contains("API Key 获得了交易权限：请新建只读 Key") && zh.contains("「Main」"));
+    assert!(zh.contains("Key 可以提现（Withdrawal API: Funding）；请把 Withdrawal API 设为“无权限”（No Access）；an unknown code"), "{zh}");
     assert!(
         keycheck::message("en", "M", "gate", KeyState::Invalid, &[]).contains("no longer valid")
     );
+}
+
+#[tokio::test]
+async fn a_refused_new_key_answers_the_codes_next_to_the_text() {
+    let (e, fake, _) = env(&[Answer::CanTrade]).await;
+    e.state.kernel.disable("exchange.okx").await.unwrap();
+    e.state
+        .kernel
+        .provide::<dyn ExchangeAdapter>("okx", fake)
+        .unwrap();
+    let (st, v, _) = call(
+        &e.app,
+        "POST",
+        "/api/accounts",
+        json!({"exchange": "okx", "label": "New", "key": "k", "secret": "s", "passphrase": "p"}),
+        Some(&e.cookie),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(v["error"], "only read-only keys are accepted");
+    assert_eq!(
+        v["details"],
+        json!(["the key can trade (perm: read_only,trade)"])
+    );
+    assert_eq!(v["issues"][0]["code"], "extra_permissions");
+    assert_eq!(v["issues"][0]["venue"], "okx");
 }

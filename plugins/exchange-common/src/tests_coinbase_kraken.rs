@@ -192,6 +192,8 @@ async fn coinbase_trading_key_is_refused() {
         check.problems.iter().any(|p| p.contains("transfer")),
         "{check:?}"
     );
+    let codes: Vec<&str> = check.issues.iter().map(|i| i.code.as_str()).collect();
+    assert_eq!(codes, ["can_trade", "can_transfer"]);
 }
 
 #[tokio::test]
@@ -358,6 +360,13 @@ async fn kraken_full_access_key_is_refused() {
     assert!(!check.read_only);
     assert!(
         check.problems.iter().any(|p| p.contains("trade")),
+        "{check:?}"
+    );
+    assert!(
+        check
+            .issues
+            .iter()
+            .any(|i| i.code == "can_trade" && i.venue == "kraken"),
         "{check:?}"
     );
 }

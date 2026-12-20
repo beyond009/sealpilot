@@ -3,7 +3,7 @@
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{Client, ExchangeError, HttpRequest, KeyCheck, WsFrame};
+use crate::{Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, ProblemCode, WsFrame};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
 use sealpilot_core::{Dir, Fill, Income, IncomeKind, PosSide, Side};
@@ -129,7 +129,7 @@ impl Client {
             check.read_only = false;
             check
                 .problems
-                .push("a Hyperliquid address is 0x followed by 40 hex digits".into());
+                .push(KeyProblem::new("hyperliquid", ProblemCode::BadAddress));
             return Ok(check);
         };
         let role = self
@@ -140,13 +140,13 @@ impl Client {
                 check.read_only = false;
                 check
                     .problems
-                    .push("Hyperliquid has no account at this address".into());
+                    .push(KeyProblem::new("hyperliquid", ProblemCode::NoAccount));
             }
             "agent" => {
                 check.read_only = false;
-                check.problems.push(
-                    "this is an API wallet; enter the address of the account it trades for".into(),
-                );
+                check
+                    .problems
+                    .push(KeyProblem::new("hyperliquid", ProblemCode::ApiWallet));
             }
             _ => {
                 // Any well-formed address is a "user"; one with no balance and no fills is almost surely a typo.
@@ -163,9 +163,9 @@ impl Client {
                         .await?;
                     if fills.as_array().is_none_or(Vec::is_empty) {
                         check.read_only = false;
-                        check.problems.push(
-                            "this address has no balance and no trades on Hyperliquid".into(),
-                        );
+                        check
+                            .problems
+                            .push(KeyProblem::new("hyperliquid", ProblemCode::EmptyAccount));
                     }
                 }
             }
@@ -545,6 +545,41 @@ pub async fn hl_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn address_check_codes() {
+        let (c, t) = crate::fake::client();
+        let bad = c.hl_check("0x12").await.unwrap();
+        assert!(!bad.read_only);
+        assert_eq!(bad.codes(), [ProblemCode::BadAddress]);
+        assert!(t.paths().is_empty(), "nothing asked for a bad address");
+        let addr = "0xabcdef0123456789abcdef0123456789abcdef01";
+        for (answer, code) in [
+            (r#"{"role":"missing"}"#, ProblemCode::NoAccount),
+            (r#"{"role":"agent"}"#, ProblemCode::ApiWallet),
+            // A user with no balance (and, the same answer, no fills).
+            (
+                r#"{"role":"user","marginSummary":{"accountValue":"0"}}"#,
+                ProblemCode::EmptyAccount,
+            ),
+        ] {
+            t.route("/info", answer);
+            let r = c.hl_check(addr).await.unwrap();
+            assert!(!r.read_only);
+            assert_eq!(r.codes(), [code]);
+            assert_eq!(r.problems[0].venue, "hyperliquid");
+        }
+        let wallet = KeyProblem::new("hyperliquid", ProblemCode::ApiWallet);
+        assert!(wallet
+            .text()
+            .contains("enter the address of the account it trades for"));
+        assert!(wallet.text_in("zh").contains("请填写它代为交易的账户地址"));
+        t.route(
+            "/info",
+            r#"{"role":"user","marginSummary":{"accountValue":"12.5"}}"#,
+        );
+        assert!(c.hl_check(addr).await.unwrap().read_only);
+    }
 
     #[test]
     fn address_forms() {

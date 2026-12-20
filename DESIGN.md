@@ -165,9 +165,16 @@ runs the adapter's `check_key` (the same check as when the account was added) on
   retries those accounts after 30 s, 2 min, 10 min and 30 min, then waits for the next run. No alert.
 - **Alerts:** only on a change to `unsafe` or `invalid` (`key_alerted` remembers what was sent, so a restart or an
   unchanged state never alerts twice); back to `ok` clears it, so a later change alerts again.
-- **API:** `GET /api/accounts` adds `key_check { state, checked_at, problems, error, error_at }` once a re-check has
-  run (absent before, so the golden snapshots are unchanged). No key material is stored, logged or returned:
-  errors are kept as their kind, and `problems` are the exchange's words about permissions.
+- **API:** `GET /api/accounts` adds `key_check { state, checked_at, problems, issues, error, error_at }` once a
+  re-check has run (absent before, so the golden snapshots are unchanged). No key material is stored, logged or
+  returned: errors are kept as their kind.
+- **Problem codes:** each problem is a stable code (`crates/exchange/src/keyproblem.rs`: `can_trade`,
+  `extra_permissions`, `missing_scope`, …), the venue whose advice applies, and a detail in the exchange's own words
+  (flag names, scopes, a refusal). `issues` carries them, each with its English text; `problems` keeps the English
+  texts for older clients. The web app translates the codes with the venue's advice (`web/src/i18n-keycheck.ts`,
+  kept in step by a Rust test) and shows the text for a code it does not know; alerts use the alert language.
+  A refused new key answers the same `issues` next to the English `details`. `key_problems` holds the issues as
+  JSON objects; rows stored before codes hold plain strings, which are read and shown as they are.
 
 ### Backups
 

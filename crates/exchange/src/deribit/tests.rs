@@ -133,7 +133,14 @@ fn scope_check() {
     // The documented public/auth answer carries no functional scope: nothing to read with.
     let doc = deribit_key_check(&text(&result(&fixture!("auth")), "scope"));
     assert!(!doc.read_only);
-    assert_eq!(doc.problems.len(), 2, "{:?}", doc.problems);
+    assert_eq!(
+        doc.codes(),
+        [ProblemCode::MissingScope, ProblemCode::MissingScope],
+        "{:?}",
+        doc.problems
+    );
+    assert_eq!(doc.problems[0].detail.as_deref(), Some("trade:read"));
+    assert_eq!(doc.problems[1].detail.as_deref(), Some("account:read"));
     assert_eq!(doc.account_kind, "deribit");
     // Read scopes only: accepted.
     let ok =
@@ -143,13 +150,17 @@ fn scope_check() {
     // Any write scope: refused, naming it.
     let bad = deribit_key_check("connection account:read trade:read_write wallet:read_write");
     assert!(!bad.read_only);
-    assert!(
-        bad.problems[0].contains("trade:read_write")
-            && bad.problems[0].contains("wallet:read_write")
+    assert_eq!(bad.codes(), [ProblemCode::ExtraPermissions]);
+    assert_eq!(
+        bad.problems[0].detail.as_deref(),
+        Some("trade:read_write, wallet:read_write")
     );
+    assert!(bad.texts()[0].contains("read scopes only"));
     // trade:none blocks reading positions.
     let none = deribit_key_check("account:read trade:none");
-    assert!(!none.read_only && none.problems[0].contains("trade:read"));
+    assert!(!none.read_only);
+    assert_eq!(none.codes(), [ProblemCode::MissingScope]);
+    assert_eq!(none.problems[0].detail.as_deref(), Some("trade:read"));
     assert_eq!(
         deribit_key_check("account:read trade:read ip:192.0.2.10").ip_restricted,
         Some(true)
