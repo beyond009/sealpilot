@@ -1,13 +1,14 @@
 name: audit
-# Dependency policy: cargo-deny (licences, bans, sources, RustSec advisories; deny.toml) and
+# Dependency policy: cargo-deny (licences, bans, sources, RustSec advisories; deny.toml), the licence
+# split between core and SDK (scripts/check-licence-split.sh) and
 # npm audit of the web app's production dependencies. On pull requests that touch dependencies,
 # on pushes to main and weekly (new advisories appear without any change here). No secrets.
 on:
   push:
     branches: [main]
-    paths: ["**/Cargo.toml", "Cargo.lock", "deny.toml", "web/package.json", "web/package-lock.json", ".github/workflows/audit.yml"]
+    paths: ["**/Cargo.toml", "Cargo.lock", "deny.toml", "web/package.json", "web/package-lock.json", "web/packages/**", "scripts/check-licence-split.sh", ".github/workflows/audit.yml"]
   pull_request:
-    paths: ["**/Cargo.toml", "Cargo.lock", "deny.toml", "web/package.json", "web/package-lock.json", ".github/workflows/audit.yml"]
+    paths: ["**/Cargo.toml", "Cargo.lock", "deny.toml", "web/package.json", "web/package-lock.json", "web/packages/**", "scripts/check-licence-split.sh", ".github/workflows/audit.yml"]
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -31,6 +32,8 @@ jobs:
         with: { tool: cargo-deny@0.22.3 }
       - name: Licences, bans and sources
         run: cargo deny --locked check licenses bans sources
+      - name: Licence split (the Apache-2.0 SDK side must not depend on the AGPL core)
+        run: bash scripts/check-licence-split.sh
       - name: RustSec advisories
         # Non-blocking until the advisories open at the time of going public are cleared
         # (CHANGELOG, "Known issues"); then delete this line so new ones fail the job.

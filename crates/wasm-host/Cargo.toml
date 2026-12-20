@@ -4,6 +4,7 @@ description = "Sandboxed WebAssembly component host for SealPilot plugins (WIT p
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version = "1.97"
 
 [features]

@@ -5,7 +5,7 @@ version = "1.0.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 # Trades, fills and funding to export; account labels to name accounts in the files (they stay on this server);

@@ -5,7 +5,7 @@ version = "1.0.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 # The trade, its fills and the trades around it; the owner's notes, tags and planned stop on it; the rules.

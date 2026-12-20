@@ -5,7 +5,7 @@ version = "1.0.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 # Which accounts exist (a note belongs to one); labels stay masked.

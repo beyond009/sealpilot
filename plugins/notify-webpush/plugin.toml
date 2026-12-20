@@ -5,7 +5,7 @@ version = "0.1.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 net = ["fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com", "*.push.apple.com", "*.notify.windows.com"]

@@ -5,7 +5,7 @@ version = "1.0.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 # A rule's ctx has the positions, stops, orders, the closed trades and the account names (docs/custom-rules.md).

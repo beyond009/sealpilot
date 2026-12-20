@@ -2,7 +2,7 @@
   "name": "@sealpilot/ui",
   "version": "0.1.0",
   "description": "SealPilot design tokens and shared components, for the host page and for sandboxed plugin frames.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/beyond009/sealpilot.git",

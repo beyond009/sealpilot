@@ -5,7 +5,7 @@ version = "1.0.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 # The week's trades with notes, tags and stops, the alerts sent, the rules (and the daily report time in them).

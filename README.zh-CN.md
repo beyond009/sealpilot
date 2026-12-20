@@ -12,7 +12,7 @@
 &nbsp;
 [![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
 &nbsp;
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0, SDK Apache-2.0](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20SDK%20Apache--2.0-blue.svg)](#许可证)
 
 </div>
 
@@ -188,6 +188,8 @@ SealPilot 可以作为应用安装（PWA）。iPhone 或 iPad：Safari → 分�
 | `SEALPILOT_MASTER_KEY` | — | 主密钥本身：32 字节的 base64，或 64 位十六进制。优先于密钥文件。 |
 | `SEALPILOT_MASTER_KEY_FILE` | `secrets/master.key` | 没设 `SEALPILOT_MASTER_KEY` 时使用；首次启动自动生成（权限 600）。 |
 | `SEALPILOT_SECURE_COOKIE` | `false` | 通过 HTTPS 访问时设为 `true`。 |
+| `SEALPILOT_BACKUP_DIR` | `<数据目录>/backups` | 加密备份的写入位置（[docs/deploy.md](docs/deploy.md#encrypted-backups)）。 |
+| `SEALPILOT_SOURCE_URL` | GitHub 仓库 | 应用里“源代码”链接指向的地址（AGPL-3.0）。运行修改版时设为你的源代码地址。 |
 
 其余设置（规则、提醒渠道、模型接口、插件、插件市场索引地址、受信任的签名公钥）都在网页里配置，保存在数据库中。
 
@@ -256,7 +258,7 @@ WASM 访客 SDK、iframe 界面、权限，以及用自己的签名公钥安装�
 
 **即将推出。** 流程已经做好：一个公开的市场仓库，插件通过固定到某个提交的 PR 上架，CI 可复现地重新构建并检查
 （WASM 导入、`cargo-deny`、恶意行为测试、隐私探测、权限差异），经人工审核后签名。SealPilot 只在你打开市场页时获取索引。
-市场仓库和签名密钥还没有上线，所以实际部署里市场页是空的；上面的截图用的是演示版的示例索引。模板和审核规则见
+市场仓库和签名密钥已经就绪，但仓库尚未公开，所以实际部署里市场页会提示尚未公开；上面的截图用的是演示版的示例索引。模板和审核规则见
 [market/](market/README.md)。
 
 ## 路线图
@@ -280,4 +282,14 @@ WASM 访客 SDK、iframe 界面、权限，以及用自己的签名公钥安装�
 
 ## 许可证
 
-[MIT](LICENSE)。第三方组件保留各自的许可证。
+SealPilot 是自由软件，分两种许可证：
+
+- **应用本身**（服务端、内核、内置插件和网页端）采用 [GNU Affero 通用公共许可证 v3.0](LICENSE)（`AGPL-3.0-only`）。
+  自己使用、修改、部署都不受限制。如果你**把 SealPilot 作为网络服务提供给其他人使用**（包括修改过的版本），就必须向这些
+  用户提供你所运行版本的对应源代码。应用在登录页链接到源代码；运行修改版时，请把 `SEALPILOT_SOURCE_URL` 指向你的源代码。
+- **插件 SDK**（`sp-plugin`、访客 SDK `crates/plugin-guest`、WIT 接口 `wit/`、`@sealpilot/plugin-client`、
+  `@sealpilot/ui`、`plugins-examples/` 里的示例和 `market/` 市场模板）采用 [Apache 许可证 2.0](LICENSE-APACHE)。
+  按这种划分，只通过 WIT/SDK 接口与内核交互的插件不是核心的衍生作品：**插件作者可以自行选择许可证。**
+
+细节以及各目录的许可证见 [docs/licensing.md](docs/licensing.md)。字体、标志、商标和依赖见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。交易所名称和标志归其所有者所有，仅用于标明 SealPilot 支持的交易平台。

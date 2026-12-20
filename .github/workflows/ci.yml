@@ -50,3 +50,31 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all
+
+  # Developer Certificate of Origin: every commit of a pull request carries a Signed-off-by line
+  # matching its author (CONTRIBUTING.md, "Licence and sign-off").
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Check sign-offs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          bad=0
+          for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            author=$(git log -1 --format='%an <%ae>' "$c")
+            if ! grep -qxF "$author" <<<"$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$c")"; then
+              echo "::error::commit $(git log -1 --format='%h %s' "$c") has no 'Signed-off-by: $author'"
+              bad=1
+            fi
+          done
+          [ "$bad" = 0 ] || { echo "Sign off with: git rebase --signoff $BASE && git push --force-with-lease"; exit 1; }
