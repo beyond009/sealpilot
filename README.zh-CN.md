@@ -117,7 +117,7 @@
 - **Bitget** U 本位合约，经典账户和统一账户都支持。
 - **Deribit** BTC/ETH 永续与交割合约，币本位和 USDC 结算；期权持仓在实时页只读显示。
 - **Coinbase** Advanced Trade：美国期货（含永续式期货）以及美元现货成交。
-- **Kraken 合约**：永续和交割合约。
+- **Kraken 合约**：永续和交割合约。2027 年 3 月 1 日起，实时推送需要再提供一个 kraken.com 上创建的 Key（[原因](docs/kraken-websocket.md)，英文）。
 - **tastytrade**（美国券商，Beta）：股票和 ETF 的持仓、止损、委托和成交。暂不读取期权和期货。[设置方法](docs/tastytrade.zh-CN.md)。
 
 币安和 Bybit 拒绝美国的服务器。

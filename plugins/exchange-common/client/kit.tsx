@@ -11,6 +11,9 @@ export interface KeyForm {
   key: string;
   secret: string;
   passphrase: string;
+  /** Kraken: the optional kraken.com key for the Unified WebSocket. */
+  ws_key: string;
+  ws_secret: string;
 }
 
 /** Props of `accounts.exchange` / "fields". Inputs carry `name`: the page sends the fields that are shown. */
@@ -108,10 +111,18 @@ export function exchangeClient(opts: {
   style: KeyStyle;
   strings: I18nBundles;
   actions?: ComponentType<ActionsProps>;
+  /** More fields after the key fields (Kraken's optional WebSocket key). */
+  extra?: ComponentType<FieldsProps>;
 }): PluginDefinition {
   const i18n: I18nBundles = {};
   for (const lang of ["en", "zh"] as const) i18n[lang] = { ...common[lang], ...opts.strings[lang] };
-  const Fields = (p: FieldsProps) => <KeyFields {...p} style={opts.style} />;
+  const Extra = opts.extra;
+  const Fields = (p: FieldsProps) => (
+    <>
+      <KeyFields {...p} style={opts.style} />
+      {Extra && <Extra {...p} />}
+    </>
+  );
   return definePlugin({
     id: opts.id,
     i18n,

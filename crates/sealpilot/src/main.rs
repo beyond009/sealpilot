@@ -460,7 +460,8 @@ async fn build_state(
     }))
 }
 
-/// `sealpilot add-account <exchange> <label>`: reads KEY=, SECRET= and (OKX, Bitget) PASSPHRASE= lines from stdin,
+/// `sealpilot add-account <exchange> <label>`: reads KEY=, SECRET=, (OKX, Bitget) PASSPHRASE= and (Kraken, optional)
+/// WS_KEY=, WS_SECRET= lines from stdin,
 /// so the key never appears in the command line or the shell history. Runs the first sync before returning.
 async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Result<()> {
     use std::io::Read;
@@ -490,6 +491,8 @@ async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Resul
         key: vals.get("KEY").cloned().unwrap_or_default(),
         secret: vals.get("SECRET").cloned().unwrap_or_default(),
         passphrase: vals.get("PASSPHRASE").cloned().filter(|p| !p.is_empty()),
+        ws_key: vals.get("WS_KEY").cloned().filter(|p| !p.is_empty()),
+        ws_secret: vals.get("WS_SECRET").cloned().filter(|p| !p.is_empty()),
     };
     let (id, check) = api::store_account(&state, ex, label.trim(), creds)
         .await

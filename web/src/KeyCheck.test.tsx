@@ -29,7 +29,7 @@ describe("key check strings", () => {
 });
 
 const CODES = ["cannot_read", "extra_permissions", "not_read_only", "can_trade", "can_transfer", "can_withdraw", "cannot_read_futures", "missing_scope", "unified_only", "key_not_listed", "permissions_hidden", "general_unknown", "withdrawal_unknown", "bad_address", "no_account", "api_wallet", "empty_account", "rejected", "scope_unverified", "account_not_listed"];
-const VENUES = ["okx", "binance", "bybit", "gate", "hyperliquid", "bitget", "deribit", "coinbase", "kraken", "tastytrade"];
+const VENUES = ["okx", "binance", "bybit", "gate", "hyperliquid", "bitget", "deribit", "coinbase", "kraken", "tastytrade", "kraken_ws"];
 const binance: KeyIssue = { code: "extra_permissions", venue: "binance", detail: "enableFutures", text: "the key has more than read permission (enableFutures); turn those off" };
 const cjk = /[\u4e00-\u9fff]/;
 
@@ -43,9 +43,11 @@ describe("key-check problems", () => {
     const zh = Object.keys(dicts.zh).filter((k) => k.startsWith("kp"));
     expect(zh.sort()).toEqual(en.sort());
     for (const k of en.filter((k) => k.startsWith("kpa_"))) {
-      const [, venue, ...code] = k.split("_");
-      expect(VENUES).toContain(venue);
-      expect(CODES).toContain(code.join("_"));
+      // Venues may contain "_" (kraken_ws): the longest venue the key starts with.
+      const rest = k.slice("kpa_".length);
+      const venue = VENUES.filter((v) => rest.startsWith(`${v}_`)).sort((a, b) => b.length - a.length)[0];
+      expect(venue, k).toBeDefined();
+      expect(CODES).toContain(rest.slice(venue.length + 1));
     }
   });
 

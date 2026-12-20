@@ -1,0 +1,22 @@
+{
+  "channel": "executions",
+  "asset_class": "derivatives",
+  "type": "update",
+  "data": [
+    {
+      "exec_type": "new",
+      "order_status": "new",
+      "order_id": "1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
+      "symbol": "PF_XBTUSD",
+      "side": "buy",
+      "order_type": "limit",
+      "time_in_force": "GTC",
+      "order_qty": 0.8,
+      "remaining_qty": 0.8,
+      "cum_qty": 0,
+      "limit_price": 50000,
+      "timestamp": "2024-03-31T15:46:39.000000Z"
+    }
+  ],
+  "sequence": 1
+}

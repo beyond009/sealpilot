@@ -8,8 +8,11 @@ default = "on"
 license = "AGPL-3.0-only"
 
 [permissions]
-net = ["futures.kraken.com"]
-# Requests and the WebSocket challenge are signed HMAC-SHA512 inside the vault; the plugin never reads the secret.
+# futures.kraken.com: the Derivatives API (and its WebSocket until 1 March 2027); api.kraken.com: only the
+# Unified WebSocket's token (GetWebSocketsToken) and the WebSocket key's check; uws.kraken.com: the Unified WebSocket.
+net = ["futures.kraken.com", "api.kraken.com", "uws.kraken.com"]
+# Requests, the WebSocket challenge and the WebSocket token request are signed HMAC-SHA512 inside the vault; the
+# plugin never reads a secret.
 secrets = ["sign:exchange"]
 # The key fields of the accounts page's add form.
 ui = ["accounts.exchange"]

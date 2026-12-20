@@ -64,7 +64,7 @@ export function Accounts({ expected }: { expected?: number } = {}) {
   const t = useT();
   const lang = useLang();
   const [list, setList] = useState<Account[]>([]);
-  const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
+  const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "", ws_key: "", ws_secret: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [listLoaded, setListLoaded] = useState(false);
@@ -98,8 +98,10 @@ export function Accounts({ expected }: { expected?: number } = {}) {
         ...form,
         secret: shown.has("secret") ? form.secret : "",
         passphrase: shown.has("passphrase") ? form.passphrase : undefined,
+        ws_key: shown.has("ws_key") && form.ws_key.trim() ? form.ws_key : undefined,
+        ws_secret: shown.has("ws_key") && form.ws_secret.trim() ? form.ws_secret : undefined,
       });
-      setForm({ exchange: form.exchange, label: "", key: "", secret: "", passphrase: "" });
+      setForm({ exchange: form.exchange, label: "", key: "", secret: "", passphrase: "", ws_key: "", ws_secret: "" });
       toast.ok(t("tstAccountAdded"));
       await load();
     } catch (err) {

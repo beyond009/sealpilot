@@ -1,0 +1,38 @@
+{
+  "channel": "executions",
+  "asset_class": "derivatives",
+  "type": "snapshot",
+  "data": [
+    {
+      "exec_type": "new",
+      "order_status": "new",
+      "order_id": "5d1e7c2a-0b6f-4a39-9f3e-6c4b1a2d8e90",
+      "symbol": "PF_ETHUSD",
+      "side": "sell",
+      "order_type": "stop-loss",
+      "time_in_force": "GTC",
+      "order_qty": 1.5,
+      "remaining_qty": 1.5,
+      "cum_qty": 0,
+      "reduce_only": true,
+      "triggers": { "reference": "last", "price": 1550.0, "price_type": "static", "status": "untriggered" },
+      "timestamp": "2024-03-31T15:40:00.000000Z"
+    },
+    {
+      "exec_type": "new",
+      "order_status": "new",
+      "order_id": "7a8b9c0d-1e2f-4a5b-8c6d-7e8f9a0b1c2d",
+      "symbol": "PF_XBTUSD",
+      "side": "sell",
+      "order_type": "limit",
+      "time_in_force": "GTC",
+      "order_qty": 0.04,
+      "remaining_qty": 0.04,
+      "cum_qty": 0,
+      "limit_price": 70000,
+      "reduce_only": true,
+      "timestamp": "2024-03-31T15:41:00.000000Z"
+    }
+  ],
+  "sequence": 1
+}

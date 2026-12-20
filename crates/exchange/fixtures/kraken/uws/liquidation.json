@@ -1,0 +1,27 @@
+{
+  "channel": "executions",
+  "asset_class": "derivatives",
+  "type": "update",
+  "data": [
+    {
+      "exec_type": "trade",
+      "order_status": "filled",
+      "exec_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "order_id": "0e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
+      "trade_id": 987654400,
+      "symbol": "PF_ETHUSD",
+      "side": "buy",
+      "order_type": "market",
+      "liquidated": true,
+      "last_qty": 1.5,
+      "last_price": 2317.81,
+      "remaining_qty": 0,
+      "cum_qty": 1.5,
+      "order_qty": 1.5,
+      "liquidity_ind": "t",
+      "fees": [{ "asset": "USD", "qty": 2.6 }],
+      "timestamp": "2024-03-31T16:02:00.000000Z"
+    }
+  ],
+  "sequence": 6
+}

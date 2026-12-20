@@ -29,6 +29,10 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
+mod uws;
+pub use uws::*;
+
+/// The Derivatives WebSocket, served until 1 March 2027 ([`LEGACY_WS_END_MS`]); then [`KRAKEN_UWS`].
 pub const KRAKEN_WS: &str = "wss://futures.kraken.com/ws/v1";
 const V3: &str = "/derivatives/api/v3";
 const HISTORY: &str = "/api/history/v3";
@@ -853,13 +857,19 @@ pub async fn kraken_sign_challenge(c: &dyn Keys, challenge: &str) -> Result<Stri
 }
 
 /// One Kraken Futures connection: challenge, private feeds (open orders, fills), heartbeat. Returns when it
-/// drops; the caller reconnects.
+/// drops; the caller reconnects. From 1 March 2027 Kraken no longer serves it: an account without a
+/// WebSocket key then has no stream (positions are still read every minute).
 pub async fn kraken_stream(
     client: &Client,
     url: &str,
     c: &dyn Keys,
     tx: &mpsc::Sender<Event>,
 ) -> Result<(), StreamError> {
+    if chrono::Utc::now().timestamp_millis() >= LEGACY_WS_END_MS {
+        return Err(StreamError::Refused(
+            "Kraken retired the Derivatives WebSocket on 1 March 2027; add the account again with a WebSocket key".into(),
+        ));
+    }
     let mut ws = timeout(Duration::from_secs(15), client.transport.ws(url))
         .await
         .map_err(|e| StreamError::Connect(e.to_string()))??;

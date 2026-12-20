@@ -248,6 +248,8 @@ pub struct VaultKeys {
     ctx: Ctx,
     account: i64,
     key: String,
+    /// The vault field of the secret: `secret`, or `ws_secret` for Kraken's WebSocket key.
+    secret: &'static str,
 }
 
 impl VaultKeys {
@@ -258,6 +260,18 @@ impl VaultKeys {
             ctx: ctx.clone(),
             account,
             key,
+            secret: "secret",
+        })
+    }
+
+    /// The account's second key (Kraken's WebSocket key: `ws_key` / `ws_secret`), if it has one.
+    pub async fn load_ws(ctx: &Ctx, account: i64) -> Option<VaultKeys> {
+        let key = ctx.vault().exchange_ws_key(account).await.ok()?;
+        Some(VaultKeys {
+            ctx: ctx.clone(),
+            account,
+            key,
+            secret: "ws_secret",
         })
     }
 }
@@ -273,14 +287,14 @@ impl Keys for VaultKeys {
     async fn hmac_sha256(&self, msg: &[u8]) -> std::result::Result<[u8; 32], ExchangeError> {
         self.ctx
             .vault()
-            .sign_hmac_sha256(&SecretRef::exchange(self.account, "secret"), msg)
+            .sign_hmac_sha256(&SecretRef::exchange(self.account, self.secret), msg)
             .await
             .map_err(kernel_err)
     }
     async fn hmac_sha512(&self, msg: &[u8]) -> std::result::Result<Vec<u8>, ExchangeError> {
         self.ctx
             .vault()
-            .sign_hmac_sha512(&SecretRef::exchange(self.account, "secret"), msg)
+            .sign_hmac_sha512(&SecretRef::exchange(self.account, self.secret), msg)
             .await
             .map(|s| s.to_vec())
             .map_err(kernel_err)
@@ -288,7 +302,7 @@ impl Keys for VaultKeys {
     async fn hmac_sha512_b64key(&self, msg: &[u8]) -> std::result::Result<Vec<u8>, ExchangeError> {
         self.ctx
             .vault()
-            .sign_hmac_sha512_b64key(&SecretRef::exchange(self.account, "secret"), msg)
+            .sign_hmac_sha512_b64key(&SecretRef::exchange(self.account, self.secret), msg)
             .await
             .map(|s| s.to_vec())
             .map_err(kernel_err)
@@ -296,7 +310,7 @@ impl Keys for VaultKeys {
     async fn es256(&self, msg: &[u8]) -> std::result::Result<[u8; 64], ExchangeError> {
         self.ctx
             .vault()
-            .sign_es256(&SecretRef::exchange(self.account, "secret"), msg)
+            .sign_es256(&SecretRef::exchange(self.account, self.secret), msg)
             .await
             .map_err(kernel_err)
     }
@@ -344,6 +358,27 @@ fn dir_core(d: sealpilot_kernel::events::Dir) -> sealpilot_core::Dir {
 }
 
 /// A stream event of the library as the kernel's.
+/// The stream URLs of a Kraken account at `now_ms`: the Unified WebSocket when it has a WebSocket key
+/// (account kind `kraken_uws`); otherwise the Derivatives WebSocket until Kraken retires it on 1 March 2027,
+/// then none (the monitor still reads positions every minute).
+pub fn kraken_urls(kind: &str, now_ms: i64) -> Vec<&'static str> {
+    use sealpilot_exchange::kraken;
+    if kind == kraken::KIND_UWS {
+        vec![kraken::KRAKEN_UWS]
+    } else if now_ms < kraken::LEGACY_WS_END_MS {
+        vec![kraken::KRAKEN_WS]
+    } else {
+        Vec::new()
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 pub fn stream_event(e: Event) -> StreamEvent {
     match e {
         Event::Order(o) => StreamEvent::Order(OrderUpdate {
@@ -443,11 +478,11 @@ impl Adapter {
     }
 
     fn urls(&self, a: &ExchangeAccount) -> Vec<&'static str> {
-        use sealpilot_exchange::{bybit, coinbase, deribit, gate, hyperliquid, kraken, stream};
+        use sealpilot_exchange::{bybit, coinbase, deribit, gate, hyperliquid, stream};
         match self.exchange {
             Exchange::Okx => vec![stream::OKX_PRIVATE, stream::OKX_BUSINESS],
             Exchange::Coinbase => vec![coinbase::COINBASE_WS_USER],
-            Exchange::Kraken => vec![kraken::KRAKEN_WS],
+            Exchange::Kraken => kraken_urls(&a.kind, now_ms()),
             Exchange::Bybit => vec![bybit::BYBIT_PRIVATE],
             Exchange::Gate => vec![gate::GATE_WS],
             Exchange::Hyperliquid => vec![hyperliquid::HL_WS],
@@ -471,11 +506,24 @@ impl ExchangeAdapter for Adapter {
 
     async fn check_key(&self, a: &ExchangeAccount) -> Result<KeyCheck> {
         let k = self.keys(a).await?;
-        let c = self
+        let mut c = self
             .client
             .check_key(self.exchange, &k)
             .await
             .map_err(adapter_err)?;
+        if self.exchange == Exchange::Kraken {
+            // The WebSocket key, if the account has one, must be read-only too.
+            if let Some(ws) = VaultKeys::load_ws(&self.ctx, a.id).await {
+                let w = self
+                    .client
+                    .kraken_ws_check(&ws)
+                    .await
+                    .map_err(adapter_err)?;
+                c.read_only &= w.read_only;
+                c.problems.extend(w.problems);
+                c.account_kind = w.account_kind;
+            }
+        }
         Ok(KeyCheck {
             read_only: c.read_only,
             problems: c.texts(),
@@ -647,6 +695,14 @@ impl ExchangeAdapter for Adapter {
             Exchange::Hyperliquid => hyperliquid::hl_stream(ex, url, k.key(), &etx).await,
             Exchange::Binance => stream::binance(ex, &k, Self::binance(a)?, &etx).await,
             Exchange::Coinbase => coinbase::coinbase_stream(ex, url, &k, &etx).await,
+            Exchange::Kraken if url == kraken::KRAKEN_UWS => {
+                match VaultKeys::load_ws(&self.ctx, a.id).await {
+                    Some(ws) => kraken::kraken_uws_stream(ex, url, &ws, &etx).await,
+                    None => Err(StreamError::Refused(
+                        "this Kraken account has no WebSocket key".into(),
+                    )),
+                }
+            }
             Exchange::Kraken => kraken::kraken_stream(ex, url, &k, &etx).await,
             Exchange::Bitget => bitget::bitget_stream(ex, Self::bitget(a)?, &k, &etx).await,
             Exchange::Deribit => deribit::deribit_stream(ex, &k, &etx).await,
