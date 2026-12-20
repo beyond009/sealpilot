@@ -2,10 +2,8 @@
 # SealPilot commit, cargo-deny, cargo-audit; static x86_64 musl binaries) and
 # publishes it as the release SP_TOOLS_TAG of this repository.
 #
-# How the build job reads SealPilot depends on SEALPILOT_PUBLIC in tools.env:
-# true clones it anonymously over https; false uses the read-only deploy key
-# SEALPILOT_DEPLOY_KEY of the `sealpilot-read` environment (which only main can
-# use). No other workflow holds a credential for SealPilot; they download this
+# The build job clones SealPilot (a public repository) anonymously over https;
+# no workflow holds a credential for it. The other workflows download this
 # bundle with their read-only token and check its sha256 against
 # SP_TOOLS_SHA256 in .github/tools.env. Run it by hand after bumping
 # SP_PLUGIN_REV (see tools.env), then pin the printed sha256.
@@ -24,7 +22,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    environment: sealpilot-read
     permissions:
       contents: read
     outputs:
@@ -44,39 +41,17 @@ jobs:
             || { echo "::error::set SP_PLUGIN_REV in .github/tools.env"; exit 1; }
           [[ "$SP_TOOLS_TAG" == "tools-${SP_PLUGIN_REV:0:12}" ]] || { echo "::error::SP_TOOLS_TAG must be tools-${SP_PLUGIN_REV:0:12}"; exit 1; }
           [[ "$SEALPILOT_REPO" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "::error::SEALPILOT_REPO must be https://github.com/<owner>/<repo>"; exit 1; }
-          [[ "${SEALPILOT_PUBLIC:-false}" == true || "${SEALPILOT_PUBLIC:-false}" == false ]] || { echo "::error::SEALPILOT_PUBLIC must be true or false"; exit 1; }
       - name: Toolchain
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
           rustup toolchain install "$TOOLS_RUST" --profile minimal --target x86_64-unknown-linux-musl
-      - name: Build sp-plugin from the pinned SealPilot commit (public, https)
-        if: env.SEALPILOT_PUBLIC == 'true'
+      - name: Build sp-plugin from the pinned SealPilot commit
         run: |
           set -euo pipefail
           export CARGO_NET_GIT_FETCH_WITH_CLI=true RUSTUP_TOOLCHAIN="$TOOLS_RUST"
           cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
             --git "$SEALPILOT_REPO" --rev "$SP_PLUGIN_REV" --features wasm sp-plugin
-      - name: Build sp-plugin from the pinned SealPilot commit (private, deploy key)
-        if: env.SEALPILOT_PUBLIC != 'true'
-        env:
-          SEALPILOT_DEPLOY_KEY: ${{ secrets.SEALPILOT_DEPLOY_KEY }}
-        run: |
-          set -euo pipefail
-          [[ -n "$SEALPILOT_DEPLOY_KEY" ]] || { echo "::error::the sealpilot-read environment has no SEALPILOT_DEPLOY_KEY secret"; exit 1; }
-          umask 077
-          ssh_dir="$RUNNER_TEMP/ssh"
-          mkdir -p "$ssh_dir"
-          trap 'find "$ssh_dir" -type f -exec shred -u {} + 2>/dev/null; rm -rf "$ssh_dir"' EXIT
-          printf '%s\n' "$SEALPILOT_DEPLOY_KEY" > "$ssh_dir/key"
-          unset SEALPILOT_DEPLOY_KEY
-          # github.com's published host key (docs: "GitHub's SSH key fingerprints").
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
-          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
-          export CARGO_NET_GIT_FETCH_WITH_CLI=true RUSTUP_TOOLCHAIN="$TOOLS_RUST"
-          cargo install --locked --root "$RUNNER_TEMP/sp-root" --target x86_64-unknown-linux-musl \
-            --git "ssh://git@github.com/${SEALPILOT_REPO#https://github.com/}.git" --rev "$SP_PLUGIN_REV" \
-            --features wasm sp-plugin
       - name: Build cargo-deny and cargo-audit
         run: |
           set -euo pipefail

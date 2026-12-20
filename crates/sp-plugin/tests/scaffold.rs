@@ -38,8 +38,9 @@ fn default_sdk_is_the_git_dependency() {
     scaffold::create(&opts(&dir, false, None)).unwrap();
     let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     assert!(cargo.contains(&format!(
-        "sealpilot-plugin = {{ git = \"{}\" }}",
-        scaffold::SDK_GIT
+        "sealpilot-plugin = {{ git = \"{}\", version = \"{}\" }}",
+        scaffold::SDK_GIT,
+        scaffold::SDK_VERSION
     )));
     assert!(!cargo.contains("path ="));
     // Only the lockfile is missing until `cargo generate-lockfile`.

@@ -64,8 +64,9 @@ acme-heatmap/
   client/               (with --client) definePlugin(...) entry, package.json and build.mjs (esbuild)
 ```
 
-The scaffold's `Cargo.toml` takes the guest SDK from GitHub (`git = "https://github.com/beyond009/sealpilot"`);
-`Cargo.lock` pins the commit. To develop against a local checkout of SealPilot instead, for example to try SDK
+The scaffold's `Cargo.toml` takes the guest SDK from GitHub
+(`sealpilot-plugin = { git = "https://github.com/beyond009/sealpilot", version = "0.1" }`); `Cargo.lock` pins the
+commit. Keep the `version`: the marketplace's `cargo-deny` refuses a dependency without one as a wildcard. To develop against a local checkout of SealPilot instead, for example to try SDK
 changes that are not on GitHub yet, pass `--sdk-path` with the repository root or its `crates/plugin-guest`:
 
 ```sh

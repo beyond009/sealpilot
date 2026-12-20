@@ -45,14 +45,16 @@ line) for one release if the old one was not compromised.
 
 ### 3. Environments and secrets
 
-All three environments allow deployments from `main` only (custom branch policy). Required reviewers need a public
+Both environments allow deployments from `main` only (custom branch policy). Required reviewers need a public
 repository on the Free plan, so signing runs without a manual approval until the marketplace is public.
 
 | environment | secret | used by |
 | --- | --- | --- |
 | `marketplace-signing` | `MARKETPLACE_SIGNING_KEY` (minisign secret key) | `release.yml` and `revoke.yml`, job `sign` |
 | `marketplace-publish` | `INDEX_DEPLOY_KEY` (SSH, write deploy key of the marketplace repository) | job `publish`: commits the signed files to `main` |
-| `sealpilot-read` | `SEALPILOT_DEPLOY_KEY` (SSH, **read-only** deploy key of `beyond009/sealpilot`) | `tools.yml` only, while `SEALPILOT_PUBLIC=false` |
+
+A third, `sealpilot-read` (secret `SEALPILOT_DEPLOY_KEY`, a read-only deploy key of `beyond009/sealpilot` for
+`tools.yml` while SealPilot was private), was deleted with that deploy key on 2026-12-20.
 
 Repository variables: `MARKETPLACE_ATTEST=false` (attestations need a public repository on this plan);
 `MARKETPLACE_PAGES_URL` unset (a Pages site is public on this plan, so it waits for the marketplace); no
@@ -64,9 +66,8 @@ The PR checks must not hold a credential for anything, and building `sp-plugin` 
 slow. So:
 
 - `tools.yml` (run by hand on `main`) builds `sp-plugin` (`--features wasm`) from `SP_PLUGIN_REV`, plus
-  `cargo-deny` and `cargo-audit`, as static x86_64 musl binaries. Only it reads SealPilot: with
-  `SEALPILOT_PUBLIC=true` in `tools.env`, by an anonymous https clone; with `false` (for a private SealPilot), with
-  the read-only deploy key from `sealpilot-read`, written to a 0600 file and shredded at the end of the step.
+  `cargo-deny` and `cargo-audit`, as static x86_64 musl binaries. Only it reads SealPilot, by an anonymous https
+  clone (SealPilot is public; no credential anywhere).
 - It publishes `sp-tools-x86_64-linux-musl.tar.gz` as the release `SP_TOOLS_TAG` (`tools-<12 hex>`) of the
   marketplace repository; releases are immutable (a second run for the same tag fails).
 - Every other workflow downloads that asset with its read-only token and checks it against `SP_TOOLS_SHA256` in
@@ -78,8 +79,7 @@ Bumping: set `SP_PLUGIN_REV` and `SP_TOOLS_TAG` in a PR, merge, `gh workflow run
 `SP_TOOLS_SHA256` to the value it prints, in a second PR. Bump whenever `crates/sp-plugin`, `crates/wasm-host` or
 `wit/` change in a SealPilot release.
 
-Once SealPilot is public, set `SEALPILOT_PUBLIC=true` and retire the deploy key: see
-[After SealPilot is public](#after-sealpilot-is-public).
+The deploy-key path for a private SealPilot is gone: see [After SealPilot is public](#after-sealpilot-is-public).
 
 ### 5. Publishing
 
@@ -99,7 +99,8 @@ fetched anonymously.
 
 - [x] Source of the first listing: SealPilot's `plugins-examples/analyzer` (`acme.stats`) as **`example.stats`**
       on the branch `src/example.stats` of the marketplace repository, with the guest SDK vendored in `sdk/`
-      (SealPilot was not public yet, so a git dependency could not be fetched by the build).
+      (SealPilot was not public yet, so a git dependency could not be fetched by the build). Since 0.1.1 it is a
+      git dependency (below).
 - [x] Pull request adding `plugins/example.stats.toml`; `marketplace/check` passed; merged (admin merge, the
       bootstrap only; there is no branch protection on this plan to bypass).
 - [x] `release.yml` ([run 50526453911](https://github.com/beyond009/sealpilot-plugins/actions/runs/50526453911))
@@ -147,7 +148,7 @@ Nothing below is needed before the marketplace goes public; the app already poin
    - private vulnerability reporting and secret scanning with push protection (Settings → Code security);
    - optionally Pages: source "GitHub Actions" and `MARKETPLACE_PAGES_URL=https://beyond009.github.io/sealpilot-plugins`
      (a mirror; the app's default stays the raw URL).
-3. Once SealPilot itself is public: [After SealPilot is public](#after-sealpilot-is-public).
+3. ~~Once SealPilot itself is public~~: done 2026-12-20, see [After SealPilot is public](#after-sealpilot-is-public).
 4. Replace or delist `example.stats` when a real first listing arrives (delete `plugins/example.stats.toml` in a PR;
    `release.yml` drops it from the index), and delete the `src/example.stats` branch afterwards.
 
@@ -156,29 +157,29 @@ and required reviewers on a non-public repository; apply the same settings as in
 
 ### After SealPilot is public
 
-The SealPilot repository's own steps are in its `scripts/go-public/README.md`. Then, here:
+Done on 2026-12-20, the day `beyond009/sealpilot` became public (its own steps are in its
+`scripts/go-public/README.md`). The marketplace repository stays private.
 
-1. **Build the tools without a credential.** In a PR, set `SEALPILOT_PUBLIC=true` in `.github/tools.env`; merge.
-   If `SP_PLUGIN_REV` should move too, bump it in the same PR (§4). Run `gh workflow run tools.yml` on `main` only
-   when the tag changes (a release `SP_TOOLS_TAG` is immutable; the existing bundle stays valid, it is pinned by
-   sha256). The `public, https` step of `tools.yml` now runs and the deploy-key step is skipped.
-2. **Retire the read-only deploy key.** In `beyond009/sealpilot`: Settings → Deploy keys → delete
-   "sealpilot-plugins CI (tools.yml, read-only)" (or `gh api repos/beyond009/sealpilot/keys` to find its id, then
-   `gh api -X DELETE repos/beyond009/sealpilot/keys/<id>`). Here: delete the `SEALPILOT_DEPLOY_KEY` secret and the
-   `sealpilot-read` environment (`gh secret delete SEALPILOT_DEPLOY_KEY --env sealpilot-read`,
-   `gh api -X DELETE repos/beyond009/sealpilot-plugins/environments/sealpilot-read`). In a later PR, drop
-   `environment: sealpilot-read`, the deploy-key step and the `SEALPILOT_PUBLIC` switch from `tools.yml` and
-   `tools.env` (GitHub recreates an empty environment if a workflow still names it, which is harmless).
-3. **Switch `example.stats` to the git dependency.** On the `src/example.stats` branch: in `Cargo.toml` replace the
-   `sealpilot-plugin` path dependency on the vendored `sdk/` with
-   `sealpilot-plugin = { git = "https://github.com/beyond009/sealpilot", rev = "<SP_PLUGIN_REV>" }`, delete `sdk/`,
-   run `cargo update -p sealpilot-plugin`, check `sp-plugin build . && sp-plugin lint .` (no `build/path-dependency`
-   warning), commit, then open a PR here bumping `commit` (and `version`, e.g. `0.1.1`) in
-   `plugins/example.stats.toml`. `check.yml` fetches the git dependency before its offline build (`deny.toml`
-   already allows git sources from the `beyond009` organisation); the release
-   pipeline signs and publishes the new version.
-4. The scaffold (`sp-plugin new`) already writes the git dependency; `docs/plugins/getting-started.md` needs no
-   change.
+- [x] **Build the tools without a credential.** [PR #2](https://github.com/beyond009/sealpilot-plugins/pull/2)
+      set `SEALPILOT_PUBLIC=true`; `SP_PLUGIN_REV` did not move, so `tools.yml` did not run (the bundle
+      `tools-b31e5849189a` stays valid, pinned by sha256). Checked before retiring the key: an anonymous
+      `git ls-remote https://github.com/beyond009/sealpilot` works, and with no credential at all cargo resolves
+      `sp-plugin` from that URL at `SP_PLUGIN_REV` with `CARGO_NET_GIT_FETCH_WITH_CLI=true` (the step's exact source).
+- [x] **Retire the read-only deploy key.** Deleted "sealpilot-plugins CI (tools.yml, read-only)" from
+      `beyond009/sealpilot`, and here the `SEALPILOT_DEPLOY_KEY` secret and the `sealpilot-read` environment.
+      [PR #3](https://github.com/beyond009/sealpilot-plugins/pull/3) dropped `environment: sealpilot-read`, the
+      deploy-key step and the `SEALPILOT_PUBLIC` switch from `tools.yml` and `tools.env`.
+- [x] **Switch `example.stats` to the git dependency.** On `src/example.stats` (commit `27b7098`):
+      `sealpilot-plugin = { git = "https://github.com/beyond009/sealpilot", rev = "<SP_PLUGIN_REV>", version = "0.1.0" }`,
+      `sdk/` deleted, version 0.1.1; `sp-plugin build . && sp-plugin lint .` clean. The `version` is required:
+      `deny.toml` has `wildcards = "deny"`, and cargo-deny counts a git dependency without a version as a wildcard
+      (the first check run failed on exactly that). [PR #4](https://github.com/beyond009/sealpilot-plugins/pull/4)
+      bumped `plugins/example.stats.toml` (`check` [run 50586184919](https://github.com/beyond009/sealpilot-plugins/actions/runs/50586184919));
+      `release.yml` [run 50588974025](https://github.com/beyond009/sealpilot-plugins/actions/runs/50588974025)
+      built, signed and released `example.stats-v0.1.1` (sha256 `bc1e38dd…6fbfc4`) and published the index, which
+      lists 0.1.1 and 0.1.0 and verifies against `keys/marketplace.pub`.
+- [x] The scaffold (`sp-plugin new`) writes the git dependency with a version requirement
+      (`version = "0.1"`), so a new plugin passes `cargo-deny` here.
 
 ### Afterwards
 

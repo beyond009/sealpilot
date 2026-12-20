@@ -33,7 +33,7 @@ owner, in step 3. Run the commands from a checkout of `main`, with `gh` logged i
 5. **Check the security tab**: Security → Code scanning shows the first CodeQL run (it starts on the next push or
    pull request; `codeql.yml` skips while the repository is not public); Dependabot opens its first grouped
    pull requests on Monday.
-6. **Marketplace** (`beyond009/sealpilot-plugins`), now that SealPilot is public: follow
+6. **Marketplace** (`beyond009/sealpilot-plugins`), now that SealPilot is public (done 2026-12-20): follow
    `docs/go-live.md` → "After SealPilot is public" there (template copy: [market/docs/go-live.md](../../market/docs/go-live.md)):
    set `SEALPILOT_PUBLIC=true` in `.github/tools.env`, delete the read-only deploy key
    "sealpilot-plugins CI (tools.yml, read-only)" from this repository (Settings → Deploy keys) and the

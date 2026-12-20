@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// Toolchain pinned in new projects.
 pub const PINNED_TOOLCHAIN: &str = "1.100.1";
+/// Guest SDK version requirement, written next to [`SDK_GIT`]: the marketplace's cargo-deny
+/// (`wildcards = "deny"`) refuses a dependency without one, git dependencies included.
 pub const SDK_VERSION: &str = "0.1";
 /// Where new projects take the guest SDK from (a git dependency; `Cargo.lock` pins the commit).
 pub const SDK_GIT: &str = "https://github.com/beyond009/sealpilot";
@@ -276,8 +278,9 @@ pub fn create(opts: &NewOptions) -> Result<PathBuf> {
     );
     let sdk_dep = match &opts.sdk_path {
         None => format!(
-            "# The guest SDK. Cargo.lock pins the exact commit; CI builds with --locked.\n\
-             sealpilot-plugin = {{ git = \"{SDK_GIT}\" }}\n"
+            "# The guest SDK. Cargo.lock pins the exact commit; CI builds with --locked. The version\n\
+             # requirement keeps the marketplace's cargo-deny from treating it as a wildcard.\n\
+             sealpilot-plugin = {{ git = \"{SDK_GIT}\", version = \"{SDK_VERSION}\" }}\n"
         ),
         Some(p) => {
             let sdk = resolve_sdk_path(p)?;
@@ -285,7 +288,7 @@ pub fn create(opts: &NewOptions) -> Result<PathBuf> {
             format!(
                 "# The guest SDK from a local checkout (sp-plugin new --sdk-path), for development only.\n\
                  # The marketplace rebuilds from your repository alone: before publishing, switch to\n\
-                 #   sealpilot-plugin = {{ git = \"{SDK_GIT}\" }}\n\
+                 #   sealpilot-plugin = {{ git = \"{SDK_GIT}\", version = \"{SDK_VERSION}\" }}\n\
                  # and run `cargo update -p sealpilot-plugin`.\n\
                  sealpilot-plugin = {{ path = {} }}\n",
                 toml::Value::String(path.to_string())
