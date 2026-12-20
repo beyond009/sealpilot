@@ -8,8 +8,9 @@ owner, in step 3. Run the commands from a checkout of `main`, with `gh` logged i
 
 1. **Merge the preparation** (this branch) into `main` and push as usual. Check the last CI, e2e and audit runs.
 2. **Last look at secrets** in the tree and history, with [gitleaks](https://github.com/gitleaks/gitleaks):
-   `gitleaks git --redact .` and `gitleaks dir --redact .`. Findings at preparation time were test placeholders
-   only. The history itself is kept as it is.
+   `gitleaks git --redact .` and `gitleaks dir --redact .` (both read `.gitleaks.toml`, which allowlists the
+   golden snapshots' trade ids and Kraken's documentation sample keys). At preparation time both reported no
+   leaks. The history itself is kept as it is.
 3. **Make the repository public**: Settings → General → Danger zone → Change visibility → Public
    (or `gh repo edit beyond009/sealpilot --visibility public --accept-visibility-change-consequences`).
 4. **Apply the public-repository settings**, first as a dry run:
