@@ -80,6 +80,39 @@ aarch64 dev box, `cargo build --release --locked -p sealpilot -j 3` from an empt
 Fat LTO costs about 40 s more than thin for another 3.6 MB, so the profile uses fat.
 On x86_64 expect about 48 MB instead of 66 MB.
 
+## Container builds
+
+The Dockerfile (docker-compose, the Railway template, the GHCR image) builds with
+`[profile.release-docker]` instead: `lto = false` (each crate is still optimised on its
+own) and 16 codegen units, same `strip` and `panic = "unwind"`. Fat LTO with one codegen
+unit does its last step on one core and needed over 10 GB of memory, which hosted
+builders may not have.
+
+Measured in Docker Desktop (8 CPUs, aarch64 Linux VM) on a Mac shared with other builds
+(load 8-20, so ±30%). "Last step" is `cargo build` once the dependencies are a cached
+layer; peak memory is the largest rustc process (GNU time).
+
+| Profile | Last step | After a one-line change | Peak memory | Stripped size |
+|---|---:|---:|---:|---:|
+| `release` (fat LTO, 1 CGU) | 8m 53s | about the same | 10.4 GB | 53.3 MB |
+| thin LTO, 16 CGUs | 2m 26s | 2m 21s | 2.0 GB | 75.8 MB |
+| **`release-docker`: no LTO, 16 CGUs** | 1m 44s | 1m 34s | 1.9 GB | 73.4 MB |
+
+Thin LTO is no smaller here (more inlining) and slower, so the container profile has no
+cross-crate LTO. The size only matters for the image (180 MB instead of 160 MB). For the
+smallest image, `docker build --build-arg CARGO_PROFILE=release .`.
+
+Whole image, same machine:
+
+| Dockerfile | Cold build | Rebuild after a one-line change in `crates/sealpilot` |
+|---|---:|---:|
+| before (every dependency in the same layer as the code, `release` profile) | 8m 15s | 8m 28s |
+| after (cargo-chef dependency layer, `release-docker`) | 6m 46s | 1m 38s |
+
+The cold build includes about a minute to install cargo-chef. A rebuild recompiles only
+the workspace crates; the npm install, the UI build (unless `web/` or a plugin's
+`client/` changed) and every dependency are cached layers.
+
 ## Not done
 
 - Dropping aws-lc (about 1-2 MB of C) needs a ring-backed `sigstore_crypto::CryptoProvider`

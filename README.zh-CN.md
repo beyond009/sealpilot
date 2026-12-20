@@ -121,6 +121,8 @@ docker compose logs sealpilot | grep "setup token"
   `ssh -L 8080:127.0.0.1:8080 your-server`。走 HTTPS 时设置 `SEALPILOT_SECURE_COOKIE=true`。
 - `data/` 是数据库，`secrets/master.key` 是加密 API Key 和渠道 Token 的主密钥。**两者分开备份。**
 - `docker-compose.yml` 里设置了 `TZ`，改成你自己的时区。
+- 容器以 root 启动，只用来把 `data/` 和 `secrets/` 交给容器里的 `sealpilot` 用户，然后以这个用户运行服务。
+  在容器里执行命令也用这个用户：`docker compose exec -u sealpilot sealpilot sealpilot backup`。
 
 ### Railway
 
@@ -129,14 +131,18 @@ docker compose logs sealpilot | grep "setup token"
    - 自动生成的 `SEALPILOT_MASTER_KEY` 变量，用来加密保存的 Key；
    - `*.up.railway.app` 域名和 HTTPS。
 2. 如果要连币安，首次部署前把服务的区域改成 **EU West（阿姆斯特丹）** 或 **Southeast Asia（新加坡）**
-   （Settings → Deploy → Regions）。
+   （Settings → Deploy → Regions）：币安拒绝美国 IP。
 3. 部署完成后打开 **Deploy Logs**，找到含 `setup token` 的那一行，打开服务的域名，输入这个初始化口令并设置管理员密码。
 
-**把 `SEALPILOT_MASTER_KEY`（Variables 页）另外备份好。** 丢了它，即使数据库还在，保存的 API Key 和提醒渠道的
-Token 也读不出来。
+- **把 `SEALPILOT_MASTER_KEY`（Variables 页）存进密码管理器，并且永远不要改它。** 丢了它，即使数据库还在，保存的
+  API Key 和提醒渠道的 Token 也读不出来。
+- **备份：** 打开 Railway 的存储卷备份（Backups 页），再打开 SealPilot 自己的加密备份，传到一个私有 GitHub 仓库
+  （**插件 → 备份**）。
+- **交易所 Key 绑定 IP** 需要固定出口 IP，Railway 只在 Pro 套餐提供（Settings → Networking → Enable Static IPs，
+  把列出的每个地址都加进白名单）。否则出口 IP 在重新部署后会变，IP 白名单留空（Key 依然是只读的）。
+- **更新：** 打开项目时 Railway 会提示模板的新版本；应用后会重新构建并重启服务，中间离线几秒。
 
-Railway 的出口 IP 在重新部署后可能变化，绑定了 IP 的交易所 Key 可能会失效。只有当你的 Railway 套餐给服务提供固定出口
-IP 时才绑定；否则 IP 白名单留空（Key 依然是只读的）。
+更多细节（包括在 Railway 上恢复备份）见 [docs/railway.md](docs/railway.md)。
 
 ### 从源码运行
 
