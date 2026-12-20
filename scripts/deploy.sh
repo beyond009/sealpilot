@@ -8,7 +8,7 @@
 #
 # The server downloads the binary itself (the public release asset, or a signed, short-lived
 # artifact URL), so nothing large is copied from this machine and no token is ever stored
-# on, or sent to, the server.
+# on, or sent to, the server. The build matches the server's `uname -m` (x86_64 or aarch64).
 #
 # Environment:
 #   DEPLOY_HOST          ssh host: anything ssh accepts (user@host or a ~/.ssh/config alias). Required.
@@ -34,7 +34,7 @@ DATA_DIR=${DEPLOY_DATA_DIR:-/var/lib/sealpilot/data}
 HEALTH_URL=${DEPLOY_HEALTH_URL:-http://127.0.0.1:8080/api/session}
 KEEP=${DEPLOY_KEEP:-5}
 WORKFLOW=release.yml
-ARTIFACT=sealpilot-linux-x86_64
+ARTIFACT= # sealpilot-linux-<arch>, set once the server's architecture is known
 POLL=${DEPLOY_POLL:-15}
 HEALTH_SECS=${DEPLOY_HEALTH_SECS:-60}
 RUN_TIMEOUT=${DEPLOY_RUN_TIMEOUT:-2700}
@@ -44,7 +44,7 @@ MODE=deploy
 REF=main
 BACKUP_NAME=
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while (($#)); do
   case $1 in
@@ -112,6 +112,7 @@ DB=$DATA/sealpilot.db
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/api/session}
 HEALTH_SECS=${HEALTH_SECS:-60}
 KEEP=${KEEP:-5}
+ARCH=${ARCH:-x86_64}
 
 say() { printf '    [server] %s\n' "$*" >&2; }
 fail() { printf '    [server] FAILED: %s\n' "$*" >&2; exit 1; }
@@ -219,9 +220,9 @@ do_deploy() {
     zpath=$work/a.zip
     curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$zpath" "$URL" || fail "download failed"
   fi
-  python3 -I - "$zpath" "$work" <<'PY' || fail "artifact check failed"
+  python3 -I - "$zpath" "$work" "$ARCH" <<'PY' || fail "artifact check failed"
 import hashlib, sys, zipfile
-zpath, dest = sys.argv[1], sys.argv[2]
+zpath, dest, arch = sys.argv[1], sys.argv[2], sys.argv[3]
 if zpath != "-":  # a release.yml artifact: a zip with the binary, its sha256 and COMMIT
     with zipfile.ZipFile(zpath) as z:
         names = set(z.namelist())
@@ -239,8 +240,9 @@ if got != want:
     sys.exit(f"sha256 mismatch: artifact says {want}, binary is {got}")
 with open(f"{dest}/sealpilot", "rb") as f:
     hdr = f.read(20)
-if hdr[:4] != b"\x7fELF" or hdr[18:20] != b"\x3e\x00":
-    sys.exit("not an x86_64 ELF binary")
+machine = {"x86_64": b"\x3e\x00", "aarch64": b"\xb7\x00"}[arch]  # e_machine, little-endian
+if hdr[:4] != b"\x7fELF" or hdr[18:20] != machine:
+    sys.exit(f"not an {arch} ELF binary")
 print(f"    [server] sha256 ok: {got}", file=sys.stderr)
 PY
   if [[ -f $work/COMMIT ]] && [[ $(tr -d '[:space:]' <"$work/COMMIT") != "$SHA" ]]; then
@@ -339,6 +341,7 @@ do_rollback() {
 # The script itself arrives on stdin (bash -s): run the actions with stdin detached so no
 # child can swallow it. The case is parsed whole before it runs.
 case $ACTION in
+  arch) out arch "$(uname -m)" ;;
   probe) probe ;;
   deploy) do_deploy ;;
   rollback) do_rollback ;;
@@ -352,6 +355,18 @@ common_vars() {
   printf 'REMOTE_ROOT=%s\nHEALTH_SECS=%s\nSERVICE=%s\nBIN_DIR=%s\nDATA_DIR=%s\nHEALTH_URL=%s\nKEEP=%s\n' \
     "$(q "${DEPLOY_REMOTE_ROOT:-}")" "$(q "$HEALTH_SECS")" "$(q "$SERVICE")" "$(q "$BIN_DIR")" \
     "$(q "$DATA_DIR")" "$(q "$HEALTH_URL")" "$(q "$KEEP")"
+}
+
+# server_arch: the release asset suffix for the server's `uname -m`, or a message and status 1.
+server_arch() {
+  local m
+  m=$(remote "$(common_vars)"$'\nACTION=arch' | awk -F= '/^RESULT arch=/{print $2; exit}') || true
+  case $m in
+    x86_64 | amd64) echo x86_64 ;;
+    aarch64 | arm64) echo aarch64 ;;
+    '') echo "cannot read the server's architecture (uname -m over ssh)" >&2; return 1 ;;
+    *) echo "the server is $m; releases are built for x86_64 and aarch64 only" >&2; return 1 ;;
+  esac
 }
 
 summary() { # reads RESULT lines from the remote output file (bash 3.2 safe: macOS)
@@ -391,6 +406,12 @@ fi
 if [[ $MODE == release ]]; then
   # A published GitHub Release: public URLs, no token or gh needed.
   [[ $REF =~ ^[A-Za-z0-9._-]+$ ]] || die "bad tag: $REF"
+fi
+ARCH=$(server_arch) || die "unsupported server"
+ARTIFACT=sealpilot-linux-$ARCH
+log "server architecture: $ARCH (asset $ARTIFACT)"
+
+if [[ $MODE == release ]]; then
   log "resolving tag $REF"
   refs=$(retry 5 git ls-remote "https://github.com/$REPO" "refs/tags/$REF" "refs/tags/$REF^{}") || die "cannot list tags of $REPO"
   SHA=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$REF^{}" '$2==t{print $1}')
@@ -400,7 +421,7 @@ if [[ $MODE == release ]]; then
   if ((DRY_RUN)); then
     log "dry run: would deploy release $REF (commit $SHA) to $HOST:"
     cat >&2 <<EOF
-    1. server: curl $base/$ARTIFACT and its .sha256, verify the sha256 and that it is an x86_64 ELF
+    1. server: curl $base/$ARTIFACT and its .sha256, verify the sha256 and that it is an $ARCH ELF
     2. server: online-backup the DB to $DATA_DIR/backup-pre-${SHA:0:7}.db, keep newest $KEEP
     3. server: sealpilot -> sealpilot.prev, new -> sealpilot, systemctl restart $SERVICE
     4. server: health check ${HEALTH_SECS}s ($SERVICE active, $HEALTH_URL 200, no ERROR in journal);
@@ -414,6 +435,7 @@ EOF
   run_remote "$(common_vars)
 ACTION=deploy
 KIND=release
+ARCH=$(q "$ARCH")
 SHA=$(q "$SHA")
 RUN_ID=$(q "$REF")
 URL=$(q "$base/$ARTIFACT")
@@ -503,7 +525,7 @@ if ((DRY_RUN)); then
   log "dry run: would deploy $SHA (run ${RUN_ID:-<new>}, artifact ${ART_ID:-<pending>}) to $HOST:"
   cat >&2 <<EOF
     1. ask GitHub for a short-lived signed download URL for the artifact (token stays here)
-    2. server: curl the zip, unzip with python3, verify sha256 against sealpilot.sha256
+    2. server: curl the zip, unzip with python3, verify sha256 against sealpilot.sha256 and that it is an $ARCH ELF
     3. server: online-backup the DB to $DATA_DIR/backup-pre-${SHA:0:7}.db, keep newest $KEEP
     4. server: sealpilot -> sealpilot.prev, new -> sealpilot, systemctl restart $SERVICE
     5. server: health check ${HEALTH_SECS}s ($SERVICE active, $HEALTH_URL 200, no ERROR in journal);
@@ -529,6 +551,7 @@ URL=$(retry 5 signed_url) || die "cannot get artifact download URL"
 log "deploying ${SHA:0:7} (run $RUN_ID, artifact $ART_ID) to $HOST"
 run_remote "$(common_vars)
 ACTION=deploy
+ARCH=$(q "$ARCH")
 SHA=$(q "$SHA")
 RUN_ID=$(q "$RUN_ID")
 URL=$(q "$URL")"

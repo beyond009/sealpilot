@@ -51,6 +51,17 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all
 
+  # scripts/deploy.sh against a fake server (scripts/test-deploy): no ssh, no network, no secrets.
+  deploy-script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: shellcheck scripts/deploy.sh scripts/test-deploy/run.sh scripts/test-deploy/bin/* scripts/test-deploy/rbin/*
+      - run: scripts/test-deploy/run.sh
+
   # Developer Certificate of Origin: every commit of a pull request carries a Signed-off-by line
   # matching its author (CONTRIBUTING.md, "Licence and sign-off").
   dco:

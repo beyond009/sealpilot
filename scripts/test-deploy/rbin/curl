@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Server curl stub: artifact zip, release assets from $FAKE/release/, the health URL.
+S=$FAKE out='' url=''
+for ((i = 1; i <= $#; i++)); do
+  a=${!i}
+  case $a in
+    -o) j=$((i + 1)); out=${!j} ;;
+    http*) url=$a ;;
+  esac
+done
+echo "$url" >>"$S/curl.log"
+case $url in
+  https://blob.example/*) cp "$S/artifact.zip" "$out" ;;
+  https://github.com/o/r/releases/download/*)
+    f=$S/release/${url##*/}
+    [[ -f $f ]] || { echo "curl: (22) 404 $url" >&2; exit 22; }
+    cp "$f" "$out"
+    ;;
+  http://127.0.0.1:8080/*)
+    code=000
+    [[ $(cat "$S/unit") == active ]] && code=$(cat "$S/http" 2>/dev/null || echo 200)
+    printf %s "$code"
+    ;;
+  *) echo "curl stub (server): $url" >&2; exit 7 ;;
+esac

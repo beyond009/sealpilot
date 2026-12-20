@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# gh stub; state in $FAKE.
+S=$FAKE
+echo "gh $*" >>"$S/gh.log"
+if [[ -f $S/gh_flaky ]]; then
+  n=$(cat "$S/gh_flaky")
+  if ((n > 0)); then echo $((n - 1)) >"$S/gh_flaky"; exit 1; fi
+fi
+jq=
+for ((i = 1; i <= $#; i++)); do
+  if [[ ${!i} == --jq ]]; then j=$((i + 1)); jq=${!j}; fi
+done
+case "$1 $2" in
+  "auth status") exit 0 ;;
+  "auth token") echo ghs_FAKESECRETTOKEN ;;
+  "workflow run") echo triggered >"$S/triggered"; echo 0 >"$S/polls" ;;
+  "run list")
+    ids=
+    [[ -f $S/run_success ]] && ids=111
+    [[ -f $S/triggered ]] && ids="$ids 222"
+    case $jq in
+      *'conclusion=="success"'*) [[ ! -f $S/run_success ]] || echo 111 ;;
+      *'status!="completed"'*) : ;;
+      *) for i in $ids; do echo "$i"; done ;;
+    esac
+    ;;
+  "run view")
+    n=$(cat "$S/polls" 2>/dev/null || echo 9)
+    echo $((n + 1)) >"$S/polls"
+    if ((n < 2)); then echo "in_progress "; else echo "completed success"; fi
+    ;;
+  "api repos/o/r/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;
+  api*)
+    case $jq in
+      *length*) echo 1 ;;
+      *'[0].id'*) echo 999 ;;
+    esac
+    ;;
+  *) echo "unhandled gh $*" >&2; exit 1 ;;
+esac

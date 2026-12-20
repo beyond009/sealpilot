@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# systemctl stub. A binary containing MIGRATE changes the schema on start; one containing BAD logs an ERROR
+# and leaves the unit failed.
+S=$FAKE R=$DEPLOY_REMOTE_ROOT
+echo "systemctl $*" >>"$S/calls"
+start() {
+  local bin=$R/opt/sealpilot/sealpilot
+  if grep -q MIGRATE "$bin"; then
+    python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table if not exists newtbl(x)'); c.execute('pragma user_version=7'); c.execute('insert into t values (99)'); c.commit()" \
+      "$R/var/lib/sealpilot/data/sealpilot.db"
+  fi
+  if grep -q BAD "$bin"; then
+    echo failed >"$S/unit"
+    echo "$(date +%s)|2026 ERROR sealpilot: boom" >>"$S/journal"
+  else
+    echo active >"$S/unit"
+    echo "$(date +%s)|INFO started $(grep -ao 'VER[0-9a-z]*' "$bin")" >>"$S/journal"
+  fi
+}
+case $1 in
+  restart | start) start ;;
+  stop) echo inactive >"$S/unit" ;;
+  is-active)
+    st=$(cat "$S/unit")
+    [[ $2 == --quiet ]] || echo "$st"
+    [[ $st == active ]]
+    ;;
+esac
