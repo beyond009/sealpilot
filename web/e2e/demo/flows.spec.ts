@@ -21,6 +21,23 @@ test.describe("Live", () => {
     await expect(page.locator("main.page")).toContainText(/daily loss limit of −150/);
   });
 
+  test("offline, the account tiles say where their data is from instead of \"live updates on\"", async ({ page }) => {
+    // Regression: with the offline copy on screen every tile still claimed a live stream, beside the offline banner.
+    await open(page, "live", "?offline=1");
+    await expect(page.locator(".offline-bar")).toContainText(/Offline · data from \d\d:\d\d/);
+    const subs = page.locator("main.page dl.facts .fact-sub");
+    expect(await subs.count()).toBeGreaterThanOrEqual(2);
+    for (const sub of await subs.all()) await expect(sub).toHaveText(/^offline · data from \d\d:\d\d$/);
+    await expect(page.locator("main.page")).not.toContainText("live updates on");
+    await expect(page.locator("main.page .finding .pulse")).toHaveCount(0);
+  });
+
+  test("online, the tiles show the live stream", async ({ page }) => {
+    await open(page, "live");
+    await expect(page.locator("main.page dl.facts .fact-sub.stream-on").first()).toHaveText("live updates on");
+    await expect(page.locator("main.page .finding .pulse")).toHaveCount(1);
+  });
+
   test("the alerts log lists rule breaks", async ({ page }) => {
     await open(page, "live");
     await expect(page.locator("main.page")).toContainText(/No stop/i);
@@ -187,7 +204,8 @@ test.describe("Plugins", () => {
   });
 
   test("install from the market goes through the permissions dialog", async ({ page }) => {
-    await open(page, "plugins");
+    // The example listing (the real marketplace is not public yet).
+    await open(page, "plugins", "?market=preview");
     await page.getByRole("tab", { name: "Market" }).click();
     const card = page.locator(".plg-card").filter({ has: page.getByRole("button", { name: "Install" }) }).first();
     await expect(card).toBeVisible();
@@ -213,14 +231,19 @@ test.describe("Plugins", () => {
     await expect(page.locator("main.page")).toContainText(/Installed/);
   });
 
-  test("Market says when the marketplace is not public yet", async ({ page }) => {
-    await open(page, "plugins", "?market=notpublic");
+  for (const query of ["", "?market=notpublic"])
+  test(`Market says when the marketplace is not public yet${query ? ` (${query})` : " (the default)"}`, async ({ page }) => {
+    await open(page, "plugins", query);
     await page.getByRole("tab", { name: "Market" }).click();
     // A calm note, not an error with a retry button.
     const note = page.locator(".plg-market-notpublic");
     await expect(note).toContainText("The plugin marketplace is not open yet", { timeout: 30_000 });
     await expect(note).toContainText("The SealPilot plugin marketplace is not public yet.");
     await expect(page.locator("main.page .sp-error-state")).toHaveCount(0);
+    // No example listing and no revoked-plugin notice from a marketplace nobody can reach yet.
+    await expect(page.locator(".plg-card").filter({ has: page.getByRole("button", { name: "Install" }) })).toHaveCount(0);
+    await expect(page.locator(".plg-revoked-banner")).toHaveCount(0);
+    await expect(page.locator("main.page")).not.toContainText("market.sealpilot.example");
     // Installing from a file is still offered, in a folded card no taller than its title line.
     const file = page.locator("details.plg-file");
     await expect(file).toBeVisible();
@@ -273,6 +296,32 @@ test.describe("AI chat", () => {
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   });
 
+  test("\"Jump to latest\" never sits over the answer's text", async ({ page }) => {
+    // Regression: the button floated over the log, on top of the lines behind it. Now the dock's band reaches up
+    // behind it, so whatever is at the button's height is the dock (the text scrolls under it), at both widths.
+    await ask(page);
+    await expect(page.locator(".chat-msg.assistant.live")).toHaveCount(0, { timeout: 40_000 });
+    for (const width of [1300, 390]) {
+      await page.setViewportSize({ width, height: width > 600 ? 900 : 844 });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.mouse.move(width / 2, 300);
+      await page.mouse.wheel(0, -400);
+      const jump = page.getByRole("button", { name: "Jump to latest" });
+      await expect(jump).toBeVisible();
+      const misses = await jump.evaluate((b) => {
+        const r = b.getBoundingClientRect();
+        const out: string[] = [];
+        for (const y of [r.top - 4, r.top + 2, r.top + r.height / 2, r.bottom - 2])
+          for (const x of [Math.max(2, r.left - 40), r.left + 4, r.right - 4, Math.min(innerWidth - 2, r.right + 40)]) {
+            const hit = document.elementFromPoint(x, y);
+            if (!hit?.closest(".chat-dock")) out.push(`${Math.round(x)},${Math.round(y)}: ${hit?.tagName.toLowerCase()}.${hit ? [...hit.classList].join(".") : ""}`);
+          }
+        return out;
+      });
+      expect(misses, `at ${width}px`).toEqual([]);
+    }
+  });
+
   test("Stop before any text keeps the question", async ({ page }) => {
     await ask(page);
     await page.getByRole("button", { name: "Stop", exact: true }).click();
@@ -311,6 +360,44 @@ test.describe("Trades", () => {
     await page.getByRole("combobox", { name: "Rule" }).selectOption({ index: 0 });
     await page.getByRole("searchbox", { name: "Search trades" }).fill("");
     await expect(headline(page)).toContainText("546 trades");
+  });
+
+  for (const width of [1300, 390])
+  test(`the AI review and the random-entry comparison stay clear of the fills (${width}px)`, async ({ page }) => {
+    // Regression: a long quantity made the fills table wider than its column and it ran under the AI review, whose
+    // first line was cut off; on phones the comparison's line ran off the screen.
+    await page.setViewportSize({ width, height: width > 600 ? 900 : 844 });
+    await open(page, "trades");
+    await page.locator("tbody tr.trip-row").first().click();
+    const detail = page.locator(".trade-detail").first();
+    const table = detail.locator(".fills table");
+    const review = detail.locator(".review");
+    await expect(table.locator("tbody tr").first()).toBeVisible();
+    await expect(review).toBeVisible();
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const [fills, t, r] = await Promise.all([detail.locator(".fills").boundingBox(), table.boundingBox(), review.boundingBox()]);
+      // The table stays inside its own box (or that box scrolls it), and that box does not touch the review.
+      const clipped = await detail.locator(".fills").evaluate((el) => getComputedStyle(el).overflowX !== "visible");
+      if (!clipped) expect(t!.x + t!.width, scheme).toBeLessThanOrEqual(fills!.x + fills!.width + 1);
+      const apart = r!.x >= fills!.x + fills!.width || r!.y >= fills!.y + fills!.height;
+      expect(apart, `${scheme}: fills ${JSON.stringify(fills)} review ${JSON.stringify(r)}`).toBe(true);
+      // The review's first line is not covered: the topmost thing at its start is the review itself.
+      const covered = await review.evaluate((el) => {
+        const line = el.querySelector(".md p, .md, p") as HTMLElement;
+        const b = line.getBoundingClientRect();
+        line.scrollIntoView({ block: "center" });
+        const c = line.getBoundingClientRect();
+        const hit = document.elementFromPoint(c.left + 3, c.top + Math.min(8, b.height / 2));
+        return hit && el.contains(hit) ? "" : `${hit?.tagName}.${hit?.className}`;
+      });
+      expect(covered, scheme).toBe("");
+      // Nothing of the detail runs off the screen sideways (the fills scroll inside their box instead).
+      for (const sel of [".trade-detail", ".bench-trade"]) {
+        const box = await page.locator(sel).first().boundingBox();
+        if (box) expect(box.x + box.width, `${sel} ${scheme}`).toBeLessThanOrEqual(width + 1);
+      }
+    }
   });
 
   test("a row opens its chart and fills", async ({ page }) => {

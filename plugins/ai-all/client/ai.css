@@ -112,7 +112,12 @@
 /* The dock: the composer, stuck to the bottom of the window. */
 .chat-dock { position: sticky; bottom: 0; z-index: 5; margin-top: auto; padding: 18px 0 max(10px, env(safe-area-inset-bottom));
   background: linear-gradient(to bottom, transparent, var(--chat-bg) 18px); }
-.chat button.chat-jump { position: absolute; top: -30px; left: 50%; transform: translateX(-50%); height: 32px; padding: 0 13px 0 10px; gap: 6px; border-radius: 999px;
+/* While "jump to latest" shows, the dock's fade reaches up behind it: the answer scrolls under an even band instead
+   of running beneath the button. Drawn over the log, so nothing moves when it comes and goes. */
+.chat-dock.away { background: var(--chat-bg); }
+.chat-dock.away::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 50px;
+  background: linear-gradient(to bottom, transparent, var(--chat-bg) 12px); }
+.chat button.chat-jump { position: absolute; top: -36px; z-index: 1; left: 50%; transform: translateX(-50%); height: 32px; padding: 0 13px 0 10px; gap: 6px; border-radius: 999px;
   background: var(--card); color: var(--text); border: 1px solid var(--line); font-size: 13px; font-weight: 550; box-shadow: 0 6px 18px -8px rgb(14 27 36 / 0.35); }
 .chat button.chat-jump:hover:not(:disabled) { filter: none; border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
 .chat-nomodel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; padding: 10px 10px 10px 14px; border-radius: 12px; font-size: 13.5px;

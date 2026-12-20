@@ -13,7 +13,8 @@ import { ChartSkeleton, LiveSkeleton, LoadError } from "./loading";
 import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
 import { LiveKeyBanners } from "./KeyCheck";
-import { PullToRefresh } from "./Pwa";
+import { PullToRefresh, useOffline } from "./Pwa";
+import { offlineTime } from "./pwa/offline";
 
 /** A Deribit option (BTC-26DEC26-100000-C): shown read-only, it has no place in the trade history yet. */
 const isOption = (inst: string) => /^[A-Z]+-\d{1,2}[A-Z]{3}\d{2}-\d+(?:d\d+)?-[CP]$/.test(inst);
@@ -77,6 +78,7 @@ function LiveBanners({ waiting = false }: { waiting?: boolean }) {
 
 export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetupAlerts: () => void }) {
   const t = useT();
+  const offline = useOffline();
   const lang = useLang();
   // undefined: the first answer has not come; null: the monitor has nothing yet.
   const [v, setV] = useState<LiveView | null | undefined>(undefined);
@@ -227,7 +229,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </div>
         )}
         <p className="finding-sub updated">
-          <span className="pulse" aria-hidden="true" />
+          {!offline.offline && <span className="pulse" aria-hidden="true" />}
           {t("liveUpdated", { t: dateTime(v.ts) })}
           <Refreshing active={refreshing} label={t("ldRefreshing")} />
           {err && <span className="error small">{err}</span>}
@@ -241,8 +243,17 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
             <div className="fact" key={a.id}>
               <dt>{a.label}</dt>
               <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : <Flash value={v.day_pnl[a.id] ?? 0}>{money(v.day_pnl[a.id] ?? 0)}</Flash>}</dd>
-              <dd className={`fact-sub ${v.failed[a.id] ? "error" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
-                {v.failed[a.id] ? `${t("readFailed")}: ${v.failed[a.id]}` : v.streams[a.id] ? t("streamOn") : t("streamOff")}
+              {/* From this device's offline copy, the server's stream state is as old as the data: say offline instead. */}
+              <dd className={`fact-sub ${v.failed[a.id] ? "error" : offline.offline ? "stream-offline" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
+                {v.failed[a.id]
+                  ? `${t("readFailed")}: ${v.failed[a.id]}`
+                  : offline.offline
+                    ? offline.since
+                      ? t("streamOfflineFrom", { t: offlineTime(offline.since) })
+                      : t("streamOffline")
+                    : v.streams[a.id]
+                      ? t("streamOn")
+                      : t("streamOff")}
               </dd>
             </div>
           ))}

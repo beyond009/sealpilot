@@ -24,9 +24,12 @@ export function demoStalled(): "monitor" | "stream" | null {
   return v === "stream" ? "stream" : v ? "monitor" : null;
 }
 
-/** `?market=notpublic`: the Market tab as the app shows it while the official marketplace is not public yet. */
-export function demoMarketNotPublic(): boolean {
-  return new URLSearchParams(window.location.search).get("market") === "notpublic";
+/**
+ * The Market tab shows what the app shows today: the official marketplace is not public yet (also `?market=notpublic`).
+ * `?market=preview` lists the demo's example plugins instead, to show what browsing and installing will look like.
+ */
+export function demoMarketPreview(): boolean {
+  return new URLSearchParams(window.location.search).get("market") === "preview";
 }
 
 /**
