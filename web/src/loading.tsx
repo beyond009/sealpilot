@@ -140,11 +140,6 @@ export function TradesRowsSkeleton({ cols = 10 }: { cols?: number }) {
   return <SkeletonRows rows={8} cols={cols} numeric={[3, 4, 5, 6, 7, 8]} />;
 }
 
-/**
- * The Accounts page's cards while the list loads: as many as the list had last time in this browser (else two),
- * each laid out like a real card (title and kind, stats, key-checked line, actions), so nothing moves when the
- * cards arrive.
- */
 export function AccountsSkeleton({ n = 2 }: { n?: number }) {
   const t = useT();
   return (
@@ -155,20 +150,16 @@ export function AccountsSkeleton({ n = 2 }: { n?: number }) {
             <div className="acct-head">
               <Skeleton shape="block" width={34} height={34} />
               <div className="acct-title skel-grow">
-                <Skeleton width="46%" className="skel-acct-title" />
-                <Skeleton width="30%" className="skel-acct-kind" />
+                <Skeleton width="46%" />
+                <Skeleton width="30%" />
               </div>
             </div>
             <div className="acct-stats">
-              <Skeleton width="min(330px, 100%)" className="skel-acct-stat" />
-              <Skeleton shape="block" width={84} className="skel-acct-pill" />
+              <Skeleton width="62%" className="skel-stat-line" />
             </div>
-            <p className="muted small key-checked">
-              <Skeleton width="44%" className="skel-acct-checked" />
-            </p>
+            <Skeleton shape="block" width={84} height={26} className="ch-pill-skel" />
             <div className="acct-actions">
-              <Skeleton shape="block" width={92} className="skel-acct-btn" />
-              <Skeleton shape="block" width={106} className="skel-acct-btn" />
+              <Skeleton shape="block" width={96} height={38} />
             </div>
           </li>
         ))}

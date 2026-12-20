@@ -46,27 +46,6 @@ function offlineText(): string {
 
 export type Session = { setup_needed: boolean; logged_in: boolean };
 
-const ACCOUNT_COUNT = "sealpilot.accountCount";
-
-/** Remembers how many accounts the list had, so a later skeleton draws as many cards. */
-export function rememberAccountCount(n: number) {
-  try {
-    localStorage.setItem(ACCOUNT_COUNT, String(n));
-  } catch {
-    /* storage off */
-  }
-}
-
-/** How many account cards to draw while the list loads: the count seen last time in this browser, else two. */
-export function knownAccountCount(): number {
-  try {
-    const n = Number(localStorage.getItem(ACCOUNT_COUNT));
-    return Number.isInteger(n) && n > 0 ? Math.min(n, 12) : 2;
-  } catch {
-    return 2;
-  }
-}
-
 export type Account = {
   id: number;
   /** other: accounts made by a file import (account_kind "manual"). */

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, errorText, OfflineError, rememberAccountCount, type Account, type Session } from "./api";
+import { api, errorText, OfflineError, type Account, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
 import { Live } from "./Live";
@@ -27,21 +27,11 @@ export function App() {
     setLangState(l);
   };
   const [session, setSession] = useState<Session | null>(null);
-  // The account list is read behind the splash too, so the shell's first paint has it: the sidebar's accounts and
-  // the Accounts page lay out once instead of growing from a skeleton (layout shift).
-  const [firstAccounts, setFirstAccounts] = useState<Account[] | null>(null);
   const refresh = useCallback(() => {
-    api<Session>("GET", "/session").then(
-      async (s) => {
-        const list = s.logged_in ? await api<Account[]>("GET", "/accounts").catch(() => null) : null;
-        if (list) rememberAccountCount(list.length);
-        setFirstAccounts(list);
-        setSession(s);
-      },
-      (e) =>
-        // The installed app with no network: if this device kept data from a signed-in visit, show it (read-only,
-        // marked offline); signing out removed it. Otherwise the sign-in page, as before.
-        setSession(e instanceof OfflineError && e.cachedAt ? { setup_needed: false, logged_in: true } : { setup_needed: false, logged_in: false }),
+    api<Session>("GET", "/session").then(setSession, (e) =>
+      // The installed app with no network: if this device kept data from a signed-in visit, show it (read-only,
+      // marked offline); signing out removed it. Otherwise the sign-in page, as before.
+      setSession(e instanceof OfflineError && e.cachedAt ? { setup_needed: false, logged_in: true } : { setup_needed: false, logged_in: false }),
     );
   }, []);
   useEffect(refresh, [refresh]);
@@ -58,7 +48,7 @@ export function App() {
         <Gate mode="login" onDone={refresh} />
       ) : (
         <PluginsProvider>
-          <Shell onLogout={refresh} initialAccounts={firstAccounts} />
+          <Shell onLogout={refresh} />
         </PluginsProvider>
       )}
       </ToastProvider>
@@ -212,22 +202,11 @@ function PluginNav({ current, collapsed, onOpen }: { current: { plugin: string; 
   );
 }
 
-/** How long the shell waits for the plugins before it draws without them. */
-const PLUGIN_WAIT_MS = 1500;
-
-function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAccounts: Account[] | null }) {
+function Shell({ onLogout }: { onLogout: () => void }) {
   const t = useT();
   const [page, setPageState] = useState<Page>(pageFromHash);
   const [plugPage, setPlugPage] = useState(pluginPageFromHash);
-  const { devMode, loaded: pluginsLoaded } = usePlugins();
-  // The splash stays until the plugins have registered (pages in the nav, fields in the forms), at most
-  // PLUGIN_WAIT_MS: their nav entries arriving after the first paint would push the page down (on a phone the
-  // icon row gains a line).
-  const [waitedForPlugins, setWaitedForPlugins] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setWaitedForPlugins(true), PLUGIN_WAIT_MS);
-    return () => clearTimeout(t);
-  }, []);
+  const { devMode } = usePlugins();
   const host = usePluginHost();
   const navPages = useSlotList("nav.page");
   const hasPlaced = (p: { plugin: string; key: string }) => navPages.some((c) => c.pluginId === p.plugin && c.key === p.key);
@@ -256,7 +235,7 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
-  const [accounts, setAccounts] = useState<Account[] | null>(initialAccounts);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
   // A new install opens on Accounts, once: only when it would open on Live (no page in the address). Every other
   // page stays reachable without an account (plugins, rules and channels are set up before the first key).
   const landed = useRef(false);
@@ -298,6 +277,14 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
       return !c;
     });
   };
+  // On a phone the pages are one icon row that scrolls sideways: keep the open page's icon in view.
+  useEffect(() => {
+    const nav = document.querySelector<HTMLElement>(".side nav");
+    const on = nav?.querySelector<HTMLElement>(".nav-item.active");
+    if (!nav || !on || nav.scrollWidth <= nav.clientWidth) return;
+    const l = on.offsetLeft - nav.offsetLeft;
+    if (l < nav.scrollLeft || l + on.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = l - (nav.clientWidth - on.offsetWidth) / 2;
+  }, [page, plugPage, navPages.length]);
   const current = PAGES.find((p) => p.id === page);
   const sub = PAGE_SUB[page];
   const standalone = useStandalone();
@@ -314,7 +301,6 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
       .filter((c) => !isRulesPage(c) && !placed(c))
       .map((c) => ({ key: c.id, label: host.displayName(c.pluginId), icon: IconPlugins, onOpen: () => openPluginPage(c.pluginId, c.key) })),
   ];
-  if (!pluginsLoaded && !waitedForPlugins) return <SessionSplash />;
   return (
     <div className={`${collapsed ? "app collapsed" : "app"}${standalone ? " has-tabs" : ""}`}>
       <aside className="side">
@@ -411,7 +397,7 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
             }
           />
         ) : page === "accounts" ? (
-          <Accounts initial={accounts} />
+          <Accounts expected={accounts?.length} />
         ) : page === "rules" ? (
           <Rules />
         ) : page === "plugins" ? (
