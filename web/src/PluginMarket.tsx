@@ -6,7 +6,7 @@ import { api, ApiError, errorText } from "./api";
 import { dateTime } from "./format";
 import { useLang, useT } from "./i18n";
 import { permText } from "./Plugins";
-import { BusyLabel, ErrorState, ProgressBar, Skeleton, useStaggerOnce, useToast } from "@sealpilot/ui";
+import { BusyLabel, EmptyState, ErrorState, ProgressBar, Skeleton, useStaggerOnce, useToast } from "@sealpilot/ui";
 import { MarketSkeleton } from "./loading";
 import {
   confirmBody,
@@ -29,6 +29,12 @@ import {
 const pick = (l: Localized | null | undefined, lang: string) => (l ? (l[lang] ?? l.en ?? Object.values(l)[0] ?? "") : "");
 
 type T = ReturnType<typeof useT>;
+
+/** The official marketplace's index cannot be fetched yet (its repository is private): a calm state, not an error. */
+function isNotPublic(e: unknown): boolean {
+  const d = e instanceof ApiError ? (e.details as { code?: string; details?: { reason?: string } } | undefined) : undefined;
+  return d?.code === "fetch" && d.details?.reason === "not_public";
+}
 
 /** An install refusal in the owner's words. */
 function refusalText(e: unknown, t: T): string {
@@ -265,6 +271,7 @@ export function MarketTab({ onInstalled }: { onInstalled: () => void }) {
   const [market, setMarket] = useState<Market | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const [notPublic, setNotPublic] = useState(false);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -276,10 +283,12 @@ export function MarketTab({ onInstalled }: { onInstalled: () => void }) {
   const check = useCallback(async () => {
     setLoading(true);
     setErr("");
+    setNotPublic(false);
     try {
       setMarket(await api<Market>("GET", "/kernel/market"));
       return true;
     } catch (e) {
+      setNotPublic(isNotPublic(e));
       setErr(refusalText(e, tRef.current));
       return false;
     } finally {
@@ -352,7 +361,8 @@ export function MarketTab({ onInstalled }: { onInstalled: () => void }) {
         </div>
       )}
       {err && market && <p className="error">{err}</p>}
-      {err && !market && <ErrorState title={t("ldErrMarket")} detail={err} onRetry={check} retryLabel={t("ldRetry")} />}
+      {err && !market && notPublic && <EmptyState className="plg-market-notpublic" title={t("plgMarketNotPublicTitle")} body={t("plgMarketNotPublic")} compact />}
+      {err && !market && !notPublic && <ErrorState title={t("ldErrMarket")} detail={err} onRetry={check} retryLabel={t("ldRetry")} />}
       {inst.err && <p className="error">{inst.err}</p>}
       {inst.progress}
       {done && (
