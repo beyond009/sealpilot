@@ -20,6 +20,6 @@ axum = "0.8"
 
 [dev-dependencies]
 sealpilot-plugin-bench = { path = "../bench" }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

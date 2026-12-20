@@ -64,9 +64,9 @@ async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
         .map(|k| format!("'{k}'"))
         .collect::<Vec<_>>()
         .join(", ");
-    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ({kinds}) ORDER BY id"
-    ))
+    )))
     .fetch_all(&state.db)
     .await?;
     Ok(rows

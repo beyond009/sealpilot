@@ -72,7 +72,7 @@ pub(crate) async fn migrate_kernel(pool: &SqlitePool) -> Result<()> {
             continue;
         }
         let mut tx = pool.begin().await?;
-        sqlx::raw_sql(sql).execute(&mut *tx).await?;
+        sqlx::raw_sql(*sql).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO kernel_schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)")
             .bind(version)
             .bind(name)
@@ -283,7 +283,7 @@ pub(crate) async fn purge(
             if kind == "view" { "VIEW" } else { "TABLE" },
             quote_ident(&name)
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .persistent(false)
             .execute(&mut *conn)
             .await?;
@@ -299,10 +299,12 @@ pub(crate) async fn purge(
         "kernel_hook_token",
         "kernel_table_owner",
     ] {
-        sqlx::query(&format!("DELETE FROM {table} WHERE plugin = ?"))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE plugin = ?"
+        )))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(dropped)
@@ -490,7 +492,7 @@ pub(crate) async fn revert_migrations(
             guard.switch(Policy::Plugin(ns.clone()));
             sqlx::Executor::execute(
                 &mut *conn,
-                sqlx::raw_sql(down.as_deref().unwrap_or_default()),
+                sqlx::raw_sql(sqlx::AssertSqlSafe(down.as_deref().unwrap_or_default())),
             )
             .await
             .map_err(map_sql_err)?;
@@ -614,7 +616,7 @@ impl PluginDb {
             begin_immediate(&mut conn).await?;
             guard.switch(Policy::Plugin(ns.clone()));
             let applied = async {
-                sqlx::Executor::execute(&mut *conn, sqlx::raw_sql(&m.sql)).await.map_err(map_sql_err)?;
+                sqlx::Executor::execute(&mut *conn, sqlx::raw_sql(sqlx::AssertSqlSafe(m.sql.as_str()))).await.map_err(map_sql_err)?;
                 guard.switch(Policy::Kernel);
                 sqlx::query(
                     "INSERT INTO kernel_plugin_migrations (plugin, version, checksum, applied_at, down) VALUES (?, ?, ?, ?, ?)",
@@ -704,8 +706,10 @@ impl PluginDb {
     }
 }
 
-fn bind<'q>(sql: &'q str, args: &[Value]) -> sqlx::query::Query<'q, Sqlite, SqliteArguments<'q>> {
-    let mut q = sqlx::query(sql).persistent(false);
+/// A plugin's statement with its arguments. The SQL was checked by `check_sql_in` and runs under the plugin's
+/// authorizer, so it is audited where it comes from.
+fn bind<'q>(sql: &str, args: &[Value]) -> sqlx::query::Query<'q, Sqlite, SqliteArguments> {
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).persistent(false);
     for a in args {
         q = match a {
             Value::Null => q.bind(None::<String>),
@@ -868,7 +872,7 @@ mod tests {
     use super::*;
 
     async fn exec(conn: &mut sqlx::SqliteConnection, sql: &str) -> Result<(), sqlx::Error> {
-        sqlx::Executor::execute(conn, sqlx::raw_sql(sql))
+        sqlx::Executor::execute(conn, sqlx::raw_sql(sqlx::AssertSqlSafe(sql)))
             .await
             .map(|_| ())
     }

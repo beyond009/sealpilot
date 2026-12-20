@@ -85,7 +85,7 @@ async fn kernel(
         .await
         .unwrap();
     for t in TABLES {
-        sqlx::query(t).execute(tk.pool()).await.unwrap();
+        sqlx::query(*t).execute(tk.pool()).await.unwrap();
     }
     for id in [ID, "ai.reader", "acme.other", "ai.listen"] {
         tk.enable(id).await.unwrap();
@@ -352,7 +352,7 @@ async fn other_plugins_cannot_reach_the_notes() {
         .await
         .unwrap();
     for t in TABLES {
-        sqlx::query(t).execute(tk3.pool()).await.unwrap();
+        sqlx::query(*t).execute(tk3.pool()).await.unwrap();
     }
     tk3.enable("journal.probe").await.unwrap();
     let probe = probe_slot.lock().unwrap().clone().unwrap();

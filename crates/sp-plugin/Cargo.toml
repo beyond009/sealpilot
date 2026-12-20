@@ -43,7 +43,7 @@ toml = "0.9"
 semver = "1"
 regex = "1"
 sqlparser = { version = "0.64", default-features = false, features = ["std", "visitor"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 blake2 = "0.10"
 getrandom = "0.3"
 walkdir = "2"

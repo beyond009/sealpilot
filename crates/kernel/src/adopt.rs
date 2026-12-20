@@ -225,10 +225,10 @@ pub fn adopted_ref(table: &str, key: &str, field: Option<&str>) -> SecretRef {
 }
 
 fn bind_key<'q>(
-    q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
+    q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
     rule: &Rule,
     key: &str,
-) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
     if rule.key_is_int {
         q.bind(key.parse::<i64>().unwrap_or(-1))
     } else {
@@ -252,10 +252,11 @@ async fn access(ctx: &Ctx, a: &AdoptedRef<'_>) -> Result<Access> {
     match &a.rule.owner {
         Owner::ByKind { column, prefix } => {
             let sql = format!("SELECT {column} FROM {table} WHERE {} = ?", a.rule.key);
-            let kind: Option<String> = bind_key(sqlx::query(&sql), a.rule, a.key)
-                .fetch_optional(&k.pool)
-                .await?
-                .map(|row| row.get::<String, _>(0));
+            let kind: Option<String> =
+                bind_key(sqlx::query(sqlx::AssertSqlSafe(sql)), a.rule, a.key)
+                    .fetch_optional(&k.pool)
+                    .await?
+                    .map(|row| row.get::<String, _>(0));
             let Some(kind) = kind else {
                 return Err(KernelError::Unavailable(format!("no {table} row {}", a.key)).into());
             };
@@ -361,7 +362,7 @@ impl Adopted {
             sealed = r.sealed,
             table = r.table,
         );
-        let mut q = sqlx::query(&sql);
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
         for b in &binds {
             q = q.bind(b.clone());
         }
@@ -506,7 +507,7 @@ impl SecretBackend for SealedRows {
             "SELECT {} FROM {} WHERE {} = ?",
             a.rule.sealed, a.rule.table, a.rule.key
         );
-        let sealed: Option<String> = bind_key(sqlx::query(&sql), a.rule, a.key)
+        let sealed: Option<String> = bind_key(sqlx::query(sqlx::AssertSqlSafe(sql)), a.rule, a.key)
             .fetch_optional(&self.pool)
             .await?
             .map(|row| row.get::<String, _>(0));
@@ -540,7 +541,7 @@ impl SecretBackend for SealedRows {
             "INSERT OR IGNORE INTO {} ({}, {}) VALUES (?, ?)",
             a.rule.table, a.rule.key, a.rule.sealed
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(a.key.to_string())
             .bind(sealed)
             .execute(&self.pool)

@@ -335,20 +335,22 @@ async fn dump(db: &sqlx::SqlitePool) -> BTreeMap<String, Vec<String>> {
         {
             continue;
         }
-        let cols: Vec<String> =
-            sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{t}')"))
-                .fetch_all(db)
-                .await
-                .unwrap();
+        let cols: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT name FROM pragma_table_info('{t}')"
+        )))
+        .fetch_all(db)
+        .await
+        .unwrap();
         let expr = cols
             .iter()
             .map(|c| format!("quote(\"{c}\")"))
             .collect::<Vec<_>>()
             .join(" || '|' || ");
-        let mut rows: Vec<String> = sqlx::query_scalar(&format!("SELECT {expr} FROM \"{t}\""))
-            .fetch_all(db)
-            .await
-            .unwrap();
+        let mut rows: Vec<String> =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {expr} FROM \"{t}\"")))
+                .fetch_all(db)
+                .await
+                .unwrap();
         rows.sort();
         out.insert(t, rows);
     }

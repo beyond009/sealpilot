@@ -128,7 +128,10 @@ async fn sqlx_like_create(tk: &TestKernel) {
         .collect::<Vec<_>>()
         .join("\n");
     for stmt in sql.split(';').filter(|s| s.contains("CREATE")) {
-        sqlx::query(stmt).execute(tk.pool()).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(stmt))
+            .execute(tk.pool())
+            .await
+            .unwrap();
     }
 }
 
