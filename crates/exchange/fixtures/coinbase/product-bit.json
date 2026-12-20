@@ -1,0 +1,4 @@
+{"product_id": "BIT-28JUL23-CDE", "price": "30500", "product_type": "FUTURE", "quote_currency_id": "USD", "base_currency_id": "BTC",
+ "display_name": "BTC 28 JUL 23", "product_venue": "FCM",
+ "future_product_details": {"venue": "cde", "contract_code": "BIT", "contract_expiry": "2023-07-28T15:00:00Z", "contract_size": "0.01",
+  "contract_root_unit": "BTC", "contract_expiry_type": "EXPIRING", "risk_managed_by": "MANAGED_BY_FCM"}}

@@ -1,0 +1,27 @@
+{
+  "accountUid": "e258dba9-4dd4-4da5-bfef-75beb91c098e",
+  "len": 2,
+  "elements": [
+    {"uid": "a1d1b1f4-2f1e-4d4b-9a1c-3c2b1a0f9e8d", "timestamp": 1709287200000,
+     "event": {"execution": {"execution": {
+        "uid": "fc49fea9-8827-4a2e-8e36-c047523ddc30",
+        "order": {"uid": "693af756-055e-47ef-99d5-bcf4c456ebc5", "accountUid": "e258dba9-4dd4-4da5-bfef-75beb91c098e",
+                  "tradeable": "PF_XBTUSD", "direction": "Buy", "quantity": "0.5", "filled": "0.5", "timestamp": 1709287199000,
+                  "limitPrice": "60000", "orderType": "Post", "clientId": "", "reduceOnly": false, "lastUpdateTimestamp": 1709287200000},
+        "timestamp": 1709287200000, "quantity": "0.5", "price": "60000", "markPrice": "60010", "executionType": "taker",
+        "limitFilled": true, "usdValue": "30000",
+        "orderData": {"fee": "15", "positionSize": "0.5", "feeCalculationInfo": {"percentageFee": "0.0005", "userFeeDiscountApplied": null, "marketShareRebateCredited": null}, "realizedPnl": "0"}},
+        "takerReducedQuantity": ""}}},
+    {"uid": "b2e2c2a5-3a2f-4e5c-8b2d-4d3c2b1a0f9e", "timestamp": 1709308800000,
+     "event": {"execution": {"execution": {
+        "uid": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        "order": {"uid": "3f513c4c-683d-44ab-a73b-d296abbea201", "accountUid": "e258dba9-4dd4-4da5-bfef-75beb91c098e",
+                  "tradeable": "PF_XBTUSD", "direction": "Sell", "quantity": "0.5", "filled": "0.5", "timestamp": 1709308799000,
+                  "limitPrice": "61000", "orderType": "IoC", "clientId": "", "reduceOnly": true, "lastUpdateTimestamp": 1709308800000},
+        "timestamp": 1709308800000, "quantity": "0.5", "price": "61000", "markPrice": "60990", "executionType": "taker",
+        "limitFilled": false, "usdValue": "30500",
+        "orderData": {"fee": "15.25", "positionSize": "0", "feeCalculationInfo": {"percentageFee": "0.0005", "userFeeDiscountApplied": null, "marketShareRebateCredited": null}, "realizedPnl": "500"}},
+        "takerReducedQuantity": ""}}}
+  ],
+  "continuationToken": null
+}

@@ -20,3 +20,7 @@ base64.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
+sha2.workspace = true
+hex.workspace = true
+# Checks the Coinbase JWTs the vault signs.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "std"] }

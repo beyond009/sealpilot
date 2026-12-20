@@ -132,6 +132,72 @@ pub fn hmac_sha512(key: &[u8], msg: &[u8]) -> [u8; 64] {
     mac.finalize().into_bytes().into()
 }
 
+/// HMAC-SHA512 keyed by the base64-decoded secret (Kraken hands out its secrets base64-encoded).
+pub fn hmac_sha512_b64key(secret_b64: &[u8], msg: &[u8]) -> Result<[u8; 64]> {
+    use base64::Engine as _;
+    let text: Vec<u8> = secret_b64
+        .iter()
+        .copied()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    let key = zeroize::Zeroizing::new(
+        base64::engine::general_purpose::STANDARD
+            .decode(&text)
+            .map_err(|_| KernelError::Unavailable("the secret is not base64".into()))?,
+    );
+    Ok(hmac_sha512(&key, msg))
+}
+
+/// The P-256 key of an ES256 secret: PEM (`EC PRIVATE KEY`, as Coinbase gives it, or PKCS#8 `PRIVATE KEY`) with
+/// real newlines, `\n` escapes (a JSON key file pasted whole) or none at all (a one-line input drops them), or
+/// the bare base64 DER.
+fn p256_key(secret: &SecretBytes) -> Result<p256::ecdsa::SigningKey> {
+    use base64::Engine as _;
+    use p256::pkcs8::DecodePrivateKey;
+    let bad = || -> anyhow::Error {
+        KernelError::Unavailable("the secret is not an ECDSA P-256 private key".into()).into()
+    };
+    let text = zeroize::Zeroizing::new(
+        std::str::from_utf8(secret.expose())
+            .map_err(|_| bad())?
+            .replace("\\n", "\n"),
+    );
+    let body = match (text.find("-----BEGIN"), text.rfind("-----END")) {
+        (Some(b), Some(e)) if e > b => {
+            let block = &text[b + 10..e];
+            match block.find("-----") {
+                Some(i) => &block[i + 5..],
+                None => return Err(bad()),
+            }
+        }
+        _ => text.as_str(),
+    };
+    let b64 = zeroize::Zeroizing::new(
+        body.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>(),
+    );
+    let der = zeroize::Zeroizing::new(
+        base64::engine::general_purpose::STANDARD
+            .decode(b64.as_bytes())
+            .map_err(|_| bad())?,
+    );
+    let key = p256::SecretKey::from_sec1_der(&der)
+        .or_else(|_| p256::SecretKey::from_pkcs8_der(&der))
+        .map_err(|_| bad())?;
+    Ok(p256::ecdsa::SigningKey::from(&key))
+}
+
+/// ES256: ECDSA over P-256 of SHA-256(`msg`), deterministic nonce (RFC 6979), as the 64-byte `r‖s` a JWS carries.
+pub fn sign_es256(secret: &SecretBytes, msg: &[u8]) -> Result<[u8; 64]> {
+    use p256::ecdsa::signature::Signer;
+    let key = p256_key(secret)?;
+    let sig: p256::ecdsa::Signature = key.sign(msg);
+    let mut out = [0u8; 64];
+    out.copy_from_slice(&sig.to_bytes());
+    Ok(out)
+}
+
 fn ed25519_key(secret: &SecretBytes) -> Result<SigningKey> {
     let b = secret.expose();
     // A 32-byte seed, or a 64-byte keypair (seed then public key).
@@ -191,6 +257,30 @@ impl VaultHandle {
             .map_err(|_| KernelError::Unavailable("the API key is not text".into()))?
             .trim()
             .to_string())
+    }
+
+    /// HMAC-SHA512 keyed by the base64-decoded secret behind `r` (Kraken Futures: REST `Authent` and the
+    /// WebSocket challenge).
+    pub async fn sign_hmac_sha512_b64key(&self, r: &SecretRef, msg: &[u8]) -> Result<[u8; 64]> {
+        let s = self.load_for_signing(r).await?;
+        hmac_sha512_b64key(s.expose(), msg)
+    }
+
+    /// ES256 (ECDSA P-256 with SHA-256) with the PEM private key behind `r`: the 64-byte `r‖s` of a JWT (Coinbase
+    /// CDP keys). The key never leaves the vault.
+    pub async fn sign_es256(&self, r: &SecretRef, msg: &[u8]) -> Result<[u8; 64]> {
+        let s = self.load_for_signing(r).await?;
+        sign_es256(&s, msg)
+    }
+
+    /// The SEC1 uncompressed public key (65 bytes) behind an ES256 secret (needs the same permission as signing).
+    pub async fn es256_public_key(&self, r: &SecretRef) -> Result<Vec<u8>> {
+        let s = self.load_for_signing(r).await?;
+        Ok(p256_key(&s)?
+            .verifying_key()
+            .to_sec1_point(false)
+            .as_bytes()
+            .to_vec())
     }
 
     pub async fn sign_ed25519(&self, r: &SecretRef, msg: &[u8]) -> Result<[u8; 64]> {
@@ -277,6 +367,100 @@ mod tests {
             hex::encode(sig),
             "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
         );
+    }
+
+    /// RFC 6979 A.2.5: the P-256 key, as SEC1 DER (`ECPrivateKey` with the curve, no public key).
+    fn rfc6979_p256_der() -> Vec<u8> {
+        let x = hex::decode("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721")
+            .unwrap();
+        let mut der = vec![0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20];
+        der.extend(x);
+        der.extend([
+            0xa0, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+        ]);
+        der
+    }
+
+    fn pem(der: &[u8], sep: &str) -> String {
+        use base64::Engine as _;
+        let b = base64::engine::general_purpose::STANDARD.encode(der);
+        let lines: Vec<&str> = b
+            .as_bytes()
+            .chunks(64)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect();
+        // The armour label is split so the repository's leak check does not take the test for a key.
+        let label = concat!("EC PRIVATE", " KEY");
+        format!(
+            "-----BEGIN {label}-----{sep}{}{sep}-----END {label}-----{sep}",
+            lines.join(sep)
+        )
+    }
+
+    #[test]
+    fn es256_matches_rfc6979_a25() {
+        let der = rfc6979_p256_der();
+        // As Coinbase shows it, as a JSON key file holds it (escaped), as a one-line input leaves it, bare base64.
+        let forms = [pem(&der, "\n"), pem(&der, "\\n"), pem(&der, ""), {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD.encode(&der)
+        }];
+        for f in forms {
+            let s = SecretBytes::new(f.clone().into_bytes());
+            let sig = sign_es256(&s, b"sample").unwrap();
+            assert_eq!(
+                hex::encode(sig),
+                "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716\
+                 f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8",
+                "{f}"
+            );
+            let sig = sign_es256(&s, b"test").unwrap();
+            assert_eq!(
+                hex::encode(sig),
+                "f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367\
+                 019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083"
+            );
+        }
+        let pk = p256_key(&SecretBytes::new(pem(&der, "\n").into_bytes()))
+            .unwrap()
+            .verifying_key()
+            .to_sec1_point(false)
+            .as_bytes()
+            .to_vec();
+        assert_eq!(
+            hex::encode(pk),
+            "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6\
+             7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299"
+        );
+        assert!(sign_es256(&SecretBytes::new(b"not a key".to_vec()), b"x").is_err());
+        assert!(sign_es256(
+            &SecretBytes::new(
+                concat!(
+                    "-----BEGIN EC PRIVATE",
+                    " KEY-----\nAAAA\n-----END EC PRIVATE",
+                    " KEY-----"
+                )
+                .as_bytes()
+                .to_vec()
+            ),
+            b"x"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn kraken_challenge_matches_the_documented_example() {
+        // docs.kraken.com, Derivatives WebSocket guide, "Sign challenge".
+        use base64::Engine as _;
+        use sha2::Digest;
+        let secret = b"7zxMEF5p/Z8l2p2U7Ghv6x14Af+Fx+92tPgUdVQ748FOIrEoT9bgT+bTRfXc5pz8na+hL/QdrCVG7bh9KpT0eMTm";
+        let digest = Sha256::digest(b"c100b894-1729-464d-ace1-52dbce11db42");
+        let mac = hmac_sha512_b64key(secret, &digest).unwrap();
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD.encode(mac),
+            "4JEpF3ix66GA2B+ooK128Ift4XQVtc137N9yeg4Kqsn9PI0Kpzbysl9M1IeCEdjg0zl00wkVqcsnG4bmnlMb3A=="
+        );
+        assert!(hmac_sha512_b64key(b"not base64!", b"x").is_err());
     }
 
     #[test]

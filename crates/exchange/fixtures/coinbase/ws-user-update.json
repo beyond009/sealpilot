@@ -1,0 +1,19 @@
+{
+  "channel": "user",
+  "client_id": "",
+  "timestamp": "2023-07-11T14:00:00.123456789Z",
+  "sequence_num": 4,
+  "events": [
+    {"type": "update", "orders": [
+      {"order_id": "0000-000000-000006", "client_order_id": "c-6", "cumulative_quantity": "8", "leaves_quantity": "0",
+       "avg_price": "31000", "total_fees": "2.40", "status": "FILLED", "product_id": "BIT-28JUL23-CDE", "product_type": "FUTURE",
+       "creation_time": "2023-07-11T13:59:59Z", "order_side": "SELL", "order_type": "LIMIT", "limit_price": "31000", "stop_price": "0"},
+      {"order_id": "0000-000000-000001", "client_order_id": "c-1", "cumulative_quantity": "0", "leaves_quantity": "5",
+       "avg_price": "0", "total_fees": "0", "status": "CANCELLED", "product_id": "BIT-28JUL23-CDE", "product_type": "FUTURE",
+       "creation_time": "2023-07-10T14:00:00Z", "order_side": "SELL", "order_type": "STOP_LIMIT", "limit_price": "28900", "stop_price": "29000"},
+      {"order_id": "0000-000000-000009", "client_order_id": "c-9", "cumulative_quantity": "0.0005", "leaves_quantity": "0.0005",
+       "avg_price": "30000", "total_fees": "0.1", "status": "OPEN", "product_id": "BTC-USD", "product_type": "SPOT",
+       "creation_time": "2023-07-11T13:00:00Z", "order_side": "BUY", "order_type": "LIMIT", "limit_price": "30000", "stop_price": "0"}
+    ]}
+  ]
+}

@@ -29,7 +29,7 @@ const DAY: i64 = 86_400_000;
 const YEAR: i64 = 365 * DAY;
 /// Binance USDⓈ-M futures launched in September 2019.
 const BINANCE_FUTURES_START: i64 = 1_567_296_000_000;
-/// Account kinds that have futures history.
+/// Account kinds that have futures history (Coinbase: futures and USD spot fills).
 pub const SYNCED_KINDS: &[&str] = &[
     "okx",
     "binance_pm",
@@ -37,6 +37,8 @@ pub const SYNCED_KINDS: &[&str] = &[
     "bybit",
     "gate",
     "hyperliquid",
+    "coinbase",
+    "kraken",
 ];
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

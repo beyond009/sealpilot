@@ -29,7 +29,8 @@ const LOGO: Record<string, string> = {
 // Inner margin around each mark, as a share of the tile (Bybit's icon brings its own tile).
 const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14 };
 
-/** The exchange's logo on a small tile; a letter for an exchange without one. */
+/** The exchange's logo on a small tile; a letter for an exchange without one (Coinbase and Kraken: a letter in the
+ * exchange's colour, see styles.css). */
 export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
   const src = LOGO[ex];
   return (
@@ -165,7 +166,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   };
   const key = keyState(a);
   const kc = a.key_check;
-  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid"].includes(a.account_kind);
+  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "coinbase", "kraken"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
     <li className={`acct-card key-${key}`}>

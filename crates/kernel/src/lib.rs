@@ -95,7 +95,9 @@ pub use transport::{
     EgressStream, EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire,
     WireRequest,
 };
-pub use vault::{hmac_sha256, NoSecrets, SecretBackend, SecretBytes, SecretRef, VaultHandle};
+pub use vault::{
+    hmac_sha256, hmac_sha512_b64key, NoSecrets, SecretBackend, SecretBytes, SecretRef, VaultHandle,
+};
 pub use ws::{TungsteniteWs, WsClient, WsConn, WsMessage, WsTarget, WsTransport, WsWire};
 
 #[doc(hidden)]

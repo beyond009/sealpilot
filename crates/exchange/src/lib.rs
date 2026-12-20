@@ -2,10 +2,12 @@
 
 pub mod bybit;
 pub mod candles;
+pub mod coinbase;
 pub mod files;
 pub mod gate;
 pub mod history;
 pub mod hyperliquid;
+pub mod kraken;
 pub mod live;
 pub mod net;
 pub mod stream;
@@ -31,6 +33,8 @@ pub enum Exchange {
     Bybit,
     Gate,
     Hyperliquid,
+    Coinbase,
+    Kraken,
 }
 
 impl Exchange {
@@ -41,6 +45,8 @@ impl Exchange {
             "bybit" => Some(Self::Bybit),
             "gate" => Some(Self::Gate),
             "hyperliquid" => Some(Self::Hyperliquid),
+            "coinbase" => Some(Self::Coinbase),
+            "kraken" => Some(Self::Kraken),
             _ => None,
         }
     }
@@ -51,6 +57,8 @@ impl Exchange {
             Self::Bybit => "bybit",
             Self::Gate => "gate",
             Self::Hyperliquid => "hyperliquid",
+            Self::Coinbase => "coinbase",
+            Self::Kraken => "kraken",
         }
     }
     /// Hyperliquid reads by wallet address: no secret.
@@ -93,7 +101,8 @@ pub struct KeyCheck {
     pub read_only: bool,
     /// Human-readable reasons the key is not acceptable (empty when read_only).
     pub problems: Vec<String>,
-    /// "okx", "binance_pm" (Portfolio Margin) or "binance_um" (classic USDⓈ-M futures) or "binance_spot".
+    /// "okx", "binance_pm" (Portfolio Margin) or "binance_um" (classic USDⓈ-M futures) or "binance_spot", or the
+    /// exchange's name.
     pub account_kind: String,
     /// The key is bound to IP addresses on the exchange side; None when unknown.
     pub ip_restricted: Option<bool>,
@@ -108,7 +117,12 @@ pub struct Client {
     pub bybit_base: String,
     pub gate_base: String,
     pub hyperliquid_base: String,
+    /// Coinbase Advanced Trade (`https://api.coinbase.com`).
+    pub coinbase_base: String,
+    /// Kraken Futures (`https://futures.kraken.com`).
+    pub kraken_base: String,
     pub(crate) gate_mult: std::sync::Arc<std::sync::Mutex<Option<(i64, gate::Multipliers)>>>,
+    pub(crate) cb_products: std::sync::Arc<std::sync::Mutex<coinbase::Products>>,
 }
 
 impl Default for Client {
@@ -133,7 +147,10 @@ impl Client {
             bybit_base: "https://api.bybit.com".into(),
             gate_base: "https://api.gateio.ws".into(),
             hyperliquid_base: "https://api.hyperliquid.xyz".into(),
+            coinbase_base: "https://api.coinbase.com".into(),
+            kraken_base: "https://futures.kraken.com".into(),
             gate_mult: Default::default(),
+            cb_products: Default::default(),
         }
     }
 
@@ -255,6 +272,8 @@ impl Client {
             Exchange::Bybit => self.bybit_check(c).await,
             Exchange::Gate => self.gate_check(c).await,
             Exchange::Hyperliquid => self.hl_check(c.key()).await,
+            Exchange::Coinbase => self.coinbase_check(c).await,
+            Exchange::Kraken => self.kraken_check(c).await,
         }
     }
 }

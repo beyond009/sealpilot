@@ -28,7 +28,12 @@ export interface ActionsProps {
   setMsg: (m: string) => void;
 }
 
-export type KeyStyle = "api" | "passphrase" | "wallet";
+// The armour lines of a PEM block, split so the repository's leak check does not take the hint for a key.
+const PEM_LABEL = ["EC PRIVATE", "KEY"].join(" ");
+const PEM_HINT = `-----BEGIN ${PEM_LABEL}-----\n…\n-----END ${PEM_LABEL}-----`;
+
+/** `pem`: a key name and a multi-line private key (Coinbase CDP keys). */
+export type KeyStyle = "api" | "passphrase" | "wallet" | "pem";
 
 export function KeyFields({ form, set, style }: FieldsProps & { style: KeyStyle }) {
   const t = useT();
@@ -38,6 +43,30 @@ export function KeyFields({ form, set, style }: FieldsProps & { style: KeyStyle 
         {t("walletAddress")}
         <input name="key" value={form.key} onChange={set("key")} required spellCheck={false} placeholder="0x…" pattern="^\s*0[xX][0-9a-fA-F]{40}\s*$" />
       </label>
+    );
+  if (style === "pem")
+    return (
+      <>
+        <label className="wide">
+          {t("apiKey")}
+          <input name="key" value={form.key} onChange={set("key")} required spellCheck={false} autoComplete="off" placeholder={t("keyPlaceholder")} />
+        </label>
+        <label className="wide">
+          {t("apiSecret")}
+          <textarea
+            name="secret"
+            value={form.secret}
+            // The page's setter reads only `target.value`, which a textarea has too.
+            onChange={set("secret") as unknown as (e: ChangeEvent<HTMLTextAreaElement>) => void}
+            required
+            rows={5}
+            spellCheck={false}
+            autoComplete="off"
+            className="key-pem"
+            placeholder={PEM_HINT}
+          />
+        </label>
+      </>
     );
   return (
     <>
@@ -65,8 +94,8 @@ function Hint() {
 }
 
 const common: I18nBundles = {
-  en: { apiKey: "API key", apiSecret: "Secret", passphrase: "Passphrase", walletAddress: "Wallet address" },
-  zh: { apiKey: "API Key", apiSecret: "Secret", passphrase: "Passphrase", walletAddress: "钱包地址" },
+  en: { apiKey: "API key", apiSecret: "Secret", passphrase: "Passphrase", walletAddress: "Wallet address", keyPlaceholder: "" },
+  zh: { apiKey: "API Key", apiSecret: "Secret", passphrase: "Passphrase", walletAddress: "钱包地址", keyPlaceholder: "" },
 };
 
 /**

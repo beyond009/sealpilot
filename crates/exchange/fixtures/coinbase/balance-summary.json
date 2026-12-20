@@ -1,0 +1,2 @@
+{"balance_summary": {"futures_buying_power": {"value": "1000", "currency": "USD"}, "total_usd_balance": {"value": "2500", "currency": "USD"},
+ "unrealized_pnl": {"value": "25", "currency": "USD"}, "daily_realized_pnl": {"value": "0", "currency": "USD"}, "funding_pnl": {"value": "-1.2", "currency": "USD"}}}

@@ -32,6 +32,11 @@ export const ACCOUNTS: Account[] = [
     key_check: UNSAFE_KEY
       ? { state: "unsafe", checked_at: NOW - 5 * H, problems: ["the key can trade futures (enableFutures)"], error: null, error_at: null }
       : { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
+  // Read-only keys on the two newer exchanges; they have no demo trades of their own.
+  { id: 3, exchange: "coinbase", label: "Coinbase futures", account_kind: "coinbase", ip_restricted: null, created_at: NOW - 20 * DAY, last_sync_at: NOW - 14 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
+  { id: 4, exchange: "kraken", label: "Kraken Futures", account_kind: "kraken", ip_restricted: true, created_at: NOW - 6 * DAY, last_sync_at: NOW - 11 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
 ];
 
 // Daily price paths per coin (a random walk with drift), so entries and exits look plausible.

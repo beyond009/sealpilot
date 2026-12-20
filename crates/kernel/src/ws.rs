@@ -268,6 +268,12 @@ impl WsConn {
         self.wire.send(WsMessage::Pong(payload)).await
     }
 
+    /// Sends a ping frame (servers that close a quiet connection, such as Kraken Futures, want one a minute).
+    pub async fn ping(&mut self, payload: Vec<u8>) -> Result<()> {
+        self.live()?;
+        self.wire.send(WsMessage::Ping(payload)).await
+    }
+
     /// The next message; `None` once the connection closed (or the plugin stopped).
     pub async fn recv(&mut self) -> Option<Result<WsMessage>> {
         if self.ctx.is_disposed() {

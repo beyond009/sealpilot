@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-coinbase"
+description = "Built-in plugin exchange.coinbase: Reads Coinbase Advanced Trade: US futures positions, orders, fills and history. Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

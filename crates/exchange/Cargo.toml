@@ -24,3 +24,5 @@ async-trait.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
+# Test keys for the Coinbase JWT (the app signs in the kernel vault).
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }

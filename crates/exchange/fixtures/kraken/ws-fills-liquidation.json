@@ -1,0 +1,9 @@
+{
+  "feed": "fills",
+  "username": "DemoUser",
+  "fills": [
+    {"instrument": "PF_ETHUSD", "time": 1709370000000, "price": 3400.0, "seq": 40, "buy": true, "qty": 2.0,
+     "remaining_order_qty": 0.0, "order_id": "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", "fill_id": "c1b2a3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+     "fill_type": "liquidation", "fee_paid": 4.0, "fee_currency": "USD", "taker_order_type": "liquidation", "order_type": "liquidation"}
+  ]
+}

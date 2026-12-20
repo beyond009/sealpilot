@@ -1,0 +1,30 @@
+{
+  "accountUid": "e258dba9-4dd4-4da5-bfef-75beb91c098e",
+  "logs": [
+    {"id": 1, "date": "2024-03-01T10:00:00.000Z", "asset": "pf_xbtusd", "info": "futures trade",
+     "booking_uid": "55a02b5b-2c90-4d43-b0eb-eb3801d50e3f", "margin_account": "flex", "old_balance": 0.0, "new_balance": 0.5,
+     "old_average_entry_price": 0.0, "new_average_entry_price": 60000.0, "trade_price": 60000.0, "mark_price": 60010.0,
+     "realized_pnl": 0.0, "fee": 15.0, "execution": "fc49fea9-8827-4a2e-8e36-c047523ddc30", "collateral": "USD",
+     "contract": "pf_xbtusd", "funding_rate": null, "realized_funding": null, "conversion_spread_percentage": null, "liquidation_fee": null},
+    {"id": 2, "date": "2024-03-01T12:00:00.000Z", "asset": "usd", "info": "funding rate change",
+     "booking_uid": "86fdc252-1b6e-40ec-ac1d-c7bd46ddeebf", "margin_account": "flex", "old_balance": 10000.0, "new_balance": 9997.5,
+     "old_average_entry_price": null, "new_average_entry_price": null, "trade_price": null, "mark_price": null,
+     "realized_pnl": null, "fee": null, "execution": null, "collateral": "USD",
+     "contract": "pf_xbtusd", "funding_rate": 1.64955714332e-7, "realized_funding": -2.5, "conversion_spread_percentage": null, "liquidation_fee": null},
+    {"id": 3, "date": "2024-03-01T14:00:00.000Z", "asset": "usd", "info": "deposit",
+     "booking_uid": "680d3973-5774-4a9d-b807-ab8aa73f95c3", "margin_account": "flex", "old_balance": 9997.5, "new_balance": 19997.5,
+     "old_average_entry_price": null, "new_average_entry_price": null, "trade_price": null, "mark_price": null,
+     "realized_pnl": null, "fee": null, "execution": null, "collateral": "USD",
+     "contract": null, "funding_rate": null, "realized_funding": null, "conversion_spread_percentage": null, "liquidation_fee": null},
+    {"id": 4, "date": "2024-03-01T16:00:00.000Z", "asset": "pf_xbtusd", "info": "futures trade",
+     "booking_uid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "margin_account": "flex", "old_balance": 0.5, "new_balance": 0.0,
+     "old_average_entry_price": 60000.0, "new_average_entry_price": 0.0, "trade_price": 61000.0, "mark_price": 60990.0,
+     "realized_pnl": 500.0, "fee": 15.25, "execution": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "collateral": "USD",
+     "contract": "pf_xbtusd", "funding_rate": 1.6e-7, "realized_funding": -0.5, "conversion_spread_percentage": null, "liquidation_fee": null},
+    {"id": 5, "date": "2024-03-02T09:00:00.000Z", "asset": "pf_ethusd", "info": "futures liquidation",
+     "booking_uid": "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a", "margin_account": "flex", "old_balance": -2.0, "new_balance": 0.0,
+     "old_average_entry_price": 3000.0, "new_average_entry_price": 0.0, "trade_price": 3400.0, "mark_price": 3400.0,
+     "realized_pnl": -800.0, "fee": 4.0, "execution": "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", "collateral": "USD",
+     "contract": "pf_ethusd", "funding_rate": null, "realized_funding": null, "conversion_spread_percentage": null, "liquidation_fee": 20.0}
+  ]
+}

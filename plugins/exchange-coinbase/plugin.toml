@@ -1,0 +1,21 @@
+id = "exchange.coinbase"
+name = { zh = "Coinbase", en = "Coinbase" }
+description = { zh = "读取 Coinbase Advanced Trade：美国期货持仓（含永续式期货）、委托、现货与期货成交和历史，只读。", en = "Reads Coinbase Advanced Trade: US futures positions (perpetual-style included), orders, spot and futures fills and history. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.coinbase.com", "advanced-trade-ws-user.coinbase.com"]
+# The CDP key's EC private key signs each request's JWT inside the vault (ES256); the plugin never reads it.
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:coinbase"]
+
+[client]
+entry = "client/index.tsx"

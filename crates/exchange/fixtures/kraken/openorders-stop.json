@@ -1,0 +1,12 @@
+{
+  "result": "success",
+  "openOrders": [
+    {"order_id": "723ba95f-13b7-418b-8fcf-ab7ba6620555", "symbol": "PF_XBTUSD", "side": "buy", "orderType": "stop",
+     "limitPrice": 34900, "stopPrice": 34000, "unfilledSize": 5000, "receivedTime": "2021-02-02T14:10:24.153Z",
+     "status": "untouched", "filledSize": 0, "reduceOnly": true, "triggerSignal": "last", "lastUpdateTime": "2021-02-02T14:10:24.153Z"},
+    {"order_id": "59302619-41d2-4f0b-941f-7e7914760ad3", "symbol": "PF_XBTUSD", "side": "buy", "orderType": "take_profit",
+     "stopPrice": 9000, "unfilledSize": 10000, "receivedTime": "2021-02-02T14:10:24.153Z",
+     "status": "untouched", "filledSize": 0, "reduceOnly": true, "triggerSignal": "mark", "lastUpdateTime": "2021-02-02T14:10:24.153Z"}
+  ],
+  "serverTime": "2021-02-02T14:12:00.000Z"
+}

@@ -1,0 +1,5 @@
+{"breakdown": {"portfolio": {"name": "Default", "uuid": "b87a2d3f-8a1e-49b3-a4ea-402d8c389aca", "type": "DEFAULT", "deleted": false},
+ "portfolio_balances": {"total_balance": {"value": "12345.67", "currency": "USD"}, "total_futures_balance": {"value": "2500", "currency": "USD"},
+  "total_cash_equivalent_balance": {"value": "5000", "currency": "USD"}, "total_crypto_balance": {"value": "4845.67", "currency": "USD"},
+  "futures_unrealized_pnl": {"value": "25", "currency": "USD"}, "perp_unrealized_pnl": {"value": "0", "currency": "USD"}},
+ "spot_positions": [], "perp_positions": [], "futures_positions": []}}

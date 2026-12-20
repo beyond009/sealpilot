@@ -55,7 +55,7 @@ struct Acc {
 
 async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
     let rows: Vec<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid') ORDER BY id")
+        sqlx::query_as("SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid', 'coinbase', 'kraken') ORDER BY id")
             .fetch_all(&state.db)
             .await?;
     Ok(rows
