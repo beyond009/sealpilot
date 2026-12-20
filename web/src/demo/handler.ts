@@ -6,6 +6,7 @@ import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, live
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
 import { demoFailPrefix, demoSlowMs } from "./knobs";
+import { opsStatus, selftest, setWeekly } from "./ops";
 
 // The page's language: the switch stores it, so the made-up answers follow it.
 const zh = () => initialLang() === "zh";
@@ -170,6 +171,12 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
       };
     case "GET /channels":
       return channels;
+    case "GET /ops/status":
+      return opsStatus();
+    case "POST /ops/selftest":
+      return selftest(zh(), channels, rules.max_loss_usd);
+    case "PUT /ops/selftest":
+      return setWeekly(Boolean(b.weekly));
     case "POST /channels":
       channels = [...channels, { id: channels.length + 10, kind: ((b.config as { kind?: Channel["kind"] })?.kind ?? "telegram") as Channel["kind"], label: String(b.label ?? "New channel"), enabled: true }];
       return {};
@@ -275,7 +282,7 @@ export function installDemo() {
     // A short delay, so loading states show as they would against a server; calls that wait on a model take
     // longer. ?slow=1 adds 800 ms (?slow=<ms> any other amount) to see and screenshot loading states;
     // ?fail=<path prefix> fails those requests.
-    const slow = /^\/api\/(kernel\/llm\/(test|models)|p\/ai\.coach\/(suggest|apply)|p\/ai\.precedent\/preview|p\/ai\.mind\/checkin)$/.test(url.pathname);
+    const slow = /^\/api\/(ops\/selftest|kernel\/llm\/(test|models)|p\/ai\.coach\/(suggest|apply)|p\/ai\.precedent\/preview|p\/ai\.mind\/checkin)$/.test(url.pathname);
     await new Promise((r) => setTimeout(r, (slow ? 900 : 120) + demoSlowMs()));
     const fail = demoFailPrefix();
     if (fail && url.pathname.slice(4).startsWith(fail)) {

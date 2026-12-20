@@ -6,6 +6,7 @@ import "./channels.css";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
 import { enablePush, pushSupported, type PushDevice } from "./push";
+import { SelftestCard } from "./Ops";
 
 type Choice = "device" | "telegram" | "email" | "wechat" | "discord";
 const CHOICES: Choice[] = ["device", "telegram", "wechat", "email", "discord"];
@@ -119,6 +120,8 @@ export function Channels() {
       )}
 
       {channels === null && <ChannelsSkeleton />}
+
+      {channels !== null && <SelftestCard />}
 
       {channels !== null && total === 0 && !choice && (
         <div className="ch-empty">
