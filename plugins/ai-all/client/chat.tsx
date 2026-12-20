@@ -538,7 +538,7 @@ export function Chat({ path, storageKey, calm }: { path: string; storageKey: str
         </ol>
       )}
 
-      <div className="chat-dock">
+      <div className={`chat-dock${away && !empty ? " away" : ""}`}>
         {away && !empty && (
           <button
             type="button"

@@ -17,8 +17,8 @@ Two targets, each with its own config:
     exception, no `undefined`/`NaN` in the text, and no sideways scroll at 390 px;
   - layout shift on the first load of the main pages: CLS must stay under 0.1;
   - the flows: Live with positions, the add-account form's checks, the key-check banner (`?keycheck=unsafe`), Rules
-    edit and save, Channels add/test/remove, Plugins on/off, the Market install with its permissions dialog, the
-    Market's "not public yet" state (`?market=notpublic`), the AI chat stream (text appears before the final answer;
+    edit and save, Channels add/test/remove, Plugins on/off, the Market install with its permissions dialog (the example
+    listing, `?market=preview`), the Market's "not public yet" state (the demo's default), the AI chat stream (text appears before the final answer;
     Stop keeps what arrived), the Trades filters, the Dashboard and the Trial;
   - visual snapshots of a few key screens (`e2e/demo/visual.spec.ts`).
 - **server** (`e2e/server.config.ts`): the real debug binary. `e2e/server/global-setup.ts` starts it on a temporary

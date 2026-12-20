@@ -363,8 +363,13 @@ label.check.big input, .feature label.check input { margin-top: 3px; }
 tr.clickable { cursor: pointer; }
 tr.open td { background: var(--card-2); }
 tr.detail-row:hover td, tr.detail-row td { background: var(--bg); }
-.trade-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 8px 4px; }
-@media (max-width: 900px) { .trade-detail { grid-template-columns: minmax(0, 1fr); } }
+/* The fills take the width their table needs (scrolling on their own past the row's width) and the AI review the
+   rest beside them, or the line below when that leaves it too little: a long quantity never runs under the review. */
+.trade-detail { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; padding: 8px 4px; }
+.trade-detail > .fills { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; }
+.trade-detail > .fills th, .trade-detail > .fills td { white-space: nowrap; }
+.trade-detail > :not(.fills) { flex: 1 1 320px; min-width: 0; }
+.trade-detail > .error { flex-basis: 100%; }
 .trade-detail h4 { margin: 0 0 8px; font-size: 14px; }
 .trade-detail .fills table { font-size: 13px; }
 .trade-detail .review { display: flex; flex-direction: column; gap: 8px; }
@@ -573,6 +578,8 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .fact .fact-sub.stream-on::before, .fact .fact-sub.stream-off::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .fact .fact-sub.stream-on::before { background: var(--ok); }
 .fact .fact-sub.stream-off::before { background: var(--warn); }
+.fact .fact-sub.stream-offline { color: var(--muted); }
+.fact .fact-sub.stream-offline::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; border: 1.5px solid currentColor; box-sizing: border-box; }
 .log .alert-icon { background: none; width: auto; height: auto; padding-top: 4px; }
 
 /* Rules: each rule shows the flag it raises when broken; switched off, the flag fades. */
