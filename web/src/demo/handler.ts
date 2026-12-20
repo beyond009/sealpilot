@@ -3,7 +3,7 @@
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
 import type { BackupView } from "../Backups";
-import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
+import { ACCOUNTS, ALERTS, STOCK_ACCOUNT, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoFile, DemoRefused, RAW_BODY, RAW_SIZE, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
 import { demoFailPrefix, demoOfflineSince, demoSlowMs } from "./knobs";
@@ -200,6 +200,8 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     case "GET /trips":
       return filterTrips(q);
     case "GET /candles": {
+      // As the server: no candles for stock trades yet.
+      if (Number(q.get("account")) === STOCK_ACCOUNT) return { source: "tastytrade", inst: q.get("inst") ?? "", bar_ms: 0, rows: [] };
       const t = TRIPS.find((x) => x.account_id === Number(q.get("account")) && x.inst === q.get("inst") && x.opened_ms === Number(q.get("from")));
       return candles(q.get("base") ?? "BTC", q.get("inst") ?? "", Number(q.get("from")), Number(q.get("to")), t?.entry_px ?? 0, t?.exit_px ?? 0);
     }

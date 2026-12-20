@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "unauthorized",
+    "message": "No valid access token was provided; access tokens expire after 15 minutes."
+  }
+}

@@ -61,6 +61,10 @@ pub async fn list_accounts(
                 "syncing": running(r.id).0,
                 "history_running": running(r.id).1,
             });
+            // Kinds without history (one list, in sync.history) say so: the app offers "sync now" for the rest.
+            if !sealpilot_plugin_sync_history::SYNCED_KINDS.contains(&r.account_kind.as_str()) {
+                v["no_sync"] = json!(true);
+            }
             if let Some(k) = crate::keycheck::api_view(
                 &r.key_state,
                 r.key_checked_at,
@@ -130,12 +134,8 @@ pub async fn add_account(
     State(s): State<Arc<AppState>>,
     Json(b): Json<NewAccount>,
 ) -> Result<Json<Value>, ApiError> {
-    let ex = Exchange::parse(&b.exchange).ok_or_else(|| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget, deribit, coinbase or kraken",
-        )
-    })?;
+    let ex = Exchange::parse(&b.exchange)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, Exchange::must_be()))?;
     let label = b.label.trim();
     if label.is_empty() || label.chars().count() > 40 {
         return Err(ApiError::new(
@@ -191,10 +191,10 @@ pub async fn store_account(
         return Err(ApiError::with_details(
             StatusCode::BAD_REQUEST,
             "only read-only keys are accepted",
-            json!([if ex == Exchange::Okx {
-                "OKX keys need the passphrase"
-            } else {
-                "Bitget keys need the passphrase"
+            json!([match ex {
+                Exchange::Okx => "OKX keys need the passphrase",
+                Exchange::Tastytrade => "tastytrade needs the grant's refresh token",
+                _ => "Bitget keys need the passphrase",
             }]),
         ));
     }

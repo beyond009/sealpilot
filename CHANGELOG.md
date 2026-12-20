@@ -5,7 +5,14 @@ All notable changes to SealPilot are listed here. The format follows
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **tastytrade accounts** (`exchange.tastytrade`, Beta), the first stock broker: US stock and ETF positions, stops,
+  orders, account value and trade history, with an OAuth application that has only the `read` scope (refused if it
+  can trade). The kernel mints and attaches the OAuth access token, so the plugin never sees the client secret, the
+  refresh token or the token. Sandbox credentials work too. [Setup](docs/tastytrade.md).
+- The accounts API marks accounts that have no history to sync (`no_sync`), and the Live page shows accounts that have no private
+  stream as read every minute.
 
 ## [0.1.1] - 2026-12-20
 

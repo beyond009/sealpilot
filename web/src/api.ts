@@ -52,7 +52,7 @@ export type Session = { setup_needed: boolean; logged_in: boolean; source_url?: 
 export type Account = {
   id: number;
   /** other: accounts made by a file import (account_kind "manual"). */
-  exchange: "okx" | "binance" | "bybit" | "gate" | "hyperliquid" | "bitget" | "deribit" | "coinbase" | "kraken" | "other";
+  exchange: "okx" | "binance" | "bybit" | "gate" | "hyperliquid" | "bitget" | "deribit" | "coinbase" | "kraken" | "tastytrade" | "other";
   label: string;
   account_kind: string;
   ip_restricted: boolean | null;
@@ -60,6 +60,8 @@ export type Account = {
   last_sync_at: number | null;
   sync_error: string | null;
   trades: number;
+  /** The account has no trade history to sync (imported history, Binance spot); absent otherwise. */
+  no_sync?: boolean;
   syncing: boolean;
   history_running: boolean;
   /** The last re-check of the key's permissions; absent until one has run (the key was read-only when added). */
@@ -233,6 +235,8 @@ export type LiveView = {
   orders: LiveOrder[];
   failed: Record<string, string>;
   streams: Record<string, boolean>;
+  /** Accounts read every minute only: their exchange has no private stream (absent from older servers). */
+  polled?: number[];
 };
 
 // `text` as it was sent; `msg_key` + `params` (rule.broken's message key) let the page render it in its own language.

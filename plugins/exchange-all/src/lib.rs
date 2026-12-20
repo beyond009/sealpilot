@@ -14,6 +14,7 @@ pub const CONSTRUCTORS: &[fn() -> Box<dyn Plugin>] = &[
     sealpilot_plugin_exchange_hyperliquid::plugin,
     sealpilot_plugin_exchange_coinbase::plugin,
     sealpilot_plugin_exchange_kraken::plugin,
+    sealpilot_plugin_exchange_tastytrade::plugin,
     sealpilot_plugin_exchange_bitget::plugin,
     sealpilot_plugin_exchange_deribit::plugin,
 ];
@@ -27,6 +28,7 @@ pub const IDS: &[&str] = &[
     "exchange.hyperliquid",
     "exchange.coinbase",
     "exchange.kraken",
+    "exchange.tastytrade",
     "exchange.bitget",
     "exchange.deribit",
 ];

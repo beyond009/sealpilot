@@ -465,13 +465,10 @@ async fn build_state(
 async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Result<()> {
     use std::io::Read;
     let (Some(exchange), Some(label)) = (args.first(), args.get(1)) else {
-        anyhow::bail!("usage: sealpilot add-account okx|binance|bybit|gate|bitget|deribit <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
+        anyhow::bail!("usage: sealpilot add-account okx|binance|bybit|gate|bitget|deribit|coinbase|kraken|tastytrade <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
     };
-    let ex = sealpilot_exchange::Exchange::parse(exchange).ok_or_else(|| {
-        anyhow::anyhow!(
-            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget, deribit, coinbase or kraken"
-        )
-    })?;
+    let ex = sealpilot_exchange::Exchange::parse(exchange)
+        .ok_or_else(|| anyhow::anyhow!(sealpilot_exchange::Exchange::must_be()))?;
     let exists: Option<i64> =
         sqlx::query_scalar("SELECT id FROM accounts WHERE exchange = ? AND label = ?")
             .bind(ex.as_str())

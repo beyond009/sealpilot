@@ -8,7 +8,7 @@ import { money } from "./format";
 import { useT } from "./i18n";
 
 /** Who the candles come from, as shown under the chart. */
-const SOURCES: Record<string, string> = { okx: "OKX", binance: "Binance", coinbase: "Coinbase", kraken: "Kraken" };
+const SOURCES: Record<string, string> = { okx: "OKX", binance: "Binance", coinbase: "Coinbase", kraken: "Kraken", tastytrade: "tastytrade" };
 
 type Candles = { source: string; inst: string; bar_ms: number; rows: [number, number, number, number, number, number][] };
 /** Extra fills to mark on the chart (entries, adds, exits). */

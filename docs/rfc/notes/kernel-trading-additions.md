@@ -30,6 +30,11 @@ so values convert through JSON.
   by egress (`SecretPlacement::Header` for HTTPS, `WsConn::send_with_secret` for the WebSocket login frame).
 - The app's secret backend serves `exchange/<id>/{key,secret,passphrase}` from the sealed `accounts` rows, as
   before.
+- OAuth refresh-token grants (tastytrade): `SecretPlacement::OAuth2Bearer(OAuth2Grant)` makes egress mint and
+  cache the access token and attach it; `VaultHandle::oauth2_scopes` / `oauth2_probe` let a key check learn what a
+  grant may do (scope names and OAuth error codes only, never a token). The exchange crate's `HttpRequest::attach`
+  (`Attach::Header { name, field }` or `Attach::OAuth2`) says which stored field goes where; the plugin's transport
+  turns it into the `SecretPlacement`. All need `secrets:sign:exchange` and are audited (labels only).
 
 ## WebSocket egress: `ctx.ws()`
 

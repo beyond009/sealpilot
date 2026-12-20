@@ -29,7 +29,8 @@ const DAY: i64 = 86_400_000;
 const YEAR: i64 = 365 * DAY;
 /// Binance USDⓈ-M futures launched in September 2019.
 const BINANCE_FUTURES_START: i64 = 1_567_296_000_000;
-/// Account kinds that have history (Coinbase: futures and USD spot fills). The live monitor watches the same kinds.
+/// Account kinds that have history (Coinbase: futures and USD spot fills; tastytrade: stock trades). The live
+/// monitor watches the same kinds, and the accounts API marks the other accounts (`no_sync`) for the app.
 pub const SYNCED_KINDS: &[&str] = &[
     "okx",
     "binance_pm",
@@ -42,6 +43,8 @@ pub const SYNCED_KINDS: &[&str] = &[
     "bitget",
     "bitget_uta",
     "deribit",
+    "tastytrade",
+    "tastytrade_sandbox",
 ];
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -103,7 +106,7 @@ impl Syncer {
     async fn sync_account(&self, id: i64) -> Result<()> {
         let a = self.account(id).await?;
         if !SYNCED_KINDS.contains(&a.kind.as_str()) {
-            anyhow::bail!("this account has no futures history to sync ({})", a.kind);
+            anyhow::bail!("this account has no trade history to sync ({})", a.kind);
         }
         let ad = self.adapter(&a)?;
         let w = self.ctx.trade_writer();

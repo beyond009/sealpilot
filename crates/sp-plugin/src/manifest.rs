@@ -1158,6 +1158,7 @@ pub fn impersonation(name: &I18n, description: &I18n) -> Vec<Diagnostic> {
         "hyperliquid",
         "coinbase",
         "kraken",
+        "tastytrade",
         "kucoin",
         "gate.io",
         "gateio",

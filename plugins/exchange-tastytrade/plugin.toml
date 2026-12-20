@@ -1,0 +1,23 @@
+id = "exchange.tastytrade"
+name = { zh = "tastytrade", en = "tastytrade" }
+description = { zh = "读取 tastytrade 券商账户：股票与 ETF 的持仓、止损、委托、成交和历史，只读（Beta）。", en = "Reads a tastytrade brokerage account: stock and ETF positions, stops, orders, trades and history. Read-only (Beta)." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "AGPL-3.0-only"
+
+[permissions]
+# Production and the sandbox (separate credentials; the key check finds which one a grant belongs to).
+net = ["api.tastyworks.com", "api.cert.tastyworks.com"]
+# The kernel mints the OAuth access token from the stored refresh token and client secret and attaches it to each
+# request; the plugin never reads either of them, nor the token.
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:tastytrade"]
+
+[client]
+entry = "client/index.tsx"

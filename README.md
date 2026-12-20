@@ -103,15 +103,16 @@ The images follow your GitHub theme (light or dark).
 
 <table>
   <tr>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-okx.png" width="40" height="40" alt=""><br><sub>OKX</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-binance.png" width="40" height="40" alt=""><br><sub>Binance</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-bybit.png" width="40" height="40" alt=""><br><sub>Bybit</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-gate.png" width="40" height="40" alt=""><br><sub>Gate</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-hyperliquid.png" width="40" height="40" alt=""><br><sub>Hyperliquid</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-bitget.png" width="40" height="40" alt=""><br><sub>Bitget<br>Beta</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-deribit.png" width="40" height="40" alt=""><br><sub>Deribit<br>Beta</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-coinbase.png" width="40" height="40" alt=""><br><sub>Coinbase<br>Beta</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-kraken.png" width="40" height="40" alt=""><br><sub>Kraken Futures<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-okx.png" width="40" height="40" alt=""><br><sub>OKX</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-binance.png" width="40" height="40" alt=""><br><sub>Binance</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-bybit.png" width="40" height="40" alt=""><br><sub>Bybit</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-gate.png" width="40" height="40" alt=""><br><sub>Gate</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-hyperliquid.png" width="40" height="40" alt=""><br><sub>Hyperliquid</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-bitget.png" width="40" height="40" alt=""><br><sub>Bitget<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-deribit.png" width="40" height="40" alt=""><br><sub>Deribit<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-coinbase.png" width="40" height="40" alt=""><br><sub>Coinbase<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-kraken.png" width="40" height="40" alt=""><br><sub>Kraken Futures<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-tastytrade.png" width="40" height="40" alt=""><br><sub>tastytrade<br>Beta</sub></td>
   </tr>
 </table>
 
@@ -127,6 +128,8 @@ Beta venues are newer and have seen less real-world use.</sub>
 - **Deribit** BTC/ETH perpetuals and futures, inverse and USDC-settled; options positions show in Live, read-only.
 - **Coinbase** Advanced Trade: US futures (perpetual-style included) and USD spot fills.
 - **Kraken Futures**: perpetual and fixed-maturity.
+- **tastytrade** (US broker, Beta): stocks and ETFs: positions, stops, orders and trades. Options and futures are
+  not read yet. [Setup](docs/tastytrade.md).
 
 Binance and Bybit refuse servers in the US.
 
@@ -241,6 +244,8 @@ The database goes to `./data` and the master key to `./secrets/master.key` unles
   bind the server's IP. Classic and unified accounts both work.
 - Deribit: Account → API → Add new key (Deribit-generated) → scopes Account "Read" and Trade "Read", nothing
   "Read + Write" → IP whitelist: the server's IP. Enter the Client ID and Client Secret.
+- tastytrade: an OAuth application with only the "read" scope and a personal grant; enter the account number, the
+  client secret and the refresh token. [Step by step](docs/tastytrade.md).
 
 </details>
 

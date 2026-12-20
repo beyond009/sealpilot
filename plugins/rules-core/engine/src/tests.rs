@@ -457,3 +457,85 @@ fn day_start_respects_offset() {
     assert_eq!(day_start(T0, 480), 1_699_977_600_000);
     assert_eq!(day_start(T0, 0), 1_699_920_000_000);
 }
+
+/// A stock account (tastytrade): shares as the size, no funding, no liquidation price, a market that is shut at
+/// night and over the weekend. The rules are the same; liquidation and near-liquidation never fire because nothing
+/// reports them.
+#[test]
+fn stock_positions_follow_the_same_rules() {
+    // A trader in UTC+8 (the daily limit's day is theirs, not New York's).
+    let r = RuleSettings {
+        tz_offset_min: 480,
+        ..Default::default()
+    };
+    let names = BTreeMap::from([(3, "tastytrade".to_string())]);
+    // Friday 2026-12-18 14:31 UTC = 09:31 in New York (the open), 22:31 in UTC+8.
+    let open = 1_797_604_260_000;
+    let mut t = trip(3, "AAPL", Dir::Long, 100.0, open);
+    t.base = "AAPL".into();
+    t.entry = 288.7;
+    t.mark = 288.7;
+    t.notional = 28_870.0;
+    t.stop_frac = 0.0;
+    t.stop_loss = 0.0;
+    let pass = |st: &mut RuleState, ts: Vec<LiveTrip>, now: i64, day_pnl: BTreeMap<i64, f64>| {
+        let trips: BTreeMap<String, LiveTrip> =
+            ts.into_iter().map(|t| (t.key.clone(), t)).collect();
+        let p = Pass {
+            now,
+            day: day_start(now, r.tz_offset_min),
+            trips: &trips,
+            new: &[],
+            failed: &BTreeSet::new(),
+            day_pnl: &day_pnl,
+        };
+        check_pass(st, &p, &r, &names)
+    };
+    let mut st = RuleState::default();
+    // No stop after the grace period; the alert counts shares.
+    let a = pass(&mut st, vec![t.clone()], open + 6 * MINUTE, BTreeMap::new());
+    assert_eq!(ids(&a), ["no_stop"]);
+    assert_eq!(
+        render(&a[0].message, "en"),
+        "⚠️ No stop: tastytrade AAPL long 100 AAPL @ 288.7, unrealized 0.00 (open for 6 min)"
+    );
+    // A stop 0.60 below the entry on 100 shares risks 60 (limit 50).
+    t.stop_frac = 1.0;
+    t.stop_loss = 60.0;
+    let a = pass(&mut st, vec![t.clone()], open + 7 * MINUTE, BTreeMap::new());
+    assert_eq!(ids(&a), ["risk_cap"]);
+    // Buying 50 more shares while 100 are losing.
+    let mut added = t.clone();
+    added.stop_loss = 40.0;
+    added.last_qty = 100.0;
+    added.last_upl = -30.0;
+    added.qty = 150.0;
+    let a = pass(&mut st, vec![added], open + 8 * MINUTE, BTreeMap::new());
+    assert_eq!(ids(&a), ["add_loser"]);
+    // Held over the weekend: the hold counts calendar hours, nights and the weekend included (48 h by
+    // default: Sunday 14:31 UTC, while the market is shut).
+    t.stop_loss = 40.0;
+    let mut st = RuleState::default();
+    assert!(pass(&mut st, vec![t.clone()], open + 47 * HOUR, BTreeMap::new()).is_empty());
+    assert_eq!(
+        ids(&pass(
+            &mut st,
+            vec![t.clone()],
+            open + 48 * HOUR,
+            BTreeMap::new()
+        )),
+        ["long_hold"]
+    );
+    // The daily limit uses the trader's day: a loss realized at 15:59 New York time on Friday (04:59 Saturday in
+    // UTC+8) belongs to Saturday, not to the Friday the session started on.
+    let close = open + 6 * HOUR + 28 * MINUTE;
+    assert_eq!(day_start(close, 480), day_start(open, 480) + DAY);
+    let mut st = RuleState::default();
+    let a = pass(&mut st, vec![], close, BTreeMap::from([(3, -160.0)]));
+    assert_eq!(ids(&a), ["daily_limit"]);
+    // The per-trade loss cap on close; a stock close is never a liquidation.
+    t.closed_ms = Some(close);
+    let a = on_close(&mut st, &t, Some(-75.0), false, &r, "tastytrade");
+    assert_eq!(ids(&a), ["loss_cap"]);
+    assert!(render(&a[0].message, "en").contains("tastytrade AAPL long, held 6.5 h"));
+}

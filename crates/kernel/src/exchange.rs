@@ -1,7 +1,7 @@
 //! The `ExchangeAdapter` service (RFC 0001 §7, kind `exchange`) and the wire types it speaks.
 //!
 //! `exchange.*` plugins provide one adapter each, named after the exchange (`okx`, `binance`, `bybit`, `gate`,
-//! `hyperliquid`, `bitget`, `deribit`, `coinbase`, `kraken`). The live monitor and `sync.history` find the adapter for an account by its `exchange`
+//! `hyperliquid`, `bitget`, `deribit`, `coinbase`, `kraken`, `tastytrade`). The live monitor and `sync.history` find the adapter for an account by its `exchange`
 //! column. An adapter reads only: there is no order API, here or anywhere in the kernel.
 //!
 //! Adapters never hold an API secret. They sign through the vault (`secrets:sign:exchange`) with
@@ -26,10 +26,11 @@ use crate::services::Service;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExchangeAccount {
     pub id: i64,
-    /// `okx`, `binance`, `bybit`, `gate`, `hyperliquid`, `bitget`, `deribit`, `coinbase`, `kraken`.
+    /// `okx`, `binance`, `bybit`, `gate`, `hyperliquid`, `bitget`, `deribit`, `coinbase`, `kraken`, `tastytrade`.
     pub exchange: String,
     /// The account kind found when the key was checked: `okx`, `binance_pm`, `binance_um`, `binance_spot`,
-    /// `bybit`, `gate`, `hyperliquid`, `bitget` (classic), `bitget_uta` (unified trading account), `deribit`, `coinbase`, `kraken`.
+    /// `bybit`, `gate`, `hyperliquid`, `bitget` (classic), `bitget_uta` (unified trading account), `deribit`, `coinbase`, `kraken`,
+    /// `tastytrade`, `tastytrade_sandbox`.
     pub kind: String,
 }
 

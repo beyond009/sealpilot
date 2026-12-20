@@ -357,6 +357,7 @@ fn exchange_name(ex: &str) -> &str {
         "kraken" => "Kraken",
         "bitget" => "Bitget",
         "deribit" => "Deribit",
+        "tastytrade" => "tastytrade",
         other => other,
     }
 }

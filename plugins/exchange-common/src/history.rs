@@ -38,7 +38,9 @@ pub(crate) async fn history(
         ad.ctx.now_ms()
     };
     match ad.exchange {
-        Exchange::Coinbase => crate::coinbase_book::history(ad, a, k, cur, now).await,
+        Exchange::Coinbase | Exchange::Tastytrade => {
+            crate::replay::history(ad, a, k, cur, now).await
+        }
         Exchange::Kraken => {
             use sealpilot_exchange::kraken::{kraken_fill, kraken_income};
             // Fills carry Kraken's realized result and fee; funding and liquidation fees come from the account

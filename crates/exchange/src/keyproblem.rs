@@ -44,10 +44,15 @@ pub enum ProblemCode {
     EmptyAccount,
     /// The exchange rejected the key on a re-check; the detail is its answer.
     Rejected,
+    /// An OAuth grant whose scopes could not be confirmed read-only (neither the token nor the token endpoint
+    /// said); refused, since it might trade. The detail is the endpoint's answer.
+    ScopeUnverified,
+    /// The grant does not reach the account number given in the key field (tastytrade).
+    AccountNotListed,
 }
 
 impl ProblemCode {
-    pub const ALL: [ProblemCode; 18] = [
+    pub const ALL: [ProblemCode; 20] = [
         Self::CannotRead,
         Self::ExtraPermissions,
         Self::NotReadOnly,
@@ -66,6 +71,8 @@ impl ProblemCode {
         Self::ApiWallet,
         Self::EmptyAccount,
         Self::Rejected,
+        Self::ScopeUnverified,
+        Self::AccountNotListed,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -88,6 +95,8 @@ impl ProblemCode {
             Self::ApiWallet => "api_wallet",
             Self::EmptyAccount => "empty_account",
             Self::Rejected => "rejected",
+            Self::ScopeUnverified => "scope_unverified",
+            Self::AccountNotListed => "account_not_listed",
         }
     }
 
@@ -146,6 +155,14 @@ impl ProblemCode {
                 "这个地址在 {ex} 上既没有余额也没有交易",
             ),
             Self::Rejected => ("the exchange rejected the key", "交易所拒绝了这个 Key"),
+            Self::ScopeUnverified => (
+                "{ex} did not confirm that the grant cannot trade",
+                "{ex} 没有确认这个授权不能交易",
+            ),
+            Self::AccountNotListed => (
+                "{ex} did not list this account number for the grant",
+                "{ex} 没有为这个授权列出这个账户号码",
+            ),
         }
     }
 }
@@ -221,6 +238,15 @@ fn advice(venue: &str, code: ProblemCode) -> Option<(&'static str, &'static str)
             "create a key with Withdrawal API \"No Access\"",
             "请新建 Withdrawal API 为“无权限”（No Access）的 Key",
         ),
+        ("tastytrade", CanTrade | ScopeUnverified) => (
+            "create an OAuth application with only the \"read\" scope, then a new grant",
+            "请新建只勾选“read”权限范围的 OAuth 应用，再新建授权",
+        ),
+        ("tastytrade", CannotRead) => ("tick the \"read\" scope", "请勾选“read”权限范围"),
+        ("tastytrade", AccountNotListed) => (
+            "enter the number of an account this grant reads",
+            "请填写这个授权能读取的账户号码",
+        ),
         ("hyperliquid", ApiWallet) => (
             "enter the address of the account it trades for",
             "请填写它代为交易的账户地址",
@@ -241,6 +267,7 @@ pub fn venue_name(venue: &str) -> &str {
         "kraken" => "Kraken",
         "bitget" => "Bitget",
         "deribit" => "Deribit",
+        "tastytrade" => "tastytrade",
         "" => "the exchange",
         other => other,
     }
@@ -323,7 +350,7 @@ impl std::fmt::Display for KeyProblem {
 mod tests {
     use super::*;
 
-    const VENUES: [&str; 9] = [
+    const VENUES: [&str; 10] = [
         "okx",
         "binance",
         "bybit",
@@ -333,6 +360,7 @@ mod tests {
         "deribit",
         "coinbase",
         "kraken",
+        "tastytrade",
     ];
 
     #[test]
@@ -368,6 +396,7 @@ mod tests {
             "No",
             "Access",
             "read",
+            "OAuth",
             "x",
         ];
         for v in VENUES {

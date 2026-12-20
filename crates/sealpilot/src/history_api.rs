@@ -288,6 +288,16 @@ pub async fn candles(
         .fetch_optional(&s.db)
         .await?;
     let venue = venue.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such account"))?;
+    // Stock brokers: no candles yet, and a ticker is not a coin, so the OKX perpetual of the same name would be
+    // the wrong chart.
+    if venue == "tastytrade" {
+        return Ok(Json(sealpilot_kernel::exchange::Candles {
+            source: venue,
+            inst: q.inst,
+            bar_ms: 0,
+            rows: Vec::new(),
+        }));
+    }
     // The venue's own candles first for Binance, Bitget, Deribit, Coinbase and Kraken trades, then the coin's OKX
     // perpetual.
     let now = crate::now_ms();

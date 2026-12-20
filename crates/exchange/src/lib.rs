@@ -1,6 +1,7 @@
 //! Read-only exchange clients. Only GET endpoints (plus Binance's listen-key, which grants no trading) exist here.
 
 pub mod bitget;
+pub mod book;
 pub mod bybit;
 pub mod candles;
 pub mod coinbase;
@@ -16,9 +17,11 @@ pub mod kraken;
 pub mod live;
 pub mod net;
 pub mod stream;
+pub mod tastytrade;
 
 pub use net::{
-    DirectTransport, HttpRequest, HttpResponse, Keys, LocalKeys, Transport, WsFrame, WsLink,
+    Attach, DirectTransport, HttpRequest, HttpResponse, KeyField, Keys, LocalKeys, OAuth2,
+    ScopeProbe, Transport, WsFrame, WsLink,
 };
 
 use base64::Engine;
@@ -43,6 +46,7 @@ pub enum Exchange {
     Kraken,
     Bitget,
     Deribit,
+    Tastytrade,
 }
 
 impl Exchange {
@@ -57,6 +61,7 @@ impl Exchange {
             "kraken" => Some(Self::Kraken),
             "bitget" => Some(Self::Bitget),
             "deribit" => Some(Self::Deribit),
+            "tastytrade" => Some(Self::Tastytrade),
             _ => None,
         }
     }
@@ -71,6 +76,7 @@ impl Exchange {
             Self::Kraken => "kraken",
             Self::Bitget => "bitget",
             Self::Deribit => "deribit",
+            Self::Tastytrade => "tastytrade",
         }
     }
     /// Every exchange, in the picker's order.
@@ -83,10 +89,28 @@ impl Exchange {
         Self::Bitget,
         Self::Deribit,
     ];
-    /// OKX and Bitget keys come with a passphrase.
+    /// OKX and Bitget keys come with a passphrase; a tastytrade grant's refresh token is kept in its place.
     pub fn needs_passphrase(self) -> bool {
-        matches!(self, Self::Okx | Self::Bitget)
+        matches!(self, Self::Okx | Self::Bitget | Self::Tastytrade)
     }
+    /// "exchange must be okx, binance, … or tastytrade", for refusals.
+    pub fn must_be() -> String {
+        let (last, rest) = Self::NAMES.split_last().expect("exchanges");
+        format!("exchange must be {} or {last}", rest.join(", "))
+    }
+    /// Every exchange `parse` knows, as `as_str` names them.
+    pub const NAMES: [&'static str; 10] = [
+        "okx",
+        "binance",
+        "bybit",
+        "gate",
+        "hyperliquid",
+        "bitget",
+        "deribit",
+        "coinbase",
+        "kraken",
+        "tastytrade",
+    ];
     /// Hyperliquid reads by wallet address: no secret.
     pub fn needs_secret(self) -> bool {
         self != Self::Hyperliquid
@@ -163,6 +187,9 @@ pub struct Client {
     pub kraken_base: String,
     pub bitget_base: String,
     pub deribit_base: String,
+    /// tastytrade (`https://api.tastyworks.com`) and its sandbox (`https://api.cert.tastyworks.com`).
+    pub tastytrade_base: String,
+    pub tastytrade_sandbox_base: String,
     pub(crate) gate_mult: std::sync::Arc<std::sync::Mutex<Option<(i64, gate::Multipliers)>>>,
     pub(crate) cb_products: std::sync::Arc<std::sync::Mutex<coinbase::Products>>,
 }
@@ -193,6 +220,8 @@ impl Client {
             kraken_base: "https://futures.kraken.com".into(),
             bitget_base: "https://api.bitget.com".into(),
             deribit_base: "https://www.deribit.com".into(),
+            tastytrade_base: tastytrade::TASTYTRADE_API.into(),
+            tastytrade_sandbox_base: tastytrade::TASTYTRADE_SANDBOX_API.into(),
             gate_mult: Default::default(),
             cb_products: Default::default(),
         }
@@ -320,6 +349,7 @@ impl Client {
             Exchange::Kraken => self.kraken_check(c).await,
             Exchange::Bitget => self.bitget_check(c).await,
             Exchange::Deribit => self.deribit_check(c).await,
+            Exchange::Tastytrade => self.tastytrade_check(c).await,
         }
     }
 }
@@ -417,6 +447,19 @@ fn urlencode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod names_tests {
+    use super::Exchange;
+
+    #[test]
+    fn every_name_parses_back() {
+        for n in Exchange::NAMES {
+            assert_eq!(Exchange::parse(n).map(|e| e.as_str()), Some(n));
+        }
+        assert!(Exchange::must_be().ends_with("kraken or tastytrade"));
+    }
 }
 
 #[cfg(test)]

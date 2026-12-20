@@ -1,0 +1,22 @@
+{
+  "data": {
+    "account-number": "5WT00001",
+    "cash-balance": "12000.5",
+    "long-equity-value": "28530.0",
+    "short-equity-value": "8300.0",
+    "long-derivative-value": "320.0",
+    "short-derivative-value": "0.0",
+    "margin-equity": "32550.5",
+    "equity-buying-power": "40100.0",
+    "derivative-buying-power": "20050.0",
+    "day-trading-buying-power": "0.0",
+    "maintenance-requirement": "14000.0",
+    "net-liquidating-value": "32550.5",
+    "cash-available-to-withdraw": "9000.0",
+    "pending-cash": "0.0",
+    "pending-cash-effect": "None",
+    "snapshot-date": "2026-12-17",
+    "updated-at": "2026-12-17T21:00:01.000+00:00"
+  },
+  "context": "/accounts/5WT00001/balances"
+}

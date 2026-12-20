@@ -15,5 +15,6 @@ sealpilot-plugin-exchange-gate = { path = "../exchange-gate" }
 sealpilot-plugin-exchange-hyperliquid = { path = "../exchange-hyperliquid" }
 sealpilot-plugin-exchange-coinbase = { path = "../exchange-coinbase" }
 sealpilot-plugin-exchange-kraken = { path = "../exchange-kraken" }
+sealpilot-plugin-exchange-tastytrade = { path = "../exchange-tastytrade" }
 sealpilot-plugin-exchange-bitget = { path = "../exchange-bitget" }
 sealpilot-plugin-exchange-deribit = { path = "../exchange-deribit" }

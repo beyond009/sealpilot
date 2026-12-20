@@ -278,6 +278,8 @@ pub struct Kernel {
     pub(crate) ws: Arc<dyn crate::ws::WsTransport>,
     pub(crate) trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
     pub(crate) clock: fn() -> i64,
+    /// OAuth access tokens the kernel minted for plugins (never handed out).
+    pub(crate) oauth: crate::oauth::TokenCache,
     reconcile: Arc<Notify>,
     /// Set by [`Kernel::shutdown`]: nothing starts again once the kernel is stopping.
     stopping: std::sync::atomic::AtomicBool,
@@ -327,6 +329,7 @@ impl Kernel {
             ws: cfg.ws,
             trade_writer: cfg.trade_writer,
             clock: cfg.clock,
+            oauth: Default::default(),
             reconcile: Arc::new(Notify::new()),
             stopping: std::sync::atomic::AtomicBool::new(false),
             tap: tokio::sync::broadcast::channel(1024).0,

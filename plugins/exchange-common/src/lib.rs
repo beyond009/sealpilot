@@ -9,8 +9,14 @@
 //! - [`VaultKeys`]: HMACs and ES256 signatures from the vault (`secrets:sign:exchange`). The adapter holds the
 //!   public API key only.
 //!
-//! Coinbase fills carry no realized result: the adapter replays them ([`sealpilot_exchange::coinbase::Book`])
-//! and keeps the replay in the plugin's key-value store (`coinbase/book/<account>`).
+//! Coinbase fills and tastytrade stock trades carry no realized result: the adapter replays them
+//! ([`sealpilot_exchange::book::Book`]) and keeps the replay in the plugin's key-value store
+//! (`<exchange>/book/<account>`).
+//!
+//! tastytrade authenticates with an OAuth refresh-token grant: the transport asks the kernel to attach an access
+//! token (`SecretPlacement::OAuth2Bearer`), which the kernel mints from the stored refresh token and client
+//! secret; the key check asks the kernel which scopes the grant has (`VaultHandle::oauth2_scopes`,
+//! `oauth2_probe`). The plugin holds none of the three.
 
 use std::sync::Arc;
 
@@ -19,8 +25,8 @@ use sealpilot_exchange::bitget::BitgetAccount;
 use sealpilot_exchange::history::BinanceFutures;
 use sealpilot_exchange::stream::{Event, StreamError};
 use sealpilot_exchange::{
-    Client, Exchange, ExchangeError, HttpRequest, HttpResponse, Keys, Transport, WsFrame, WsLink,
-    PASSPHRASE,
+    Attach, Client, Exchange, ExchangeError, HttpRequest, HttpResponse, KeyField, Keys, OAuth2,
+    ScopeProbe, Transport, WsFrame, WsLink, PASSPHRASE,
 };
 use sealpilot_kernel::exchange::{
     AccountView, AdapterError, Candles, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
@@ -28,8 +34,8 @@ use sealpilot_kernel::exchange::{
     OrderUpdate, StreamEvent,
 };
 use sealpilot_kernel::{
-    BoxFuture, Ctx, EgressRequest, Manifest, Plugin, Result, SecretPlacement, SecretRef, WsConn,
-    WsMessage, SECRET_PLACEHOLDER,
+    BoxFuture, Ctx, EgressRequest, Manifest, OAuth2Grant, Plugin, Result, SecretPlacement,
+    SecretRef, TokenBody, WsConn, WsMessage, SECRET_PLACEHOLDER,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -37,8 +43,8 @@ use tokio::sync::mpsc;
 pub use sealpilot_exchange as exchange;
 pub use sealpilot_kernel as kernel;
 
-mod coinbase_book;
 mod history;
+mod replay;
 
 const DAY: i64 = 86_400_000;
 
@@ -82,6 +88,29 @@ impl KernelTransport {
     }
 }
 
+fn field_ref(k: &dyn Keys, f: KeyField) -> SecretRef {
+    SecretRef::exchange(k.account(), f.as_str())
+}
+
+/// An account's OAuth grant as the kernel takes it: the refresh token is the request's secret.
+fn kernel_grant(g: &OAuth2, k: &dyn Keys) -> (SecretRef, OAuth2Grant) {
+    (
+        field_ref(k, g.refresh),
+        OAuth2Grant {
+            token_url: g.token_url.clone(),
+            client_secret: g.client_secret.map(|f| field_ref(k, f)),
+            client_id: None,
+            scope: g.scope.clone(),
+            body: if g.json {
+                TokenBody::Json
+            } else {
+                TokenBody::Form
+            },
+            headers: vec![("user-agent".into(), sealpilot_exchange::USER_AGENT.into())],
+        },
+    )
+}
+
 #[async_trait]
 impl Transport for KernelTransport {
     async fn send(
@@ -103,6 +132,22 @@ impl Transport for KernelTransport {
                 SecretPlacement::Header(h.to_string()),
             );
         }
+        if let Some(a) = req.attach {
+            if r.secret.is_some() {
+                return Err(ExchangeError::Missing("one attached secret per request"));
+            }
+            let k = keys.ok_or(ExchangeError::Missing("keys"))?;
+            r = match a {
+                Attach::Header { name, field } => r.with_secret(
+                    field_ref(k, field),
+                    SecretPlacement::Header(name.to_string()),
+                ),
+                Attach::OAuth2(g) => {
+                    let (refresh, grant) = kernel_grant(&g, k);
+                    r.with_secret(refresh, SecretPlacement::OAuth2Bearer(Box::new(grant)))
+                }
+            };
+        }
         let res = self.ctx.http().send(r).await.map_err(kernel_err)?;
         Ok(HttpResponse {
             status: res.status,
@@ -113,6 +158,44 @@ impl Transport for KernelTransport {
     async fn ws(&self, url: &str) -> std::result::Result<Box<dyn WsLink>, ExchangeError> {
         let conn = self.ctx.ws().connect(url).await.map_err(kernel_err)?;
         Ok(Box::new(KernelWs(conn)))
+    }
+
+    async fn oauth2_scopes(
+        &self,
+        grant: &OAuth2,
+        keys: &dyn Keys,
+    ) -> std::result::Result<Option<Vec<String>>, ExchangeError> {
+        let (refresh, g) = kernel_grant(grant, keys);
+        let s = self
+            .ctx
+            .vault()
+            .oauth2_scopes(&refresh, &g)
+            .await
+            .map_err(kernel_err)?;
+        Ok(s.scopes)
+    }
+
+    async fn oauth2_probe(
+        &self,
+        grant: &OAuth2,
+        keys: &dyn Keys,
+        scope: &str,
+    ) -> std::result::Result<ScopeProbe, ExchangeError> {
+        use sealpilot_kernel::ScopeProbe as K;
+        let (refresh, g) = kernel_grant(grant, keys);
+        Ok(
+            match self
+                .ctx
+                .vault()
+                .oauth2_probe(&refresh, &g, scope)
+                .await
+                .map_err(kernel_err)?
+            {
+                K::Granted { scopes } => ScopeProbe::Granted(scopes),
+                K::Refused { error } => ScopeProbe::Refused(error),
+                K::Unclear { status } => ScopeProbe::Unclear(status),
+            },
+        )
     }
 }
 
@@ -374,6 +457,8 @@ impl Adapter {
                 None => Vec::new(),
             },
             Exchange::Deribit => vec![deribit::DERIBIT_WS],
+            // Polled: no private stream yet.
+            Exchange::Tastytrade => Vec::new(),
         }
     }
 }
@@ -422,6 +507,7 @@ impl ExchangeAdapter for Adapter {
             Exchange::Kraken => ex.kraken_view(&k, a.id).await,
             Exchange::Bitget => ex.bitget_view(&k, Self::bitget(a)?, a.id).await,
             Exchange::Deribit => ex.deribit_view(&k, a.id).await,
+            Exchange::Tastytrade => ex.tastytrade_view(&k, &a.kind, a.id).await,
         }
         .map_err(adapter_err)?;
         view_of(v)
@@ -440,8 +526,8 @@ impl ExchangeAdapter for Adapter {
                     .await
             }
             Exchange::Kraken => ex.kraken_realized_since(&k, start_ms).await,
-            Exchange::Coinbase => {
-                let book = coinbase_book::advance(self, a, &k, now_ms).await?;
+            Exchange::Coinbase | Exchange::Tastytrade => {
+                let book = replay::advance(self, a, &k, now_ms).await?;
                 return Ok(book.realized_since(start_ms));
             }
             Exchange::Bitget => {
@@ -479,8 +565,8 @@ impl ExchangeAdapter for Adapter {
                     .await
             }
             Exchange::Kraken => ex.kraken_close_result(&k, inst, opened_ms).await,
-            Exchange::Coinbase => {
-                let book = coinbase_book::advance(self, a, &k, now_ms).await?;
+            Exchange::Coinbase | Exchange::Tastytrade => {
+                let book = replay::advance(self, a, &k, now_ms).await?;
                 Ok(book.close_result(inst, opened_ms))
             }
             Exchange::Bitget => {
@@ -504,6 +590,7 @@ impl ExchangeAdapter for Adapter {
                 | Exchange::Deribit
                 | Exchange::Coinbase
                 | Exchange::Kraken
+                | Exchange::Tastytrade
         ) {
             return Ok(None);
         }
@@ -517,6 +604,7 @@ impl ExchangeAdapter for Adapter {
             Exchange::Deribit => self.client.deribit_equity(&k).await.map(Some),
             Exchange::Coinbase => self.client.coinbase_equity(&k).await,
             Exchange::Kraken => self.client.kraken_equity(&k).await,
+            Exchange::Tastytrade => self.client.tastytrade_equity(&k, &a.kind).await,
             _ => self.client.okx_equity(&k).await.map(Some),
         }
         .map_err(adapter_err)
@@ -562,6 +650,9 @@ impl ExchangeAdapter for Adapter {
             Exchange::Kraken => kraken::kraken_stream(ex, url, &k, &etx).await,
             Exchange::Bitget => bitget::bitget_stream(ex, Self::bitget(a)?, &k, &etx).await,
             Exchange::Deribit => deribit::deribit_stream(ex, &k, &etx).await,
+            Exchange::Tastytrade => {
+                return Err(AdapterError::Unsupported("a tastytrade stream".into()).into())
+            }
         };
         drop(etx);
         let _ = fwd.await;
@@ -706,3 +797,5 @@ pub fn plugin(manifest: &'static Manifest, exchange: Exchange) -> Box<dyn Plugin
 mod tests;
 #[cfg(test)]
 mod tests_coinbase_kraken;
+#[cfg(test)]
+mod tests_tastytrade;
