@@ -4483,7 +4483,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm 0.10.3",
  "age",
@@ -4549,7 +4549,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -4563,7 +4563,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-ai-eval"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anthropic",
  "anyhow",
@@ -4599,7 +4599,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-ai-kit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4618,7 +4618,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-rules",
  "serde",
@@ -4627,7 +4627,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-exchange"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4650,7 +4650,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-kernel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4691,7 +4691,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-notify"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "base64ct",
@@ -4708,7 +4708,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-alert-advice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4725,7 +4725,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-all"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-kernel",
  "sealpilot-plugin-ai-alert-advice",
@@ -4744,7 +4744,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-chat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4761,7 +4761,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-coach"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-daily"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4795,7 +4795,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-mind"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4812,7 +4812,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-precedent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4829,7 +4829,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-review"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4846,7 +4846,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-ai-weekly"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4880,7 +4880,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-exchange-all"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-binance",
  "sealpilot-plugin-exchange-bitget",
@@ -4896,35 +4896,35 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-exchange-binance"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-bitget"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-bybit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-coinbase"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4943,42 +4943,42 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-exchange-deribit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-gate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-hyperliquid"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-kraken"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-exchange-okx"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]
 name = "sealpilot-plugin-export-reports"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5017,7 +5017,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-import-csv"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5038,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-io-common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "zip",
@@ -5046,7 +5046,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-journal-notes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5064,7 +5064,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-journal-plans"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5082,7 +5082,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-llm-anthropic"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-ai",
  "sealpilot-ai-kit",
@@ -5092,7 +5092,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-llm-gemini"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-ai",
  "sealpilot-ai-kit",
@@ -5102,7 +5102,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-llm-openai-compat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-ai",
  "sealpilot-ai-kit",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-mcp-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5132,7 +5132,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-all"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5161,7 +5161,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5175,7 +5175,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-discord"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-email"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "sealpilot-plugin-notify-common",
@@ -5192,7 +5192,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-pushplus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
@@ -5200,7 +5200,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-resend"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
@@ -5208,7 +5208,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-serverchan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
@@ -5216,7 +5216,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-telegram"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "sealpilot-plugin-notify-common",
@@ -5225,7 +5225,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-webpush"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "sealpilot-plugin-notify-common",
@@ -5234,7 +5234,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-notify-wecom"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
@@ -5242,7 +5242,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-rules-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5262,7 +5262,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-rules-custom"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5281,7 +5281,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-sync-history"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5315,7 +5315,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-rules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5323,7 +5323,7 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-wasm-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "sealpilot-wasm-host",
@@ -5820,7 +5820,7 @@ dependencies = [
 
 [[package]]
 name = "sp-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
