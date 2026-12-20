@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-bitget"
+description = "Built-in plugin exchange.bitget: Reads Bitget USDT-M perpetual futures (classic and unified accounts). Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

@@ -1,0 +1,37 @@
+{
+  "data": [
+    {
+      "symbol": "BTCUSDT",
+      "leverage": "20",
+      "openFeeTotal": "",
+      "mmr": "",
+      "breakEvenPrice": "",
+      "available": "0",
+      "liqPrice": "",
+      "marginMode": "crossed",
+      "unrealisedPnl": "0",
+      "markPrice": "94987.1",
+      "createdTime": "1736378720620",
+      "avgPrice": "0",
+      "totalFundingFee": "0",
+      "cashDividend": "0",
+      "updatedTime": "1736378720620",
+      "marginCoin": "USDT",
+      "frozen": "0",
+      "profitRate": "",
+      "closeFeeTotal": "",
+      "marginSize": "0",
+      "curRealisedPnl": "0",
+      "size": "0",
+      "positionStatus": "ended",
+      "posSide": "long",
+      "holdMode": "hedge_mode"
+    }
+  ],
+  "arg": {
+    "instType": "UTA",
+    "topic": "position"
+  },
+  "action": "snapshot",
+  "ts": 1730711666652
+}

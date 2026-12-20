@@ -133,7 +133,7 @@ pub async fn add_account(
     let ex = Exchange::parse(&b.exchange).ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
-            "exchange must be okx, binance, bybit, gate or hyperliquid",
+            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget or deribit",
         )
     })?;
     let label = b.label.trim();
@@ -187,12 +187,19 @@ pub async fn store_account(
             "key and secret are required",
         ));
     }
-    if ex == Exchange::Okx && creds.passphrase.as_deref().unwrap_or("").is_empty() {
+    if ex.needs_passphrase() && creds.passphrase.as_deref().unwrap_or("").is_empty() {
         return Err(ApiError::with_details(
             StatusCode::BAD_REQUEST,
             "only read-only keys are accepted",
-            json!(["OKX keys need the passphrase"]),
+            json!([if ex == Exchange::Okx {
+                "OKX keys need the passphrase"
+            } else {
+                "Bitget keys need the passphrase"
+            }]),
         ));
+    }
+    if !ex.needs_passphrase() {
+        creds.passphrase = None;
     }
     // The key is stored sealed first (as `pending`, which neither the monitor nor the sync reads), so the
     // exchange adapter can sign with it through the vault; it is removed again if the check fails.

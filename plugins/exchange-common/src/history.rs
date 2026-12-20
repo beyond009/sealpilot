@@ -16,6 +16,8 @@ const BINANCE_FIRST_SYNC_DAYS: i64 = 180;
 const BYBIT_FIRST_SYNC_DAYS: i64 = 730;
 /// First sync of a Gate account.
 const GATE_FIRST_SYNC_DAYS: i64 = 365;
+/// First sync of a Bitget account: Bitget keeps 90 days behind the API.
+const BITGET_FIRST_SYNC_DAYS: i64 = sealpilot_exchange::bitget::BITGET_HISTORY_DAYS;
 
 fn ctx_err(what: &'static str) -> impl Fn(sealpilot_exchange::ExchangeError) -> anyhow::Error {
     move |e| adapter_err(e).context(what)
@@ -131,6 +133,84 @@ pub(crate) async fn history(
                 trips: trips_of(&trips)?,
                 source: "gate".into(),
                 income_cursor: None,
+            })
+        }
+        Exchange::Bitget => {
+            use sealpilot_exchange::bitget::{
+                bitget_classic_fill, bitget_mark_liquidations, bitget_trip, bitget_uta_fill,
+                bitget_uta_income,
+            };
+            let first = now - BITGET_FIRST_SYNC_DAYS * DAY + 60_000;
+            let fills_from = cur.last_fill_ms.map(|t| t + 1).unwrap_or(first).max(first);
+            match Adapter::bitget(a)? {
+                sealpilot_exchange::bitget::BitgetAccount::Classic => {
+                    // Closed positions carry their fees and funding; re-read the last day, as OKX.
+                    let closed_from = cur
+                        .last_closed_ms
+                        .map(|l| l - DAY)
+                        .unwrap_or(first)
+                        .max(first);
+                    let closes = ex
+                        .bitget_classic_positions_history(k, closed_from, now)
+                        .await
+                        .map_err(ctx_err("Bitget closed positions"))?;
+                    // Fills from where the re-read positions start too, to mark liquidations on them.
+                    let raw = ex
+                        .bitget_classic_fills(k, fills_from.min(closed_from), now)
+                        .await
+                        .map_err(ctx_err("Bitget fills"))?;
+                    let mut trips: Vec<_> = closes.iter().map(bitget_trip).collect();
+                    bitget_mark_liquidations(&mut trips, &raw);
+                    let fills: Vec<_> = raw.iter().map(bitget_classic_fill).collect();
+                    Ok(HistoryBatch {
+                        fills: fills_of(&fills)?,
+                        income: Vec::new(),
+                        trips: trips_of(&trips)?,
+                        source: "bitget".into(),
+                        income_cursor: None,
+                    })
+                }
+                sealpilot_exchange::bitget::BitgetAccount::Unified => {
+                    let income_from = cur
+                        .income_cursor
+                        .map(|t| t - DAY)
+                        .unwrap_or(first)
+                        .max(first);
+                    let fills = ex
+                        .bitget_uta_fills(k, fills_from, now)
+                        .await
+                        .map_err(ctx_err("Bitget fills"))?;
+                    let records = ex
+                        .bitget_uta_records(k, income_from, now)
+                        .await
+                        .map_err(ctx_err("Bitget financial records"))?;
+                    let fills: Vec<_> = fills.iter().map(bitget_uta_fill).collect();
+                    let income: Vec<_> = records.iter().filter_map(bitget_uta_income).collect();
+                    Ok(HistoryBatch {
+                        fills: fills_of(&fills)?,
+                        income: income_of(&income)?,
+                        trips: Vec::new(),
+                        source: "fills".into(),
+                        income_cursor: Some(now),
+                    })
+                }
+            }
+        }
+        Exchange::Deribit => {
+            use sealpilot_exchange::deribit::deribit_first_sync;
+            let first = deribit_first_sync(now);
+            let fills_from = cur.last_fill_ms.map(|t| t + 1).unwrap_or(first);
+            let income_from = cur.income_cursor.map(|t| t - DAY).unwrap_or(first);
+            let (fills, income) = ex
+                .deribit_history(k, fills_from, income_from, now)
+                .await
+                .map_err(ctx_err("Deribit trades and transaction log"))?;
+            Ok(HistoryBatch {
+                fills: fills_of(&fills)?,
+                income: income_of(&income)?,
+                trips: Vec::new(),
+                source: "fills".into(),
+                income_cursor: Some(now),
             })
         }
         Exchange::Binance => {

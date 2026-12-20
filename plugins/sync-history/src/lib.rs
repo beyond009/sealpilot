@@ -37,6 +37,9 @@ pub const SYNCED_KINDS: &[&str] = &[
     "bybit",
     "gate",
     "hyperliquid",
+    "bitget",
+    "bitget_uta",
+    "deribit",
 ];
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -52,6 +55,8 @@ fn source_of(kind: &str) -> &'static str {
     match kind {
         "okx" => "okx",
         "gate" => "gate",
+        // Classic Bitget accounts report closed positions with fees and funding; unified ones are fill-based.
+        "bitget" => "bitget",
         _ => "fills",
     }
 }

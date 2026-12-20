@@ -1,0 +1,24 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1750135478641,
+  "data": {
+    "list": [
+      {
+        "category": "Margin",
+        "id": "13111111111111111",
+        "symbol": "BTCUSDT",
+        "coin": "BTC",
+        "type": "ORDER_DEALT_IN",
+        "positionType": "crossed",
+        "fee": "-0.00000531",
+        "positionAmount": "0.001",
+        "positionBalance": "0.001",
+        "amount": "0.00531168",
+        "balance": "55.10017801",
+        "ts": "1745853486185"
+      }
+    ],
+    "cursor": "122222222222222222"
+  }
+}

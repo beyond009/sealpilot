@@ -7,6 +7,12 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Bitget and Deribit** (`exchange.bitget`, `exchange.deribit`), read-only like the others. Bitget: USDT-M
+  perpetuals on classic and unified trading accounts (key, secret and passphrase; keys with trade or withdraw
+  permission are refused). Deribit: BTC/ETH perpetuals and futures, coin-margined and USDC-settled, with inverse
+  results converted to USD; options positions show in Live, read-only, and stay out of the trade history (the trade
+  model has no option type yet) while counting in the day's realized result. Keys whose scope holds any `read_write` are refused. Both have positions, stops, orders,
+  equity, history sync with real fees and funding, candles and private streams.
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.

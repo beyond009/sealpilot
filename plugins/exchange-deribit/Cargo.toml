@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-deribit"
+description = "Built-in plugin exchange.deribit: Reads Deribit BTC and ETH perpetuals and futures (inverse and USDC-settled), and options positions. Read-only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }

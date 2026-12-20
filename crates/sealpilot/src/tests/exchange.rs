@@ -24,7 +24,15 @@ async fn adapters_and_the_sync_run_with_the_app() {
         .into_iter()
         .map(|(n, _)| n)
         .collect();
-    for ex in ["okx", "binance", "bybit", "gate", "hyperliquid"] {
+    for ex in [
+        "okx",
+        "binance",
+        "bybit",
+        "gate",
+        "hyperliquid",
+        "bitget",
+        "deribit",
+    ] {
         assert!(names.iter().any(|n| n == ex), "{ex}: {names:?}");
     }
     assert!(state

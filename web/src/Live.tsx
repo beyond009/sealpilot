@@ -14,6 +14,9 @@ import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
 import { LiveKeyBanners } from "./KeyCheck";
 
+/** A Deribit option (BTC-26DEC26-100000-C): shown read-only, it has no place in the trade history yet. */
+const isOption = (inst: string) => /^[A-Z]+-\d{1,2}[A-Z]{3}\d{2}-\d+(?:d\d+)?-[CP]$/.test(inst);
+
 // The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
 const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
 function TripChart({ trip }: { trip: TripRow }) {
@@ -258,7 +261,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                   <Fragment key={p.key}>
                   <tr id={`plan-${pid}`}>
                     <td className="nowrap reflow-head">
-                      {p.base} <span className="muted small">{label(p.account)}</span>
+                      {isOption(p.inst) ? p.inst : p.base} {isOption(p.inst) && <span className="pill pill-muted">{t("optionReadOnly")}</span>}{" "}
+                      <span className="muted small">{label(p.account)}</span>
                     </td>
                     <td className="reflow-head"><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
                     <td className="r" data-label={t("size")}>{money(p.notional).replace("+", "")}</td>

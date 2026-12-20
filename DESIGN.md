@@ -96,7 +96,7 @@ page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">`
 | --- | --- |
 | `sealpilot-core` | Domain types, round trips, live tracking, history statistics, trial and benchmark scoring, report text. Pure, no I/O. Re-exports the rule engine. |
 | `sealpilot-rules` (`plugins/rules-core/engine`) | The rule checks, rule costs, rule settings and alert texts. Pure. |
-| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate and Hyperliquid: REST, private streams, history files. Requests are signed through a `Keys` trait, so a client never holds the secret. |
+| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate, Bitget, Deribit and Hyperliquid: REST, private streams, history files. Requests are signed through a `Keys` trait, so a client never holds the secret. |
 | `sealpilot-notify` | Message formatting and the channel clients the app uses today. |
 | `sealpilot-ai`, `sealpilot-ai-kit` | Model wire protocols (OpenAI-compatible, Anthropic, Gemini) and shared parts of the `ai.*` and `llm.*` plugins. |
 | `sealpilot-kernel` | The plugin kernel (above). |
@@ -193,6 +193,23 @@ trial period adds its own equity-floor alert.
   orders, user stream.
 - Binance USDⓈ-M futures (fapi): the same for non-PM accounts.
 - Bybit unified accounts, Gate USDT futures.
+- Bitget USDT-M perpetuals, classic accounts (`/api/v2/mix`, kind `bitget`) and unified trading accounts (`/api/v3`,
+  kind `bitget_uta`); the key check finds which one a key belongs to (`/api/v3/account/settings`). Classic keys must
+  hold only the read-only authorities of `/api/v2/spot/account/info` (`cpor`, `coor`, ...); unified keys must report
+  `permType: read-only` and no withdrawal. The passphrase is placed by the kernel, as OKX's. Classic history merges
+  Bitget's closed positions (fees and funding included, liquidations marked from `burst_*` fills); unified history is
+  rebuilt from fills and financial records. Sizes are in the base coin. 90 days of history.
+- Deribit: BTC/ETH perpetuals and dated futures, coin-margined (sizes in USD, results and fees in the coin, converted
+  at the trade's index price) and USDC-settled (`BTC_USDC-PERPETUAL`, already in coins and USDC). Each REST request
+  is signed with `deri-hmac-sha256` through the vault; no access token is kept. The key check asks `public/auth`
+  (`client_signature`) for every write scope with a 60 s expiry: Deribit narrows the grant to the key's own scopes,
+  so a `read_write` scope in the answer means the key can write, and it is refused; `account:read` and `trade:read`
+  are required. History is fill-based: trades (`kind=future`), deliveries and perpetual funding (`interest_pl`) from
+  the transaction log, a year back on first sync. The stream logs in with `account:read trade:read` only.
+- Options (Deribit) are a known gap: the trade model (`Fill`, `Trip`, `Position`) has no instrument kind, strike,
+  expiry or premium. Options positions are shown in Live (USD at the index, no leverage or liquidation price; the
+  stop rules can flag them), and their trades are kept out of fills and trips; they still count in the day's
+  realized result (`realized_since`), which the daily loss limit reads.
 - Hyperliquid: a wallet address only, no key.
 
 Notes learned the hard way:

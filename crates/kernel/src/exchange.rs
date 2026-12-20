@@ -1,12 +1,12 @@
 //! The `ExchangeAdapter` service (RFC 0001 §7, kind `exchange`) and the wire types it speaks.
 //!
 //! `exchange.*` plugins provide one adapter each, named after the exchange (`okx`, `binance`, `bybit`, `gate`,
-//! `hyperliquid`). The live monitor and `sync.history` find the adapter for an account by its `exchange`
+//! `hyperliquid`, `bitget`, `deribit`). The live monitor and `sync.history` find the adapter for an account by its `exchange`
 //! column. An adapter reads only: there is no order API, here or anywhere in the kernel.
 //!
 //! Adapters never hold an API secret. They sign through the vault (`secrets:sign:exchange`) with
 //! `SecretRef::exchange(account, "secret")`, read the public API key with [`crate::VaultHandle::exchange_key`],
-//! and let the kernel attach the OKX passphrase (`SecretRef::exchange(account, "passphrase")`) to HTTPS
+//! and let the kernel attach the OKX or Bitget passphrase (`SecretRef::exchange(account, "passphrase")`) to HTTPS
 //! requests and WebSocket login frames.
 //!
 //! The types are plain serde types. Their JSON shapes are the same as the app's own (`sealpilot_core`), so a
@@ -26,10 +26,10 @@ use crate::services::Service;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExchangeAccount {
     pub id: i64,
-    /// `okx`, `binance`, `bybit`, `gate`, `hyperliquid`.
+    /// `okx`, `binance`, `bybit`, `gate`, `hyperliquid`, `bitget`, `deribit`.
     pub exchange: String,
     /// The account kind found when the key was checked: `okx`, `binance_pm`, `binance_um`, `binance_spot`,
-    /// `bybit`, `gate`, `hyperliquid`.
+    /// `bybit`, `gate`, `hyperliquid`, `bitget` (classic), `bitget_uta` (unified trading account), `deribit`.
     pub kind: String,
 }
 
@@ -197,7 +197,7 @@ pub struct HistIncome {
 #[serde(default)]
 pub struct HistoryCursor {
     pub now_ms: i64,
-    /// Close time of the newest trip the exchange reported (sources `okx`, `gate`).
+    /// Close time of the newest trip the exchange reported (sources `okx`, `gate`, `bitget`).
     pub last_closed_ms: Option<i64>,
     /// Newest fill.
     pub last_fill_ms: Option<i64>,
@@ -205,7 +205,7 @@ pub struct HistoryCursor {
     pub last_fill_by_inst: BTreeMap<String, i64>,
     /// Newest funding row.
     pub last_funding_ms: Option<i64>,
-    /// Where the previous income download stopped (Binance, Bybit).
+    /// Where the previous income download stopped (Binance, Bybit, Bitget unified accounts, Deribit).
     pub income_cursor: Option<i64>,
 }
 
@@ -215,11 +215,11 @@ pub struct HistoryCursor {
 pub struct HistoryBatch {
     pub fills: Vec<HistFill>,
     pub income: Vec<HistIncome>,
-    /// Trips as the exchange reports them (OKX positions history, Gate position closes), in the app's trip
+    /// Trips as the exchange reports them (OKX positions history, Gate position closes, Bitget closed positions), in the app's trip
     /// JSON (`sealpilot_core::Trip`, a superset of [`crate::events::Trip`] with fill facts); they replace
     /// stored trips with the same key. Empty for fill-based accounts.
     pub trips: Vec<serde_json::Value>,
-    /// The trips table source of this account: `okx`, `gate`, or `fills` (rebuilt from every stored fill and
+    /// The trips table source of this account: `okx`, `gate`, `bitget`, or `fills` (rebuilt from every stored fill and
     /// income row).
     pub source: String,
     /// The next `income_cursor`, when it moves.
@@ -229,7 +229,7 @@ pub struct HistoryBatch {
 /// Public candles around a trade (market data, no keys), for the trade chart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Candles {
-    /// The source exchange (`binance`, `okx`).
+    /// The source exchange (`binance`, `okx`, `bitget`, `deribit`).
     pub source: String,
     /// The instrument as the source names it.
     pub inst: String,

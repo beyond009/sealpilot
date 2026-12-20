@@ -12,6 +12,8 @@ pub const CONSTRUCTORS: &[fn() -> Box<dyn Plugin>] = &[
     sealpilot_plugin_exchange_bybit::plugin,
     sealpilot_plugin_exchange_gate::plugin,
     sealpilot_plugin_exchange_hyperliquid::plugin,
+    sealpilot_plugin_exchange_bitget::plugin,
+    sealpilot_plugin_exchange_deribit::plugin,
 ];
 
 /// The plugin ids.
@@ -21,6 +23,8 @@ pub const IDS: &[&str] = &[
     "exchange.bybit",
     "exchange.gate",
     "exchange.hyperliquid",
+    "exchange.bitget",
+    "exchange.deribit",
 ];
 
 pub fn plugins() -> Vec<Box<dyn Plugin>> {
