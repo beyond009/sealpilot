@@ -83,7 +83,8 @@ async fn prepare(ctx: &Ctx, b: &AskBody) -> std::result::Result<(Data, String), 
          Closed trades on record: {n}, from {first} to {last}. Accounts (refer to them by id): {accounts}\n\
          {journal}\n\
          The user's rules: {rules}\n{glossary}\n\
-         Answer the question directly first, with the key figures, then at most a few lines of explanation. \
+         Answer the question directly first, with the key figures, then at most a few lines of explanation; \
+         keep the whole answer under about 200 words (Chinese: 400 字) unless the user asks for detail. \
          When useful, point out a pattern and one concrete thing to try. Use short Markdown (bold, lists); no tables wider than 4 columns. \
          Do not give price predictions or tell the user to buy or sell anything. \
          You can only read; you cannot change settings. If the user wants to set or change their rules, answer from the data, \
