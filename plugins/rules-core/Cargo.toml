@@ -22,4 +22,4 @@ axum = "0.8"
 sealpilot-core = { path = "../../crates/core" }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite"] }
