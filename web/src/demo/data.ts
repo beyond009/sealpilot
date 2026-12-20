@@ -46,7 +46,7 @@ export const ACCOUNTS: Account[] = [
   { id: 6, exchange: "kraken", label: "Kraken Futures", account_kind: "kraken", ip_restricted: true, created_at: NOW - 6 * DAY, last_sync_at: NOW - 11 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
   // A stock broker (Beta): shares, no leverage, no funding; trades in New York hours.
-  { id: 7, exchange: "tastytrade", label: "tastytrade stocks", account_kind: "tastytrade", ip_restricted: null, created_at: NOW - 16 * DAY, last_sync_at: NOW - 8 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+  { id: 7, exchange: "tastytrade", label: "tastytrade stocks", account_kind: "tastytrade", ip_restricted: null, created_at: NOW - 50 * DAY, last_sync_at: NOW - 8 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
 ];
 
@@ -166,12 +166,13 @@ export const TRIPS: TripRow[] = [];
     lastWin = net > 0;
   }
   // A few stock trades (their own random numbers, so the crypto trades above stay as they were): opened and closed
-  // between 14:30 and 21:00 UTC (the New York session), on weekdays, some held overnight.
+  // between 14:30 and 21:00 UTC (the New York session), on weekdays, some held overnight. In November, so the newest
+  // trades (and the screens the visual baselines keep) are the crypto ones as before.
   const sr = mulberry32(20261219);
-  const STOCKS: [string, number][] = [["AAPL", 286], ["NVDA", 181], ["SPY", 681], ["TSLA", 452], ["MSFT", 474]];
-  let day = Date.UTC(2026, 11, 3);
+  const STOCKS: [string, number][] = [["AAPL", 270], ["NVDA", 190], ["SPY", 670], ["TSLA", 430], ["MSFT", 505]];
+  let day = Date.UTC(2026, 10, 2);
   let n = 0;
-  while (day < Date.UTC(2026, 11, 17) && n < 8) {
+  while (day < Date.UTC(2026, 10, 24) && n < 8) {
     day += DAY;
     const wd = new Date(day).getUTCDay();
     if (wd === 0 || wd === 6 || sr() < 0.35) continue;

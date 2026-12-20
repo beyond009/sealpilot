@@ -378,7 +378,7 @@ test.describe("Trades", () => {
 
   test("the period, account, rule and search filters narrow the list", async ({ page }) => {
     await open(page, "trades");
-    await expect(headline(page)).toContainText("551 trades");
+    await expect(headline(page)).toContainText("554 trades");
     const all = await count(page);
 
     await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "90 days" }).click();
@@ -402,7 +402,7 @@ test.describe("Trades", () => {
     await page.getByRole("combobox", { name: "Account" }).selectOption({ label: "All accounts" });
     await page.getByRole("combobox", { name: "Rule" }).selectOption({ index: 0 });
     await page.getByRole("searchbox", { name: "Search trades" }).fill("");
-    await expect(headline(page)).toContainText("551 trades");
+    await expect(headline(page)).toContainText("554 trades");
   });
 
   for (const width of [1300, 390])
@@ -456,12 +456,12 @@ test.describe("Dashboard", () => {
   test("headline, facts and charts, and the period filter", async ({ page }) => {
     await open(page, "dashboard");
     const h = page.locator("main.page header.finding h1");
-    await expect(h).toContainText("551 closed trades");
+    await expect(h).toContainText("554 closed trades");
     for (const fact of ["Win rate", "Profit factor", "Largest drawdown"]) await expect(page.locator("main.page dl.facts").first()).toContainText(fact);
     await expect(page.locator("main.page")).toContainText("Cumulative result");
     await expect(page.locator("main.page")).toContainText("What breaking each rule cost");
     await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "30 days" }).click();
-    await expect(h).not.toContainText("551 closed trades");
+    await expect(h).not.toContainText("554 closed trades");
     await page.getByRole("button", { name: "Show as table" }).first().click();
     await expect(page.locator("main.page table").first()).toBeVisible();
   });
