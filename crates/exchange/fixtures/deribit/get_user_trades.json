@@ -1,0 +1,53 @@
+{
+  "jsonrpc": "2.0",
+  "id": 9292,
+  "result": {
+    "trades": [
+      {
+        "underlying_price": 8994.95,
+        "trade_seq": 1,
+        "trade_id": "48078936",
+        "timestamp": 1590480620145,
+        "tick_direction": 1,
+        "state": "filled",
+        "reduce_only": false,
+        "price": 0.028,
+        "post_only": false,
+        "order_type": "limit",
+        "order_id": "4008699030",
+        "matching_id": null,
+        "mark_price": 0.03135383,
+        "liquidity": "M",
+        "iv": 38.51,
+        "instrument_name": "BTC-27MAY20-8750-C",
+        "index_price": 8993.47,
+        "fee_currency": "BTC",
+        "fee": 0.0004,
+        "direction": "sell",
+        "amount": 1
+      },
+      {
+        "trade_seq": 299513,
+        "trade_id": "47958936",
+        "timestamp": 1589923311862,
+        "tick_direction": 2,
+        "state": "filled",
+        "reduce_only": false,
+        "price": 9681.5,
+        "post_only": false,
+        "order_type": "limit",
+        "order_id": "3993343822",
+        "matching_id": null,
+        "mark_price": 9684,
+        "liquidity": "M",
+        "instrument_name": "BTC-26JUN20",
+        "index_price": 9679.48,
+        "fee_currency": "BTC",
+        "fee": -2.1e-07,
+        "direction": "buy",
+        "amount": 10
+      }
+    ],
+    "has_more": false
+  }
+}

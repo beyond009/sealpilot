@@ -1,0 +1,20 @@
+id = "exchange.bitget"
+name = { zh = "Bitget", en = "Bitget" }
+description = { zh = "读取 Bitget U 本位永续合约（经典账户与统一账户）：持仓、止损、委托、历史成交，只读。", en = "Reads Bitget USDT-M perpetual futures (classic and unified accounts): positions, stops, orders and history. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["api.bitget.com", "ws.bitget.com"]
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:bitget"]
+
+[client]
+entry = "client/index.tsx"

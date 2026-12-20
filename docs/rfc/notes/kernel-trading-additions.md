@@ -7,7 +7,7 @@ still parse (new fields are optional and omitted when empty).
 
 | Kind | Trait | Provided by | Notes |
 |---|---|---|---|
-| `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
+| `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid`, `exchange.bitget`, `exchange.deribit` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
 | `history.sync` | `exchange::HistorySync` | `sync.history` | `sync_now(account)` (the monitor awaits it before `trade.closed`), `spawn_sync`, `running`, and (default methods, added after 716a1a9) `spawn_full_history`, `jobs`, `import`. |
 | `rules` | `rules::RuleEngine` | `rules.core`, `rules.custom` | `rules()` lists what an engine checks; `check(&RuleSet, &LivePass)` is a dry run. Engines emit `rule.broken@1` themselves. `rules::active_engines(&Kernel)` backs the "risk control off" guard. |
 

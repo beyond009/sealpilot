@@ -4598,8 +4598,10 @@ name = "sealpilot-plugin-exchange-all"
 version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-exchange-binance",
+ "sealpilot-plugin-exchange-bitget",
  "sealpilot-plugin-exchange-bybit",
  "sealpilot-plugin-exchange-common",
+ "sealpilot-plugin-exchange-deribit",
  "sealpilot-plugin-exchange-gate",
  "sealpilot-plugin-exchange-hyperliquid",
  "sealpilot-plugin-exchange-okx",
@@ -4607,6 +4609,13 @@ dependencies = [
 
 [[package]]
 name = "sealpilot-plugin-exchange-binance"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-bitget"
 version = "0.1.0"
 dependencies = [
  "sealpilot-plugin-exchange-common",
@@ -4626,6 +4635,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.22.1",
+ "hex",
  "sealpilot-core",
  "sealpilot-exchange",
  "sealpilot-kernel",
@@ -4633,6 +4643,13 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-exchange-deribit"
+version = "0.1.0"
+dependencies = [
+ "sealpilot-plugin-exchange-common",
 ]
 
 [[package]]

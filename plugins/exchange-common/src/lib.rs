@@ -5,12 +5,13 @@
 //!
 //! - [`KernelTransport`]: HTTPS through `ctx.http()` and WebSocket through `ctx.ws()`, so every request passes
 //!   the kernel's egress checks (manifest hosts, public addresses, audit). The OKX passphrase is attached by
-//!   the kernel (`SecretPlacement::Header` / `WsConn::send_with_secret`);
+//!   the kernel (`SecretPlacement::Header` / `WsConn::send_with_secret`), and so is Bitget's;
 //! - [`VaultKeys`]: HMACs from the vault (`secrets:sign:exchange`). The adapter holds the public API key only.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use sealpilot_exchange::bitget::BitgetAccount;
 use sealpilot_exchange::history::BinanceFutures;
 use sealpilot_exchange::stream::{Event, StreamError};
 use sealpilot_exchange::{
@@ -325,14 +326,25 @@ impl Adapter {
         })
     }
 
-    fn urls(&self) -> Vec<&'static str> {
-        use sealpilot_exchange::{bybit, gate, hyperliquid, stream};
+    fn bitget(a: &ExchangeAccount) -> Result<BitgetAccount> {
+        BitgetAccount::from_kind(&a.kind).ok_or_else(|| {
+            AdapterError::Unsupported(format!("Bitget account kind {}", a.kind)).into()
+        })
+    }
+
+    fn urls(&self, a: &ExchangeAccount) -> Vec<&'static str> {
+        use sealpilot_exchange::{bybit, deribit, gate, hyperliquid, stream};
         match self.exchange {
             Exchange::Okx => vec![stream::OKX_PRIVATE, stream::OKX_BUSINESS],
             Exchange::Bybit => vec![bybit::BYBIT_PRIVATE],
             Exchange::Gate => vec![gate::GATE_WS],
             Exchange::Hyperliquid => vec![hyperliquid::HL_WS],
             Exchange::Binance => vec![""],
+            Exchange::Bitget => match BitgetAccount::from_kind(&a.kind) {
+                Some(b) => vec![b.ws_url()],
+                None => Vec::new(),
+            },
+            Exchange::Deribit => vec![deribit::DERIBIT_WS],
         }
     }
 }
@@ -367,6 +379,8 @@ impl ExchangeAdapter for Adapter {
             Exchange::Gate => ex.gate_view(&k, a.id).await,
             Exchange::Hyperliquid => ex.hl_view(k.key(), a.id).await,
             Exchange::Binance => ex.binance_view(&k, Self::binance(a)?, a.id).await,
+            Exchange::Bitget => ex.bitget_view(&k, Self::bitget(a)?, a.id).await,
+            Exchange::Deribit => ex.deribit_view(&k, a.id).await,
         }
         .map_err(adapter_err)?;
         view_of(v)
@@ -384,6 +398,11 @@ impl ExchangeAdapter for Adapter {
                 ex.binance_realized_since(&k, Self::binance(a)?, start_ms, now_ms)
                     .await
             }
+            Exchange::Bitget => {
+                ex.bitget_realized_since(&k, Self::bitget(a)?, start_ms, now_ms)
+                    .await
+            }
+            Exchange::Deribit => ex.deribit_realized_since(&k, start_ms, now_ms).await,
         }
         .map_err(adapter_err)
     }
@@ -413,27 +432,40 @@ impl ExchangeAdapter for Adapter {
                 ex.binance_close_result(&k, Self::binance(a)?, inst, opened_ms, now_ms)
                     .await
             }
+            Exchange::Bitget => {
+                ex.bitget_close_result(&k, Self::bitget(a)?, inst, dir_core(dir), opened_ms, now_ms)
+                    .await
+            }
+            Exchange::Deribit => {
+                ex.deribit_close_result(&k, inst, dir_core(dir), opened_ms, now_ms)
+                    .await
+            }
         }
         .map_err(adapter_err)?;
         Ok(close_of(r))
     }
 
     async fn equity(&self, a: &ExchangeAccount) -> Result<Option<f64>> {
-        if self.exchange != Exchange::Okx {
+        if !matches!(
+            self.exchange,
+            Exchange::Okx | Exchange::Bitget | Exchange::Deribit
+        ) {
             return Ok(None);
         }
         let k = self.keys(a).await?;
-        self.client
-            .okx_equity(&k)
-            .await
-            .map(Some)
-            .map_err(adapter_err)
+        match self.exchange {
+            Exchange::Bitget => self.client.bitget_equity(&k, Self::bitget(a)?).await,
+            Exchange::Deribit => self.client.deribit_equity(&k).await,
+            _ => self.client.okx_equity(&k).await,
+        }
+        .map(Some)
+        .map_err(adapter_err)
     }
 
     fn streams(&self, a: &ExchangeAccount) -> usize {
         match self.exchange {
             Exchange::Binance if BinanceFutures::from_kind(&a.kind).is_none() => 0,
-            _ => self.urls().len(),
+            _ => self.urls(a).len(),
         }
     }
 
@@ -443,9 +475,9 @@ impl ExchangeAdapter for Adapter {
         index: usize,
         tx: mpsc::Sender<StreamEvent>,
     ) -> Result<()> {
-        use sealpilot_exchange::{bybit, gate, hyperliquid, stream};
+        use sealpilot_exchange::{bitget, bybit, deribit, gate, hyperliquid, stream};
         let url = *self
-            .urls()
+            .urls(a)
             .get(index)
             .ok_or_else(|| AdapterError::Unsupported(format!("stream {index}")))?;
         let k = self.keys(a).await?;
@@ -464,6 +496,8 @@ impl ExchangeAdapter for Adapter {
             Exchange::Gate => gate::gate_stream(ex, url, &k, &etx).await,
             Exchange::Hyperliquid => hyperliquid::hl_stream(ex, url, k.key(), &etx).await,
             Exchange::Binance => stream::binance(ex, &k, Self::binance(a)?, &etx).await,
+            Exchange::Bitget => bitget::bitget_stream(ex, Self::bitget(a)?, &k, &etx).await,
+            Exchange::Deribit => deribit::deribit_stream(ex, &k, &etx).await,
         };
         drop(etx);
         let _ = fwd.await;
@@ -528,6 +562,16 @@ impl ExchangeAdapter for Adapter {
             Exchange::Okx => {
                 self.client
                     .okx_trade_candles(venue, inst, base, from_ms, to_ms, now_ms)
+                    .await
+            }
+            Exchange::Bitget => {
+                self.client
+                    .bitget_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                    .await
+            }
+            Exchange::Deribit => {
+                self.client
+                    .deribit_trade_candles(inst, base, from_ms, to_ms, now_ms)
                     .await
             }
             _ => return Err(AdapterError::Unsupported("candles".into()).into()),

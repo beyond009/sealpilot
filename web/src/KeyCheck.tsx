@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Account } from "./api";
 import { useT } from "./i18n";
 
-const EX: Record<string, string> = { okx: "OKX", binance: "Binance", bybit: "Bybit", gate: "Gate", hyperliquid: "Hyperliquid" };
+const EX: Record<string, string> = { okx: "OKX", binance: "Binance", bybit: "Bybit", gate: "Gate", hyperliquid: "Hyperliquid", bitget: "Bitget", deribit: "Deribit" };
 export const exName = (ex: string) => EX[ex] ?? ex;
 
 export const keyState = (a: Account) => a.key_check?.state ?? "ok";

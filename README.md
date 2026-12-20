@@ -68,7 +68,7 @@ SealPilot is a small core plus plugins. Every plugin can be switched on and off 
 
 | | |
 | --- | --- |
-| **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Hyperliquid (wallet address only, no key). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
+| **Accounts** | OKX, Binance Portfolio Margin, Binance USDⓈ-M futures, Bybit unified accounts, Gate USDT futures, Bitget USDT-M futures (classic and unified accounts), Deribit BTC/ETH perpetuals and futures (inverse and USDC-settled; options positions show in Live, read-only), Hyperliquid (wallet address only, no key). Keys that can trade or withdraw are refused. Binance and Bybit refuse servers in the US. |
 | **History dashboard** | Closed trades are synced every hour: cumulative and monthly result, largest losses, holding time, long vs short, instruments, costs, and a sortable trade list. Every trade is checked against your rules, so you see what breaking each one cost. |
 | **Rules** | Per-trade loss limit, total risk limit, daily loss limit, longest hold, most positions in one direction, pause after a win, required stop, no adding to losers. Each can be switched off. |
 | **Custom rules** | Your own rules in JavaScript, written by hand or with any AI from [the specification](docs/custom-rules.md). Test a rule on past trades before turning it on. Rules run in a sandbox and can only read and alert. |
@@ -100,6 +100,13 @@ signed packages; see [Writing a plugin](#writing-a-plugin).
 - Binance's API keeps about six months of fills. For older years use **Download full history** (Binance prepares a
   file per year and allows only a few such requests a month; SealPilot asks once per year and never retries) or
   **Import files** with history files you exported from the website.
+- Bitget's API keeps 90 days of fills, funding and closed positions; the first sync reads those 90 days. Classic
+  accounts use Bitget's closed positions (with their fees and funding); unified accounts are rebuilt from fills.
+- Deribit: the first sync reads a year of futures trades, deliveries and perpetual funding, in USD at the index price
+  of each trade (coin-margined results and fees are paid in BTC or ETH).
+- Deribit options are not in the history yet: SealPilot's trades have no option type (strike, expiry, premium), so
+  options show only as open positions in Live, read-only, and their trades are left out of the dashboard (they do
+  count in the day's realized result for the daily loss limit; perpetuals and futures are complete).
 
 </details>
 
@@ -158,6 +165,10 @@ The database goes to `./data` and the master key to `./secrets/master.key` unles
 1. **Add an exchange account** with a key that has **read permission only**:
    - OKX: API → Create API key → permission "Read" only → IP allowlist.
    - Binance: API Management → Create API → only "Enable Reading" → restrict access to trusted IPs.
+   - Bitget: API Management → Create API key → System-generated → set a passphrase → permissions "Read-only" →
+     bind the server's IP. Classic and unified accounts both work.
+   - Deribit: Account → API → Add new key (Deribit-generated) → scopes Account "Read" and Trade "Read", nothing
+     "Read + Write" → IP whitelist: the server's IP. Enter the Client ID and Client Secret.
 2. **Set your rules**, the time zone of your trading day and the alert language.
 3. **Add an alert channel** and send a test message.
 4. Optionally, **add a model provider** under AI to turn on the AI features.

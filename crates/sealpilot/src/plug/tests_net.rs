@@ -23,6 +23,8 @@ const EXCHANGE_HOSTS: &[&str] = &[
     "api.bybit.com",
     "api.gateio.ws",
     "api.hyperliquid.xyz",
+    "api.bitget.com",
+    "www.deribit.com",
 ];
 
 fn mocked(mock: &ExchangeMock, host: &str) -> Option<String> {

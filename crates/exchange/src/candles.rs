@@ -4,6 +4,9 @@
 //! locations with HTTP 451) or for any other venue, OKX perpetual candles of the same coin are
 //! used. Prices of one coin on the two venues differ by a few basis points, which does not
 //! matter at chart scale; a Binance "1000PEPE"-style contract is scaled to match.
+//!
+//! Bitget and Deribit trades read their own venue's candles first (the Bitget contract, the Deribit
+//! instrument's TradingView chart data, or the underlying perpetual for an option).
 
 use crate::{history::pause, Client, ExchangeError};
 use serde::Serialize;
@@ -80,6 +83,59 @@ fn safe(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+/// Rows of a Bitget candle answer: `[time, open, high, low, close, base volume, quote volume]` strings.
+pub fn bitget_candle_rows(v: &Value) -> Vec<[f64; 6]> {
+    v.get("data")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|k| {
+                    let k = k.as_array()?;
+                    Some([
+                        f(k.first()?),
+                        f(k.get(1)?),
+                        f(k.get(2)?),
+                        f(k.get(3)?),
+                        f(k.get(4)?),
+                        f(k.get(5)?),
+                    ])
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Rows of a Deribit TradingView answer (parallel arrays `ticks`, `open`, ... `volume`).
+pub fn deribit_candle_rows(v: &Value) -> Vec<[f64; 6]> {
+    let col = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (t, o, h, l, c, vol) = (
+        col("ticks"),
+        col("open"),
+        col("high"),
+        col("low"),
+        col("close"),
+        col("volume"),
+    );
+    (0..t.len())
+        .filter_map(|i| {
+            let r = [
+                f(&t[i]),
+                f(o.get(i)?),
+                f(h.get(i)?),
+                f(l.get(i)?),
+                f(c.get(i)?),
+                vol.get(i).map(f).unwrap_or(0.0),
+            ];
+            r.iter().all(|x| x.is_finite()).then_some(r)
+        })
+        .collect()
+}
+
 impl Client {
     /// Candles around a trade. `venue` is the account's exchange ("binance", "okx", ...),
     /// `inst` its instrument name there and `base` the coin.
@@ -96,11 +152,23 @@ impl Client {
             return Err(ExchangeError::Refused("bad instrument or range".into()));
         }
         let mut first_err = None;
-        if venue == "binance" {
-            match self
-                .binance_trade_candles(inst, base, from_ms, to_ms, now_ms)
-                .await
-            {
+        let own = match venue {
+            "binance" => Some(
+                self.binance_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                    .await,
+            ),
+            "bitget" => Some(
+                self.bitget_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                    .await,
+            ),
+            "deribit" => Some(
+                self.deribit_trade_candles(inst, base, from_ms, to_ms, now_ms)
+                    .await,
+            ),
+            _ => None,
+        };
+        if let Some(own) = own {
+            match own {
                 Ok(c) if !c.rows.is_empty() => return Ok(c),
                 Ok(_) => {}
                 Err(e) => first_err = Some(e),
@@ -150,12 +218,114 @@ impl Client {
         } else {
             1.0
         };
-        let okx_inst = if inst.ends_with("-SWAP") || inst.contains('-') {
+        // OKX names (BTC-USDT-SWAP) are used as they are; Deribit's (BTC-PERPETUAL) are not OKX names.
+        let okx_inst = if inst.ends_with("-SWAP") || (inst.contains('-') && venue != "deribit") {
             inst.to_string()
         } else {
             format!("{}-USDT-SWAP", base.to_uppercase())
         };
         self.okx_candles(&okx_inst, i, start, end, scale).await
+    }
+
+    /// Bitget's own USDT-M candles (`/api/v2/mix/market/history-candles`, at most 200 bars a request).
+    pub async fn bitget_trade_candles(
+        &self,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles, ExchangeError> {
+        if !safe(inst) || !safe(base) || to_ms < from_ms {
+            return Err(ExchangeError::Refused("bad instrument or range".into()));
+        }
+        let (mut i, start, end) = window(from_ms, to_ms, now_ms);
+        // Bitget has no 2-hour bar: one hour, over more requests.
+        if BARS[i].1 == "2H" {
+            i -= 1;
+        }
+        let (bar, okx_name, _) = BARS[i];
+        let granularity = match okx_name {
+            "1Dutc" => "1D",
+            n => n,
+        };
+        let mut rows: Vec<[f64; 6]> = Vec::new();
+        let mut until = end;
+        for page in 0..12 {
+            if page > 0 {
+                pause(120).await;
+            }
+            let from = (until - 200 * bar).max(start);
+            let v = self
+                .public_get(&format!(
+                    "{}/api/v2/mix/market/history-candles?symbol={inst}&productType=USDT-FUTURES&granularity={granularity}&startTime={from}&endTime={until}&limit=200",
+                    self.bitget_base
+                ))
+                .await?;
+            if v.get("code")
+                .and_then(Value::as_str)
+                .is_some_and(|c| c != "00000")
+            {
+                let msg = v.get("msg").and_then(Value::as_str).unwrap_or("no candles");
+                return Err(ExchangeError::Refused(format!("{inst}: {msg}")));
+            }
+            rows.extend(bitget_candle_rows(&v));
+            if from <= start {
+                break;
+            }
+            until = from;
+        }
+        rows.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        rows.dedup_by(|a, b| a[0] == b[0]);
+        rows.retain(|r| r.iter().all(|x| x.is_finite()));
+        Ok(Candles {
+            source: "bitget".into(),
+            inst: inst.to_string(),
+            bar_ms: bar,
+            rows,
+        })
+    }
+
+    /// Deribit's own candles (`public/get_tradingview_chart_data`); an option charts its underlying perpetual.
+    pub async fn deribit_trade_candles(
+        &self,
+        inst: &str,
+        base: &str,
+        from_ms: i64,
+        to_ms: i64,
+        now_ms: i64,
+    ) -> Result<Candles, ExchangeError> {
+        if !safe(inst) || !safe(base) || to_ms < from_ms {
+            return Err(ExchangeError::Refused("bad instrument or range".into()));
+        }
+        let inst = if crate::deribit::deribit_is_option(inst) {
+            format!("{}-PERPETUAL", crate::deribit::deribit_base(inst))
+        } else {
+            inst.to_string()
+        };
+        let (i, start, end) = window(from_ms, to_ms, now_ms);
+        let (bar, _, _) = BARS[i];
+        let resolution = match bar / 60_000 {
+            1440 => "1D".to_string(),
+            m => m.to_string(),
+        };
+        let v = self
+            .deribit_public(
+                "get_tradingview_chart_data",
+                &[
+                    ("instrument_name", inst.clone()),
+                    ("start_timestamp", start.to_string()),
+                    ("end_timestamp", end.to_string()),
+                    ("resolution", resolution),
+                ],
+            )
+            .await?;
+        Ok(Candles {
+            source: "deribit".into(),
+            inst,
+            bar_ms: bar,
+            rows: deribit_candle_rows(&v),
+        })
     }
 
     async fn binance_klines(

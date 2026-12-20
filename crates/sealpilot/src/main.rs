@@ -370,15 +370,18 @@ async fn build_state(
     }))
 }
 
-/// `sealpilot add-account okx|binance <label>`: reads KEY=, SECRET= and (OKX) PASSPHRASE= lines from stdin,
+/// `sealpilot add-account <exchange> <label>`: reads KEY=, SECRET= and (OKX, Bitget) PASSPHRASE= lines from stdin,
 /// so the key never appears in the command line or the shell history. Runs the first sync before returning.
 async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Result<()> {
     use std::io::Read;
     let (Some(exchange), Some(label)) = (args.first(), args.get(1)) else {
-        anyhow::bail!("usage: sealpilot add-account okx|binance <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
+        anyhow::bail!("usage: sealpilot add-account okx|binance|bybit|gate|bitget|deribit <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
     };
-    let ex = sealpilot_exchange::Exchange::parse(exchange)
-        .ok_or_else(|| anyhow::anyhow!("exchange must be okx or binance"))?;
+    let ex = sealpilot_exchange::Exchange::parse(exchange).ok_or_else(|| {
+        anyhow::anyhow!(
+            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget or deribit"
+        )
+    })?;
     let exists: Option<i64> =
         sqlx::query_scalar("SELECT id FROM accounts WHERE exchange = ? AND label = ?")
             .bind(ex.as_str())

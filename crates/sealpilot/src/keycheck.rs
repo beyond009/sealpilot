@@ -321,6 +321,8 @@ fn exchange_name(ex: &str) -> &str {
         "bybit" => "Bybit",
         "gate" => "Gate",
         "hyperliquid" => "Hyperliquid",
+        "bitget" => "Bitget",
+        "deribit" => "Deribit",
         other => other,
     }
 }

@@ -29,12 +29,18 @@ const LOGO: Record<string, string> = {
 // Inner margin around each mark, as a share of the tile (Bybit's icon brings its own tile).
 const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14 };
 
-/** The exchange's logo on a small tile; a letter for an exchange without one. */
+/** The exchange's logo on a small tile; a monogram (its first letter, on its own colour) for one without a logo. */
 export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
   const src = LOGO[ex];
+  if (!src)
+    return (
+      <span className="ex-logo ex-mono" data-ex={ex} style={{ width: size, height: size, fontSize: Math.round(size * 0.5) }}>
+        {ex.slice(0, 1).toUpperCase()}
+      </span>
+    );
   return (
     <span className="ex-logo" data-ex={ex} style={{ width: size, height: size, padding: Math.round(size * (PAD[ex] ?? 0)) }}>
-      {src ? <img src={src} alt="" /> : ex.slice(0, 1).toUpperCase()}
+      <img src={src} alt="" />
     </span>
   );
 }
@@ -165,7 +171,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   };
   const key = keyState(a);
   const kc = a.key_check;
-  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid"].includes(a.account_kind);
+  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
     <li className={`acct-card key-${key}`}>
