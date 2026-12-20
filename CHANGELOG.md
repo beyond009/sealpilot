@@ -1,14 +1,13 @@
 # Changelog
 
 All notable changes to SealPilot are listed here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). SealPilot
-has no tagged releases yet; 0.1.0 below is the draft of the first one.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Nothing yet beyond the 0.1.0 draft.
+Nothing yet.
 
-## [0.1.0] - not yet released
+## [0.1.0] - 2026-12-20
 
 The first public release. SealPilot is a self-hosted trading journal and risk monitor for crypto futures traders: it
 reads your accounts with read-only keys, turns the whole history into a dashboard, watches live positions against
