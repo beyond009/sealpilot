@@ -478,6 +478,7 @@ mod tests {
                 key: "k".into(),
                 secret: "secret".into(),
                 passphrase: Some("p\"q".into()),
+                ..Default::default()
             },
         };
         assert_eq!(

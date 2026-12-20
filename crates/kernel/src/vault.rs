@@ -250,8 +250,18 @@ impl VaultHandle {
     /// signature. Needs `secrets:sign:exchange`. Only the `key` field is returned this way; secrets and
     /// passphrases never leave the vault.
     pub async fn exchange_key(&self, account: i64) -> Result<String> {
+        self.public_key_field(account, "key").await
+    }
+
+    /// The public part of an account's second key (`exchange/<account>/ws_key`: Kraken's WebSocket key, whose
+    /// secret is `ws_secret`). Same permission and rules as [`Self::exchange_key`].
+    pub async fn exchange_ws_key(&self, account: i64) -> Result<String> {
+        self.public_key_field(account, "ws_key").await
+    }
+
+    async fn public_key_field(&self, account: i64, field: &str) -> Result<String> {
         let s = self
-            .load_for_signing(&SecretRef::exchange(account, "key"))
+            .load_for_signing(&SecretRef::exchange(account, field))
             .await?;
         Ok(String::from_utf8(s.expose().to_vec())
             .map_err(|_| KernelError::Unavailable("the API key is not text".into()))?

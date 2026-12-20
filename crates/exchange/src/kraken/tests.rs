@@ -49,6 +49,7 @@ fn keys() -> LocalKeys {
             key: "CMl2SeSn09Tz+2tWuzPfdaJdsahq6qv5UaexXuQ3SnahDQU/gO3aT+".into(),
             secret: DOC_SECRET.into(),
             passphrase: None,
+            ..Default::default()
         },
     }
 }

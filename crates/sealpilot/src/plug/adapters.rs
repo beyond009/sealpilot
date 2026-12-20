@@ -59,6 +59,8 @@ impl SecretBackend for SealedSecrets {
                     "key" => creds.key.clone(),
                     "secret" => creds.secret.clone(),
                     "passphrase" => creds.passphrase.clone().unwrap_or_default(),
+                    "ws_key" => creds.ws_key.clone().unwrap_or_default(),
+                    "ws_secret" => creds.ws_secret.clone().unwrap_or_default(),
                     _ => return Err(unavailable(r)),
                 };
                 if v.is_empty() {

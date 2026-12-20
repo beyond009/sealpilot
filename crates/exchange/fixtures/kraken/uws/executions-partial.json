@@ -1,0 +1,32 @@
+{
+  "channel": "executions",
+  "asset_class": "derivatives",
+  "type": "update",
+  "data": [
+    {
+      "exec_type": "trade",
+      "order_status": "partially_filled",
+      "exec_id": "8f1a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8",
+      "order_id": "1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
+      "trade_id": 987654321,
+      "symbol": "PF_XBTUSD",
+      "side": "buy",
+      "last_qty": 0.5,
+      "last_price": 50000.0,
+      "remaining_qty": 0.3,
+      "cum_qty": 0.5,
+      "liquidity_ind": "m",
+      "order_type": "limit",
+      "fees": [
+        {
+          "asset": "USD",
+          "qty": 1.25
+        }
+      ],
+      "timestamp": "2024-03-31T15:46:40.000000Z",
+      "order_qty": 0.8,
+      "time_in_force": "GTC"
+    }
+  ],
+  "sequence": 2
+}

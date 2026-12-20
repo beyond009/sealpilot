@@ -127,7 +127,7 @@ Beta venues are newer and have seen less real-world use.</sub>
 - **Bitget** USDT-M futures, classic and unified accounts.
 - **Deribit** BTC/ETH perpetuals and futures, inverse and USDC-settled; options positions show in Live, read-only.
 - **Coinbase** Advanced Trade: US futures (perpetual-style included) and USD spot fills.
-- **Kraken Futures**: perpetual and fixed-maturity.
+- **Kraken Futures**: perpetual and fixed-maturity. Live updates from 1 March 2027 need a second, kraken.com key ([why](docs/kraken-websocket.md)).
 - **tastytrade** (US broker, Beta): stocks and ETFs: positions, stops, orders and trades. Options and futures are
   not read yet. [Setup](docs/tastytrade.md).
 

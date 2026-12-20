@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Account, type KeyCheck, type KeyIssue } from "./api";
 import { dicts, useLang, useT, type Lang } from "./i18n";
 
-const EX: Record<string, string> = { okx: "OKX", binance: "Binance", bybit: "Bybit", gate: "Gate", hyperliquid: "Hyperliquid", bitget: "Bitget", deribit: "Deribit", coinbase: "Coinbase", kraken: "Kraken", tastytrade: "tastytrade" };
+const EX: Record<string, string> = { okx: "OKX", binance: "Binance", bybit: "Bybit", gate: "Gate", hyperliquid: "Hyperliquid", bitget: "Bitget", deribit: "Deribit", coinbase: "Coinbase", kraken: "Kraken", tastytrade: "tastytrade", kraken_ws: "Kraken" };
 export const exName = (ex: string) => EX[ex] ?? ex;
 
 export const keyState = (a: Account) => a.key_check?.state ?? "ok";

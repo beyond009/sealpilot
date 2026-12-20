@@ -127,6 +127,11 @@ pub struct NewAccount {
     secret: String,
     #[serde(default)]
     passphrase: Option<String>,
+    /// Kraken only: the kraken.com key for the Unified WebSocket (optional).
+    #[serde(default)]
+    ws_key: Option<String>,
+    #[serde(default)]
+    ws_secret: Option<String>,
 }
 
 pub async fn add_account(
@@ -148,6 +153,14 @@ pub async fn add_account(
         secret: b.secret.trim().to_string(),
         passphrase: b
             .passphrase
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty()),
+        ws_key: b
+            .ws_key
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty()),
+        ws_secret: b
+            .ws_secret
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty()),
     };
@@ -200,6 +213,15 @@ pub async fn store_account(
     }
     if !ex.needs_passphrase() {
         creds.passphrase = None;
+    }
+    if ex != Exchange::Kraken {
+        creds.ws_key = None;
+        creds.ws_secret = None;
+    } else if creds.ws_key.is_some() != creds.ws_secret.is_some() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "the WebSocket key needs both its key and its secret",
+        ));
     }
     // The key is stored sealed first (as `pending`, which neither the monitor nor the sync reads), so the
     // exchange adapter can sign with it through the vault; it is removed again if the check fails.

@@ -247,6 +247,18 @@ fn advice(venue: &str, code: ProblemCode) -> Option<(&'static str, &'static str)
             "enter the number of an account this grant reads",
             "请填写这个授权能读取的账户号码",
         ),
+        ("kraken_ws", CannotRead) => (
+            "turn on \"WebSocket interface\" for the kraken.com key",
+            "请为 Kraken 网站上的这个 Key 开启“WebSocket”权限",
+        ),
+        ("kraken_ws", CanTrade) => (
+            "turn off \"Create & Modify Orders\" on the kraken.com key",
+            "请关闭这个 Kraken 网站 Key 的下单（Create & Modify Orders）权限",
+        ),
+        ("kraken_ws", CanWithdraw) => (
+            "turn off \"Withdraw Funds\" on the kraken.com key",
+            "请关闭这个 Kraken 网站 Key 的提现（Withdraw Funds）权限",
+        ),
         ("hyperliquid", ApiWallet) => (
             "enter the address of the account it trades for",
             "请填写它代为交易的账户地址",
@@ -264,7 +276,7 @@ pub fn venue_name(venue: &str) -> &str {
         "gate" => "Gate",
         "hyperliquid" => "Hyperliquid",
         "coinbase" => "Coinbase",
-        "kraken" => "Kraken",
+        "kraken" | "kraken_ws" => "Kraken",
         "bitget" => "Bitget",
         "deribit" => "Deribit",
         "tastytrade" => "tastytrade",
@@ -350,7 +362,7 @@ impl std::fmt::Display for KeyProblem {
 mod tests {
     use super::*;
 
-    const VENUES: [&str; 10] = [
+    const VENUES: [&str; 11] = [
         "okx",
         "binance",
         "bybit",
@@ -361,6 +373,7 @@ mod tests {
         "coinbase",
         "kraken",
         "tastytrade",
+        "kraken_ws",
     ];
 
     #[test]
@@ -398,6 +411,12 @@ mod tests {
             "read",
             "OAuth",
             "x",
+            "WebSocket",
+            "Create",
+            "Modify",
+            "Orders",
+            "Withdraw",
+            "Funds",
         ];
         for v in VENUES {
             for c in ProblemCode::ALL {

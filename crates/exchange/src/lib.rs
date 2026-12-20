@@ -118,12 +118,18 @@ impl Exchange {
 }
 
 /// Key material. Never Debug-printed with its values.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Credentials {
     pub key: String,
     pub secret: String,
     #[serde(default)]
     pub passphrase: Option<String>,
+    /// Kraken: a kraken.com API key with "WebSocket interface" on, for the Unified WebSocket's token
+    /// (`kraken::uws`). The Derivatives key in `key` / `secret` cannot sign it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ws_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ws_secret: Option<String>,
 }
 
 impl std::fmt::Debug for Credentials {
@@ -185,6 +191,8 @@ pub struct Client {
     pub coinbase_base: String,
     /// Kraken Futures (`https://futures.kraken.com`).
     pub kraken_base: String,
+    /// Kraken's Spot REST API (`https://api.kraken.com`): the Unified WebSocket's token.
+    pub kraken_spot_base: String,
     pub bitget_base: String,
     pub deribit_base: String,
     /// tastytrade (`https://api.tastyworks.com`) and its sandbox (`https://api.cert.tastyworks.com`).
@@ -218,6 +226,7 @@ impl Client {
             hyperliquid_base: "https://api.hyperliquid.xyz".into(),
             coinbase_base: "https://api.coinbase.com".into(),
             kraken_base: "https://futures.kraken.com".into(),
+            kraken_spot_base: "https://api.kraken.com".into(),
             bitget_base: "https://api.bitget.com".into(),
             deribit_base: "https://www.deribit.com".into(),
             tastytrade_base: tastytrade::TASTYTRADE_API.into(),
@@ -547,6 +556,8 @@ mod tests {
             key: "k-visible?".into(),
             secret: "s".into(),
             passphrase: None,
+            ws_key: Some("wk-visible?".into()),
+            ws_secret: Some("ws".into()),
         };
         assert_eq!(format!("{c:?}"), "Credentials { .. }");
     }

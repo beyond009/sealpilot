@@ -14,4 +14,5 @@ description = "Kraken API documentation examples used as fixtures (sample key, s
 paths = [
     '''^crates/exchange/fixtures/kraken/key-check-(read-only|full-access)\.json$''',
     '''^crates/exchange/src/kraken/tests\.rs$''',
+    '''^crates/exchange/src/kraken/uws/tests\.rs$''',
 ]

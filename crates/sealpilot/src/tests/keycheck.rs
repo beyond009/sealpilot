@@ -159,6 +159,7 @@ async fn stored(state: &AppState, exchange: &str, label: &str) -> i64 {
         key: KEY.into(),
         secret: SECRET.into(),
         passphrase: Some(PASS.into()),
+        ..Default::default()
     };
     let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, secret, created_at) VALUES (?, ?, 'okx', '', 1)")
         .bind(exchange)

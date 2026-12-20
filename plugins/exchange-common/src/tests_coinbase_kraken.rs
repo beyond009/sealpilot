@@ -483,3 +483,189 @@ async fn kraken_stream_answers_the_challenge_from_the_vault() {
     );
     assert_never_seen(&tk, &[KR_SECRET.to_string()]).await;
 }
+
+// ------------------------------------------------------------------ Kraken Unified WebSocket (from 1 March 2027)
+
+const KR_UWS_PERMS: &str = "[permissions]\nnet = [\"futures.kraken.com\", \"api.kraken.com\", \"uws.kraken.com\"]\nsecrets = [\"sign:exchange\"]\n[provides]\nservices = [\"exchange:kraken\"]";
+/// The private key of Kraken's documented Spot REST signing example.
+const KR_WS_SECRET: &str =
+    "kQH5HW/8p1uGOVjbgWA7FunAmGO8lsSUXNsu3eow76sz84Q18fWxnyRzBHCd3pd5nE9qa99HAZtuZuj6F1huXg==";
+
+async fn kraken_uws_kernel() -> TestKernel {
+    let tk = kernel("exchange.kraken", KR_UWS_PERMS, Exchange::Kraken).await;
+    tk.resolver.set("api.kraken.com", &["93.184.216.37"]);
+    tk.resolver.set("uws.kraken.com", &["93.184.216.38"]);
+    tk.secrets.insert("exchange/7/ws_key", b"KRAKEN-WS-PUBLIC");
+    tk.secrets
+        .insert("exchange/7/ws_secret", KR_WS_SECRET.as_bytes());
+    tk
+}
+
+fn uws_acct() -> ExchangeAccount {
+    ExchangeAccount {
+        id: 7,
+        exchange: "kraken".into(),
+        kind: sealpilot_exchange::kraken::KIND_UWS.into(),
+    }
+}
+
+/// `API-Sign` of a Spot REST request, computed here from the documented algorithm.
+fn kraken_spot_sign(path: &str, body: &str) -> String {
+    let nonce = body
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("nonce="))
+        .unwrap();
+    let mut m = path.as_bytes().to_vec();
+    m.extend_from_slice(&Sha256::digest(format!("{nonce}{body}").as_bytes()));
+    base64::engine::general_purpose::STANDARD
+        .encode(hmac_sha512_b64key(KR_WS_SECRET.as_bytes(), &m).unwrap())
+}
+
+#[test]
+fn kraken_streams_switch_at_the_deadline() {
+    use sealpilot_exchange::kraken::{KIND_UWS, KRAKEN_UWS, KRAKEN_WS, LEGACY_WS_END_MS};
+    let before = LEGACY_WS_END_MS - 1;
+    assert_eq!(crate::kraken_urls("kraken", before), vec![KRAKEN_WS]);
+    assert!(crate::kraken_urls("kraken", LEGACY_WS_END_MS).is_empty());
+    assert_eq!(crate::kraken_urls(KIND_UWS, before), vec![KRAKEN_UWS]);
+    assert_eq!(
+        crate::kraken_urls(KIND_UWS, LEGACY_WS_END_MS),
+        vec![KRAKEN_UWS]
+    );
+}
+
+#[tokio::test]
+async fn kraken_unified_stream_signs_the_token_request_with_the_ws_key() {
+    let tk = kraken_uws_kernel().await;
+    tk.transport
+        .reply("api.kraken.com", reply(fx!("kraken/uws", "token")));
+    tk.ws.script("uws.kraken.com", |frame| {
+        if frame.contains("\"channel\":\"executions\"") {
+            vec![
+                fx!("kraken/uws", "subscribe-ack").into(),
+                fx!("kraken/uws", "snapshot").into(),
+                fx!("kraken/uws", "executions-new").into(),
+                fx!("kraken/uws", "liquidation").into(),
+            ]
+        } else {
+            vec![]
+        }
+    });
+    let ad = adapter(&tk, "kraken");
+    assert_eq!(ad.streams(&uws_acct()), 1);
+    let (tx, mut rx) = mpsc::channel(16);
+    let _ = tokio::time::timeout(Duration::from_secs(5), ad.stream(&uws_acct(), 0, tx)).await;
+    let s = &tk.transport.sent_to("api.kraken.com")[0];
+    assert_eq!(s.method, "POST");
+    assert_eq!(s.url, "https://api.kraken.com/0/private/GetWebSocketsToken");
+    assert_eq!(s.header("API-Key"), Some("KRAKEN-WS-PUBLIC"));
+    let body = String::from_utf8(s.body.clone()).unwrap();
+    assert!(body.starts_with("nonce="), "{body}");
+    assert_eq!(
+        s.header("API-Sign"),
+        Some(kraken_spot_sign("/0/private/GetWebSocketsToken", &body).as_str())
+    );
+    // Nothing goes to the retired endpoint.
+    assert!(tk.ws.opened().iter().all(|o| o.host == "uws.kraken.com"));
+    let frames: Vec<serde_json::Value> = tk
+        .ws
+        .frames()
+        .iter()
+        .map(|(_, f)| serde_json::from_str(f).unwrap())
+        .collect();
+    assert_eq!(frames[0]["params"]["channel"], "executions");
+    assert_eq!(frames[0]["params"]["asset_class"], "derivatives");
+    assert_eq!(
+        frames[0]["params"]["token"],
+        "1Dwc4lzSwNWOAwkMdqhssNNFhs1ed606d1WcF3XfEMw"
+    );
+    let (mut orders, mut liquidations, mut account) = (0, 0, 0);
+    while let Ok(e) = rx.try_recv() {
+        match e {
+            StreamEvent::Order(o) if o.liquidation => liquidations += 1,
+            StreamEvent::Order(_) => orders += 1,
+            StreamEvent::AccountChanged => account += 1,
+            _ => {}
+        }
+    }
+    assert_eq!((orders, liquidations, account), (1, 1, 1));
+    assert_never_seen(&tk, &[KR_SECRET.to_string(), KR_WS_SECRET.to_string()]).await;
+}
+
+#[tokio::test]
+async fn kraken_unified_stream_without_a_ws_key_is_refused() {
+    let tk = kernel("exchange.kraken", KR_UWS_PERMS, Exchange::Kraken).await;
+    let (tx, _rx) = mpsc::channel(16);
+    let e = adapter(&tk, "kraken")
+        .stream(&uws_acct(), 0, tx)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("no WebSocket key"), "{e:#}");
+    assert!(tk.transport.sent().is_empty());
+}
+
+#[tokio::test]
+async fn kraken_ws_key_must_be_read_only_too() {
+    let denied = || reply(fx!("kraken/uws", "permission-denied"));
+    // Token issued, the validate-only order and the withdrawal addresses refused: accepted.
+    let tk = kraken_uws_kernel().await;
+    tk.transport.reply(
+        "futures.kraken.com",
+        reply(fx!("kraken", "key-check-read-only")),
+    );
+    tk.transport.queue(
+        "api.kraken.com",
+        vec![reply(fx!("kraken/uws", "token")), denied(), denied()],
+    );
+    let ad = adapter(&tk, "kraken");
+    let c = ad.check_key(&acct("kraken")).await.unwrap();
+    assert!(c.read_only, "{c:?}");
+    assert_eq!(c.account_kind, "kraken_uws");
+    let sent = tk.transport.sent_to("api.kraken.com");
+    let paths: Vec<&str> = sent.iter().map(|s| s.url.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "https://api.kraken.com/0/private/GetWebSocketsToken",
+            "https://api.kraken.com/0/private/AddOrder",
+            "https://api.kraken.com/0/private/WithdrawAddresses"
+        ]
+    );
+    // The order probe is validate-only.
+    assert!(String::from_utf8(sent[1].body.clone())
+        .unwrap()
+        .contains("validate=true"));
+    // A WebSocket key that can trade is refused, with the kraken.com advice.
+    let tk = kraken_uws_kernel().await;
+    tk.transport.reply(
+        "futures.kraken.com",
+        reply(fx!("kraken", "key-check-read-only")),
+    );
+    tk.transport.queue(
+        "api.kraken.com",
+        vec![
+            reply(fx!("kraken/uws", "token")),
+            reply(fx!("kraken/uws", "add-order-validated")),
+            denied(),
+        ],
+    );
+    let c = adapter(&tk, "kraken")
+        .check_key(&acct("kraken"))
+        .await
+        .unwrap();
+    assert!(!c.read_only);
+    assert_eq!(c.issues[0].code, "can_trade");
+    assert_eq!(c.issues[0].venue, "kraken_ws");
+    // Without a WebSocket key only the Derivatives key is checked.
+    let tk = kernel("exchange.kraken", KR_UWS_PERMS, Exchange::Kraken).await;
+    tk.transport.reply(
+        "futures.kraken.com",
+        reply(fx!("kraken", "key-check-read-only")),
+    );
+    let c = adapter(&tk, "kraken")
+        .check_key(&acct("kraken"))
+        .await
+        .unwrap();
+    assert!(c.read_only && c.account_kind == "kraken");
+    assert!(tk.transport.sent_to("api.kraken.com").is_empty());
+}

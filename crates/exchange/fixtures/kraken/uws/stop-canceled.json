@@ -1,0 +1,15 @@
+{
+  "channel": "executions",
+  "asset_class": "derivatives",
+  "type": "update",
+  "data": [
+    {
+      "exec_type": "canceled",
+      "order_status": "canceled",
+      "order_id": "5d1e7c2a-0b6f-4a39-9f3e-6c4b1a2d8e90",
+      "reason": "User requested",
+      "timestamp": "2024-03-31T15:51:00.000000Z"
+    }
+  ],
+  "sequence": 5
+}

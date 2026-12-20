@@ -216,6 +216,7 @@ pub fn keys(key: &str, secret: &str, passphrase: Option<&str>) -> LocalKeys {
             key: key.into(),
             secret: secret.into(),
             passphrase: passphrase.map(str::to_string),
+            ..Default::default()
         },
     }
 }
