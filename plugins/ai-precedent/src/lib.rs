@@ -236,7 +236,17 @@ async fn takeaway(ctx: &Ctx, p: &Precedent, lang: &str) -> Option<String> {
     .ok()?;
     let t = r.ok()?.text;
     let t = t.trim().lines().next().unwrap_or_default().trim();
-    (!t.is_empty()).then(|| t.chars().take(120).collect())
+    (!t.is_empty()).then(|| clip(t, 200))
+}
+
+/// At most `max` characters, cut at a word boundary when the text is longer (Chinese has none: cut at `max`).
+fn clip(t: &str, max: usize) -> String {
+    if t.chars().count() <= max {
+        return t.to_string();
+    }
+    let cut: String = t.chars().take(max).collect();
+    let at = cut.rfind(char::is_whitespace).filter(|&i| i > max / 2);
+    format!("{}…", at.map_or(cut.as_str(), |i| &cut[..i]).trim_end())
 }
 
 /// GET /precedents: the latest openings judged, newest first.
@@ -284,5 +294,18 @@ async fn preview(ctx: &Ctx) -> std::result::Result<Response, Response> {
 
 #[cfg(test)]
 mod tests {
+    use super::clip;
+
     sealpilot_kernel::assert_manifest!("plugin.toml");
+
+    #[test]
+    fn a_long_takeaway_is_cut_between_words() {
+        assert_eq!(clip("Set the stop now.", 200), "Set the stop now.");
+        let long = "Similar SOL longs right after a win went 4 for 15, so trim this one back to your normal size and set the planned stop before anything else today please";
+        let c = clip(long, 120);
+        assert!(c.ends_with('…') && c.chars().count() <= 121, "{c}");
+        assert!(long.starts_with(c.trim_end_matches('…')), "{c}");
+        assert!(!c.trim_end_matches('…').ends_with(' '));
+        assert_eq!(clip("先设好止损再说", 4), "先设好止…");
+    }
 }
