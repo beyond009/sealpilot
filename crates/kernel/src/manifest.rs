@@ -29,6 +29,8 @@ pub const RESERVED_PREFIXES: &[&str] = &[
     "sync.",
     "trial.",
     "bench.",
+    "import.",
+    "export.",
 ];
 
 /// How far a plugin is trusted. Built-in Rust plugins are official.
@@ -682,7 +684,7 @@ impl Manifest {
     /// Checks the rules that depend on who ships the plugin: reserved prefixes are for official plugins, and
     /// only official plugins may be built in.
     pub fn check_trust(&self, trust: Trust) -> Result<(), KernelError> {
-        // `write:trades` is for the official history sync only, whoever else asks.
+        // `write:trades` is for the official history sync and file import only, whoever else asks.
         let writes_trades = self
             .grants
             .iter()
@@ -692,7 +694,7 @@ impl Manifest {
                 || !crate::trade_write::TRADE_WRITERS.contains(&self.id.as_str()))
         {
             return Err(KernelError::InvalidManifest(format!(
-                "`write:trades` is reserved for the official history sync, not `{}`",
+                "`write:trades` is reserved for the official history sync and file import, not `{}`",
                 self.id
             )));
         }

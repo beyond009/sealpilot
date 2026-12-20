@@ -47,8 +47,9 @@ fn convert<A: serde::Serialize, B: serde::de::DeserializeOwned>(a: &A) -> Result
     Ok(serde_json::from_value(serde_json::to_value(a)?)?)
 }
 
-/// The trips source of an account kind.
-fn source_of(kind: &str) -> &'static str {
+/// The trips source of an account kind: OKX and Gate report closed positions themselves, every other kind
+/// (including accounts made for imported history) is rebuilt from its fills.
+pub fn source_of(kind: &str) -> &'static str {
     match kind {
         "okx" => "okx",
         "gate" => "gate",
@@ -117,55 +118,8 @@ impl Syncer {
         Ok(())
     }
 
-    /// Merges exchange-reported trips (with fill facts), or rebuilds a fill-based account.
     async fn store_trips(&self, id: i64, source: &str, batch: &HistoryBatch) -> Result<()> {
-        let w = self.ctx.trade_writer();
-        let fills: Vec<sealpilot_core::Fill> = w
-            .fills(id)
-            .await?
-            .iter()
-            .map(convert)
-            .collect::<Result<_>>()?;
-        if source == "fills" {
-            let income: Vec<sealpilot_core::Income> = w
-                .income(id)
-                .await?
-                .iter()
-                .map(|i| {
-                    Ok(sealpilot_core::Income {
-                        ts: i.ts,
-                        kind: convert(&i.kind)?,
-                        inst: i.inst.clone(),
-                        amount: i.amount,
-                    })
-                })
-                .collect::<Result<_>>()?;
-            let trips = sealpilot_core::build_trips(&fills, &income);
-            let trips: Vec<Value> = trips
-                .iter()
-                .map(serde_json::to_value)
-                .collect::<std::result::Result<_, _>>()?;
-            return w.save_trips(id, "fills", &trips, true).await;
-        }
-        let mut all: Vec<sealpilot_core::Trip> = w
-            .trips(id, None)
-            .await?
-            .into_iter()
-            .map(serde_json::from_value)
-            .collect::<std::result::Result<_, _>>()?;
-        for t in &batch.trips {
-            let t: sealpilot_core::Trip = serde_json::from_value(t.clone())?;
-            match all.iter_mut().find(|x| x.key == t.key) {
-                Some(x) => *x = t,
-                None => all.push(t),
-            }
-        }
-        let with_facts = sealpilot_core::trips::attach_facts(all, &fills);
-        let trips: Vec<Value> = with_facts
-            .iter()
-            .map(serde_json::to_value)
-            .collect::<std::result::Result<_, _>>()?;
-        w.save_trips(id, source, &trips, false).await
+        store_trips(&self.ctx, id, source, batch).await
     }
 
     async fn sync_and_record(&self, id: i64) -> Result<()> {
@@ -276,6 +230,59 @@ impl Syncer {
         }
         anyhow::bail!("Binance did not prepare the file within an hour; it is still recorded and will be picked up next time")
     }
+}
+
+/// Merges exchange-reported trips (with fill facts), or rebuilds a fill-based account from every stored fill and
+/// income row. Shared with `import.csv`, so imported history is rebuilt the same way a sync rebuilds it. The
+/// caller's `ctx` needs `write:trades`.
+pub async fn store_trips(ctx: &Ctx, id: i64, source: &str, batch: &HistoryBatch) -> Result<()> {
+    let w = ctx.trade_writer();
+    let fills: Vec<sealpilot_core::Fill> = w
+        .fills(id)
+        .await?
+        .iter()
+        .map(convert)
+        .collect::<Result<_>>()?;
+    if source == "fills" {
+        let income: Vec<sealpilot_core::Income> = w
+            .income(id)
+            .await?
+            .iter()
+            .map(|i| {
+                Ok(sealpilot_core::Income {
+                    ts: i.ts,
+                    kind: convert(&i.kind)?,
+                    inst: i.inst.clone(),
+                    amount: i.amount,
+                })
+            })
+            .collect::<Result<_>>()?;
+        let trips = sealpilot_core::build_trips(&fills, &income);
+        let trips: Vec<Value> = trips
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<_, _>>()?;
+        return w.save_trips(id, "fills", &trips, true).await;
+    }
+    let mut all: Vec<sealpilot_core::Trip> = w
+        .trips(id, None)
+        .await?
+        .into_iter()
+        .map(serde_json::from_value)
+        .collect::<std::result::Result<_, _>>()?;
+    for t in &batch.trips {
+        let t: sealpilot_core::Trip = serde_json::from_value(t.clone())?;
+        match all.iter_mut().find(|x| x.key == t.key) {
+            Some(x) => *x = t,
+            None => all.push(t),
+        }
+    }
+    let with_facts = sealpilot_core::trips::attach_facts(all, &fills);
+    let trips: Vec<Value> = with_facts
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<std::result::Result<_, _>>()?;
+    w.save_trips(id, source, &trips, false).await
 }
 
 fn fill_event(account: i64, f: &HistFill) -> FillEvent {

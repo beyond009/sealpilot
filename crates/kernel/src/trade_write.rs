@@ -1,7 +1,8 @@
 //! The write path into the kernel's trade storage (`write:trades`).
 //!
-//! The kernel owns trips, fills and income (the trade data plane). One plugin fills them: the official
-//! `sync.history`. `write:trades` is the narrowest grant that allows it:
+//! The kernel owns trips, fills and income (the trade data plane). Two official plugins fill them: `sync.history`
+//! (from the exchanges' APIs) and `import.csv` (from files the owner uploads). `write:trades` is the narrowest
+//! grant that allows it:
 //!
 //! - only an official plugin whose id is listed in [`TRADE_WRITERS`] may hold it ([`crate::Manifest::check_trust`]
 //!   refuses the manifest otherwise), so no marketplace or developer plugin can ever write trade history;
@@ -21,8 +22,12 @@ use crate::error::{KernelError, Result};
 use crate::exchange::{HistFill, HistIncome, HistoryCursor};
 use crate::permissions::Permission;
 
-/// Plugins that may hold `write:trades`.
-pub const TRADE_WRITERS: &[&str] = &["sync.history"];
+/// Plugins that may hold `write:trades`: the history sync and the file import, both official.
+pub const TRADE_WRITERS: &[&str] = &["sync.history", "import.csv"];
+
+/// The account kind of an account made for imported history: no key, never synced, never key-checked, not
+/// watched by the live monitor.
+pub const MANUAL_KIND: &str = "manual";
 
 /// The outcome of a sync, kept on the account row.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -94,6 +99,29 @@ pub trait TradeWriter: Send + Sync + 'static {
     async fn add_job(&self, job: &HistoryJob) -> Result<i64>;
     /// Marks a job done (or another status) with its row count.
     async fn set_job(&self, id: i64, status: &str, rows: Option<i64>) -> Result<()>;
+
+    /// Creates an account for imported history ([`MANUAL_KIND`], no key). Returns its id. (Added for
+    /// `import.csv`; the default refuses.)
+    async fn add_manual_account(&self, _exchange: &str, _label: &str) -> Result<i64> {
+        Err(KernelError::Unavailable("manual accounts".into()).into())
+    }
+    /// Stores imported fills and income, skipping rows already stored (same keys as [`TradeWriter::insert_fills`]
+    /// and [`TradeWriter::insert_income`]), and marks the new rows with `import` so
+    /// [`TradeWriter::delete_import`] can take exactly them out again. Returns the new fills and how many income
+    /// rows were new.
+    async fn insert_import(
+        &self,
+        _account: i64,
+        _import: i64,
+        _fills: &[HistFill],
+        _income: &[HistIncome],
+    ) -> Result<(Vec<HistFill>, usize)> {
+        Err(KernelError::Unavailable("imports".into()).into())
+    }
+    /// Deletes the fills and income rows marked with `import` on this account. Returns how many of each.
+    async fn delete_import(&self, _account: i64, _import: i64) -> Result<(u64, u64)> {
+        Err(KernelError::Unavailable("imports".into()).into())
+    }
 }
 
 /// A plugin's write access to trade storage. Every method needs `write:trades` and is audited.
@@ -179,5 +207,22 @@ impl TradeWrites {
     }
     pub async fn set_job(&self, id: i64, status: &str, rows: Option<i64>) -> Result<()> {
         self.store()?.set_job(id, status, rows).await
+    }
+    pub async fn add_manual_account(&self, exchange: &str, label: &str) -> Result<i64> {
+        self.store()?.add_manual_account(exchange, label).await
+    }
+    pub async fn insert_import(
+        &self,
+        account: i64,
+        import: i64,
+        fills: &[HistFill],
+        income: &[HistIncome],
+    ) -> Result<(Vec<HistFill>, usize)> {
+        self.store()?
+            .insert_import(account, import, fills, income)
+            .await
+    }
+    pub async fn delete_import(&self, account: i64, import: i64) -> Result<(u64, u64)> {
+        self.store()?.delete_import(account, import).await
     }
 }

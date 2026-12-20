@@ -112,6 +112,19 @@ pub struct FillRecord {
     pub order_id: String,
 }
 
+/// A funding payment or another account-level fee (additive, for exports).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IncomeRecord {
+    pub account: i64,
+    pub ts: i64,
+    /// `funding`, `liquidation_fee` or `other`.
+    pub kind: String,
+    pub inst: String,
+    /// USD, signed (a cost is negative).
+    pub amount: f64,
+    pub tx_id: String,
+}
+
 /// An open position as the live monitor last saw it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LivePosition {
@@ -148,6 +161,12 @@ pub trait TradeStore: Send + Sync + 'static {
     async fn fills(&self, q: &FillQuery) -> Result<Vec<FillRecord>>;
     /// Open positions of these accounts (all when empty).
     async fn live(&self, accounts: &[i64]) -> Result<Vec<LivePosition>>;
+
+    /// Funding and other income rows matching `q` (time = payment time), newest first, at most `q.cap()` rows.
+    /// Additive: the default has none.
+    async fn income(&self, _q: &TradeQuery) -> Result<Vec<IncomeRecord>> {
+        Ok(Vec::new())
+    }
 
     /// Closed trips as the app stores them (the [`Trip`] fields plus the app's own, such as `facts`), oldest
     /// open first: `(account, trip JSON)`. The default serializes [`TradeStore::trips`].
@@ -443,6 +462,18 @@ impl Trades {
         for r in &mut rows {
             mask(&mut r.account_label, show);
         }
+        Ok(rows)
+    }
+
+    /// Funding and other income rows, newest first.
+    pub async fn income(&self, mut q: TradeQuery) -> Result<Vec<IncomeRecord>> {
+        let allowed = self.narrow(&mut q.accounts)?;
+        q.limit = Some(q.cap() as u32);
+        let mut rows = self.store()?.income(&q).await?;
+        if let Some(allowed) = &allowed {
+            rows.retain(|r| allowed.contains(&r.account));
+        }
+        rows.truncate(q.cap());
         Ok(rows)
     }
 

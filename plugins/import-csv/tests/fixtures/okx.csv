@@ -1,0 +1,4 @@
+OKX trade history
+Trade ID,Order ID,Time(UTC+8),Instrument,Side,Fill price,Filled,Trading Unit,Fee,Fee currency,PnL
+1001,5001,2025-04-01 16:00:00,BTC-USDT-SWAP,buy,80000,0.5,BTC,-16,USDT,0
+1002,5002,2025-04-01 20:00:00,BTC-USDT-SWAP,sell,80800,0.5,BTC,-16.16,USDT,400

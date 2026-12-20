@@ -32,6 +32,8 @@ pub const RESERVED_PREFIXES: &[&str] = &[
     "sync.",
     "trial.",
     "bench.",
+    "import.",
+    "export.",
 ];
 
 /// UI slots v1 (RFC §8).

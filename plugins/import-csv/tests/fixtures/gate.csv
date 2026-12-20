@@ -1,0 +1,3 @@
+Trade ID,Time,Contract,Size,Price,Fee,Role,Order ID
+g1,2025-07-01 00:00:00,BTC_USDT,100,100000,0.5,taker,go1
+g2,2025-07-01 03:00:00,BTC_USDT,-100,101000,0.505,maker,go2
