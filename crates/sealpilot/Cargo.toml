@@ -23,7 +23,7 @@ sp-plugin = { path = "../sp-plugin", default-features = false, features = ["insp
 sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
 semver = "1"
 url = "2"
-toml = "0.8"
+toml = "1.2"
 sealpilot-plugin-health-ios-shortcut = { path = "../../plugins/health-ios-shortcut" }
 sealpilot-plugin-journal-notes = { path = "../../plugins/journal-notes" }
 sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
@@ -51,13 +51,13 @@ hmac.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
 axum = { version = "0.8", features = ["multipart"] }
-axum-extra = { version = "0.10", features = ["cookie"] }
-tower-http = { version = "0.6", features = ["trace", "set-header"] }
+axum-extra = { version = "0.12", features = ["cookie"] }
+tower-http = { version = "0.7", features = ["trace", "set-header"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-aes-gcm = "0.10"
-argon2 = "0.5"
-rand = "0.8"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+aes-gcm = "0.11"
+argon2 = "0.6"
+rand = "0.10"
 rust-embed = { version = "8", features = ["include-exclude"] }
 mime_guess = "2"
 time = "0.3"
