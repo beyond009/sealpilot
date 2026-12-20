@@ -7,6 +7,13 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Encrypted backups**: `sealpilot backup` and an opt-in daily run take an online snapshot of the database, compress
+  it with zstd and encrypt it with age to the owner's public keys (the server never holds a key that opens one), with
+  a manifest (version, schema, sha256, row counts). Kept locally (7 daily, 4 weekly, 6 monthly), optionally uploaded
+  to a release in a private GitHub repository (fine-grained token, sealed, pruned by the same rule), or pulled over
+  ssh with `scripts/pull-backup.sh`. `sealpilot restore --from <file> --identity <key>` checks the sha256, integrity
+  and row counts (`--verify-only` changes nothing), refuses to replace a database without `--force`, and runs the
+  migrations. A Backups card on the Plugins page; a failing run alerts once.
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.

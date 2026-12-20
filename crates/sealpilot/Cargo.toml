@@ -63,8 +63,13 @@ http-body-util = "0.1"
 bytes = "1"
 tokio-stream = { version = "0.1", features = ["sync"] }
 tower = { version = "0.5", features = ["util"] }
+# Encrypted backups (src/backup): age to X25519 recipients, zstd (already in the tree through zip), a tar inside.
+age = "0.13"
+zstd = { version = "0.14", default-features = false }
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+zeroize = "1"
 
 [dev-dependencies]
-tempfile = "3"
 web-push-native = "0.6"
 base64ct = { version = "1", features = ["alloc"] }

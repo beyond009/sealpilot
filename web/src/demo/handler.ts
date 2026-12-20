@@ -2,6 +2,7 @@
 // the made-up history in data.ts. Changes (saving rules, adding a channel) live until the page
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
+import type { BackupView } from "../Backups";
 import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
@@ -101,6 +102,69 @@ const ADVICE_ZH: Record<number, string> = {
   4: "你在盈利后马上开的仓平均是亏钱的。下一笔之前先把仓位降回平时的大小。",
 };
 
+// ---- backups: a daily run that went fine last night (or, with ?backup=fail, a GitHub failure) ----
+const DAY_MS = 86_400_000;
+const lastNight = () => {
+  const d = new Date();
+  d.setHours(3, 0, 12, 0);
+  return d.getTime() > Date.now() ? d.getTime() - DAY_MS : d.getTime();
+};
+const nextRun = (hour: number) => {
+  const d = new Date();
+  d.setHours(hour, 0, 0, 0);
+  return d.getTime() > Date.now() ? d.getTime() : d.getTime() + DAY_MS;
+};
+const backupFails = new URLSearchParams(window.location.search).get("backup") === "fail";
+let backup: BackupView = {
+  enabled: true,
+  hour: 3,
+  recipients: ["age1q7f8kc4mz6v0j9yx2ul5n3tqhw8drp4e6sgk0am2zcf9xv7ny3lsqe5w8d"],
+  github: { repo: "me/sealpilot-backups", tag: "sealpilot-backups" },
+  github_token_set: true,
+  dir: "/app/data/backups",
+  next_run_at: nextRun(3),
+  running: false,
+  status: {
+    last_ok_at: backupFails ? lastNight() - DAY_MS : lastNight(),
+    last_size: 4_404_019,
+    last_file: null,
+    last_destinations: ["local", "github"],
+    last_attempt_at: lastNight(),
+    last_error: backupFails ? "GitHub: find the release: HTTP 401 (the token is wrong or expired): Bad credentials" : null,
+    last_error_at: backupFails ? lastNight() : null,
+    alerted: backupFails,
+  },
+};
+
+async function backupRoute(method: string, b: Record<string, unknown>): Promise<BackupView> {
+  if (method === "PUT") {
+    const recipients = (b.recipients as string[]) ?? [];
+    if (recipients.some((r) => !/^age1[0-9a-z]{20,}$/.test(r))) throw new Refused(zh() ? "公钥应以 age1 开头（age-keygen 生成）。" : "A public key starts with age1 (from age-keygen).");
+    if (b.enabled && recipients.length === 0) throw new Refused(zh() ? "开启每日备份前请先添加 age 公钥。" : "Add an age public key (age1…) before turning on the daily backup.");
+    const repo = (b.github_repo as string | null) || null;
+    backup = {
+      ...backup,
+      enabled: !!b.enabled,
+      hour: Number(b.hour ?? 3),
+      recipients,
+      github: repo ? { repo, tag: (b.github_tag as string | null) || "sealpilot-backups" } : null,
+      github_token_set: b.clear_github_token ? false : backup.github_token_set || !!b.github_token,
+      next_run_at: b.enabled ? nextRun(Number(b.hour ?? 3)) : null,
+    };
+    return backup;
+  }
+  if (method === "POST") {
+    await new Promise((r) => setTimeout(r, 1600));
+    const at = Date.now();
+    backup = {
+      ...backup,
+      status: { ...backup.status, last_ok_at: at, last_attempt_at: at, last_size: (backup.status.last_size ?? 4_400_000) + 1536, last_destinations: ["local", ...(backup.github ? ["github"] : [])], last_error: null, last_error_at: null, alerted: false },
+    };
+    return backup;
+  }
+  return backup;
+}
+
 const JOURNAL_ALIASES: Record<string, string> = {
   "/trade/notes": "/p/journal.notes/notes",
   "/journal/tags": "/p/journal.notes/tags",
@@ -198,6 +262,10 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
         else if (body.api_key) ai = { ...ai, key_set: true, key_origin: new URL(ai.settings.base_url).origin };
       }
       return ai;
+    case "GET /backup":
+    case "PUT /backup":
+    case "POST /backup/run":
+      return backupRoute(method, b);
     case "POST /kernel/llm/test":
       return { reply: "OK (demo)", ms: 420 };
     case "POST /kernel/llm/models":

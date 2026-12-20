@@ -1,0 +1,36 @@
+/* The Backups card (Backups.tsx). Same tokens as styles.css: low saturation, never plain grey; light and graphite dark. */
+.bk h2 { font-size: 17px; font-weight: 650; margin: 0; }
+.bk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bk-intro { margin: 4px 0 0; max-width: 72ch; }
+.bk-state { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.chip.bk-state-on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.chip.bk-state-on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.chip.bk-state-failing { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.chip.bk-state-running { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: var(--accent-soft); }
+
+.bk-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; background: var(--line); }
+.bk-stats > div { background: var(--card-2); padding: 10px 14px; min-width: 0; }
+.bk-stats dt { font-size: 12px; font-weight: 550; color: var(--muted); }
+.bk-stats dd { margin: 3px 0 0; font-size: 14.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .bk-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.bk-error { margin: 0; padding: 9px 12px; border-radius: var(--radius-sm); color: var(--text); border-left: 3px solid var(--danger); background: color-mix(in srgb, var(--danger) 7%, var(--card-2)); overflow-wrap: anywhere; }
+.bk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.bk-actions > button:not(.link) { min-width: 140px; }
+.bk-toggle { margin-left: auto; }
+
+.bk-form { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bk-form .toggle-row { padding-top: 0; }
+.bk-daily { display: inline-flex; align-items: center; gap: 12px; flex: none; }
+.bk-daily select { width: 96px; }
+.bk-keys { font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 11px; resize: vertical; word-break: break-all; min-height: 70px; }
+.bk-keys:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+@media (prefers-color-scheme: dark) { .bk-keys { background: #0d141d; } }
+.bk-how { margin: -6px 0 0; color: var(--muted); }
+.bk-how code, .bk-fieldset code, .bk-form p code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--card-2); border: 1px solid var(--line); color: var(--text); overflow-wrap: anywhere; }
+.bk-master { margin: 0; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px dashed color-mix(in srgb, var(--warn) 50%, transparent); background: color-mix(in srgb, var(--warn) 6%, transparent); color: var(--text); }
+.bk-fieldset { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bk-fieldset legend { padding: 0 6px; font-size: 13px; font-weight: 650; color: var(--text); }
+code.bk-path { align-self: flex-start; max-width: 100%; }
+.bk-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.bk-inline { padding: 0 !important; font-size: inherit; }

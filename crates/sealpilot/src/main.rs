@@ -3,6 +3,7 @@
 mod alert_sink;
 mod api;
 mod auth;
+mod backup;
 mod config;
 mod crypto;
 mod custom_rules;
@@ -49,6 +50,8 @@ pub struct AppState {
     /// The plugin kernel (RFC 0001), on the same database.
     pub kernel: Arc<sealpilot_kernel::Kernel>,
     pub plug: plug::Plug,
+    /// Encrypted backups: the local folder, one run at a time, the GitHub transport.
+    pub backup: backup::Backups,
 }
 
 pub fn now_ms() -> i64 {
@@ -119,6 +122,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/accounts/{id}", delete(api::delete_account))
         .route("/settings/rules", get(api::get_rules).put(api::put_rules))
         .route("/settings/tz", axum::routing::put(api::put_browser_zone))
+        .route("/backup", get(backup::get).put(backup::put_settings))
+        .route("/backup/run", post(backup::run_now))
         .route(
             "/custom-rules",
             get(custom_rules::rules_alias).post(custom_rules::rules_alias),
@@ -265,9 +270,26 @@ async fn main() -> anyhow::Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Before the config and the database: restore may replace the database, and needs no master key (nor makes one).
+    if args.first().map(String::as_str) == Some("restore") {
+        return backup::cli_restore(
+            &args[1..],
+            &config::data_dir_from_env().join("sealpilot.db"),
+        )
+        .await;
+    }
     let cfg = config::Config::from_env()?;
     let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("backup") {
+        return backup::cli_backup(
+            &args[1..],
+            db,
+            crypto::Sealer::new(&cfg.master_key),
+            backup::dir_from_env(&cfg.data_dir),
+        )
+        .await;
+    }
     if args.first().map(String::as_str) == Some("add-account") {
         let state = new_state(&cfg, db).await?;
         plug::ready(&state).await;
@@ -280,6 +302,8 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(monitor::run(state.clone()));
     // Re-checks every key's permissions once the kernel settles, then every 24 h.
     tokio::spawn(keycheck::run(state.clone()));
+    // The daily encrypted backup, when the owner has turned it on.
+    tokio::spawn(backup::run_scheduler(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -316,6 +340,7 @@ async fn build_state(
     setup_token: Option<String>,
     data_dir: std::path::PathBuf,
 ) -> anyhow::Result<Arc<AppState>> {
+    let backup = backup::Backups::new(backup::dir_from_env(&data_dir));
     let (kernel, plug) = plug::start(&db, data_dir).await?;
     Ok(Arc::new(AppState {
         db,
@@ -327,6 +352,7 @@ async fn build_state(
         keycheck: Default::default(),
         kernel,
         plug,
+        backup,
     }))
 }
 

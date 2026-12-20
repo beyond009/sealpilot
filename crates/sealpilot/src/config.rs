@@ -16,8 +16,7 @@ pub struct Config {
 impl Config {
     pub fn from_env() -> Result<Self> {
         let bind = std::env::var("SEALPILOT_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
-        let data_dir =
-            PathBuf::from(std::env::var("SEALPILOT_DATA_DIR").unwrap_or_else(|_| "data".into()));
+        let data_dir = data_dir_from_env();
         std::fs::create_dir_all(&data_dir)
             .with_context(|| format!("create {}", data_dir.display()))?;
         let master_key = match std::env::var("SEALPILOT_MASTER_KEY") {
@@ -43,6 +42,11 @@ impl Config {
             secure_cookie,
         })
     }
+}
+
+/// `SEALPILOT_DATA_DIR`, default `data`.
+pub fn data_dir_from_env() -> PathBuf {
+    PathBuf::from(std::env::var("SEALPILOT_DATA_DIR").unwrap_or_else(|_| "data".into()))
 }
 
 /// A key is base64 of 32 bytes, or 64 hex digits (what a hosting platform's secret generator can produce).
