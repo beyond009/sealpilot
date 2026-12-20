@@ -1,10 +1,12 @@
 import { createContext, useContext } from "react";
 import { loadingEn, loadingZh } from "./i18n-loading";
 import { backupEn, backupZh } from "./i18n-backup";
+import { pwaEn, pwaZh } from "./i18n-pwa";
 
 const en = {
   ...loadingEn,
   ...backupEn,
+  ...pwaEn,
   kind_bybit: "Bybit unified account",
   kind_gate: "Gate USDT futures",
   kind_hyperliquid: "Hyperliquid (address)",
@@ -784,6 +786,7 @@ type Dict = typeof en;
 const zh: Dict = {
   ...loadingZh,
   ...backupZh,
+  ...pwaZh,
   kind_bybit: "Bybit 统一账户",
   kind_gate: "Gate U 本位合约",
   kind_hyperliquid: "Hyperliquid（地址）",

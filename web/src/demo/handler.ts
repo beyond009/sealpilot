@@ -6,8 +6,10 @@ import type { BackupView } from "../Backups";
 import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
 import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
-import { demoFailPrefix, demoSlowMs } from "./knobs";
+import { demoFailPrefix, demoOfflineSince, demoSlowMs } from "./knobs";
 import { opsStatus, selftest, setWeekly } from "./ops";
+import { OFFLINE_READS } from "../pwa/cacheRules";
+import { OFFLINE_HEADER, offlineErrorBody } from "../pwa/offline";
 
 // The page's language: the switch stores it, so the made-up answers follow it.
 const zh = () => initialLang() === "zh";
@@ -352,6 +354,16 @@ export function installDemo() {
     // ?fail=<path prefix> fails those requests.
     const slow = /^\/api\/(ops\/selftest|kernel\/llm\/(test|models)|p\/ai\.coach\/(suggest|apply)|p\/ai\.precedent\/preview|p\/ai\.mind\/checkin)$/.test(url.pathname);
     await new Promise((r) => setTimeout(r, (slow ? 900 : 120) + demoSlowMs()));
+    const offlineSince = demoOfflineSince();
+    if (offlineSince !== null) {
+      const head = { "content-type": "application/json", [OFFLINE_HEADER]: String(offlineSince) };
+      // As the service worker answers with no network: kept reads come back marked, the rest fails.
+      if (method !== "GET" || !OFFLINE_READS.some((r) => r.test(url.pathname))) {
+        return new Response(JSON.stringify(offlineErrorBody(offlineSince)), { status: 503, headers: head });
+      }
+      const data = await route(method, url.pathname.slice(4), url.searchParams, body).catch(() => ({}));
+      return new Response(JSON.stringify(data ?? {}), { status: 200, headers: head });
+    }
     const fail = demoFailPrefix();
     if (fail && url.pathname.slice(4).startsWith(fail)) {
       return new Response(JSON.stringify({ error: "demo: failed on purpose (?fail=)" }), { status: 503, headers: { "content-type": "application/json" } });

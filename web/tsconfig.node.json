@@ -11,5 +11,5 @@
     "noUnusedParameters": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vite.plugin-dev.config.ts", "vitest.config.ts", "packages/plugin-client/vite"]
+  "include": ["vite.config.ts", "vite.plugin-dev.config.ts", "vitest.config.ts", "pwa-plugin.ts", "packages/plugin-client/vite"]
 }

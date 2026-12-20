@@ -28,3 +28,16 @@ export function demoStalled(): "monitor" | "stream" | null {
 export function demoMarketNotPublic(): boolean {
   return new URLSearchParams(window.location.search).get("market") === "notpublic";
 }
+
+/**
+ * ?offline=1 shows the installed app's offline view: reads answer as if from the device's cache, fetched 25 minutes
+ * ago (?offline=<minutes> another age), and changes are refused as they would be with no network. Kept for the tab.
+ */
+export function demoOfflineSince(): number | null {
+  const q = new URLSearchParams(window.location.search).get("offline");
+  if (q !== null) sessionStorage.setItem("sealpilot.demoOffline", q);
+  const v = q ?? sessionStorage.getItem("sealpilot.demoOffline");
+  if (!v || v === "0") return null;
+  const min = Number(v) > 1 ? Math.min(Number(v), 60 * 24 * 3) : 25;
+  return Date.now() - min * 60_000;
+}

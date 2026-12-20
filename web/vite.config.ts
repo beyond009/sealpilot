@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import { pluginManifests } from "./packages/plugin-client/vite/manifests";
 import { bundlePlugin, sealpilotPlugins } from "./packages/plugin-client/vite/plugin";
+import { pwaPlugin } from "./pwa-plugin";
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -55,8 +56,9 @@ function builtinPluginBundles(): Plugin {
 // pluginManifests: virtual:sealpilot/plugin-manifests, the built-in plugins' manifests (the demo's Plugins page).
 // `npm run dev` proxies the API to a locally running server (SEALPILOT_DEV_API, default port 8080).
 // /plugin-dev.html (the plugin runtime harness) is served in dev only; the app build has one entry.
+// pwaPlugin: the service worker (/sw.js, built with the list of files to precache), /version.json, iOS launch images.
 export default defineConfig({
-  plugins: [react(), sealpilotPlugins(), builtinPluginBundles(), pluginManifests(r("../plugins"))],
+  plugins: [react(), sealpilotPlugins(), builtinPluginBundles(), pluginManifests(r("../plugins")), pwaPlugin()],
   resolve: { alias },
   server: { proxy: { "/api": process.env.SEALPILOT_DEV_API ?? "http://127.0.0.1:8080" } },
 });

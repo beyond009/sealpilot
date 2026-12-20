@@ -1,0 +1,137 @@
+/* The installed app (html.standalone, set before the first paint) and phone polish: safe areas, bottom tabs,
+   touch targets, the offline and update bars, the More page, pull-to-refresh. Same tokens as styles.css. */
+
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --tabbar-h: 58px;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+/* No 300 ms tap delay, no double-tap zoom on controls. */
+button, a, input, select, label, summary { touch-action: manipulation; }
+/* The page never scrolls sideways; wide tables scroll inside their own box (.scroll-x). */
+html, body { overflow-x: clip; }
+body { overscroll-behavior-y: none; }
+html.standalone body { -webkit-user-select: none; user-select: none; }
+html.standalone :is(input, textarea, select, [contenteditable], p, td, li, dd, pre, code, .selectable) { -webkit-user-select: text; user-select: text; }
+
+/* ---- Safe areas (notch, rounded corners, home indicator); viewport-fit=cover in index.html ---- */
+.app { padding-left: var(--sal); padding-right: var(--sar); }
+@media (max-width: 900px) {
+  .side { padding-top: max(8px, var(--sat)); }
+}
+.sp-toasts { right: max(16px, var(--sar)); bottom: max(16px, var(--sab)); }
+
+/* ---- Bottom tab bar: the installed app on a phone; the top icon bar stays for the browser ---- */
+.tabbar { display: none; }
+@media (max-width: 900px) {
+  html.standalone .side { display: none; }
+  html.standalone .page { padding-top: calc(var(--sat) + 18px); padding-bottom: calc(var(--tabbar-h) + var(--sab) + 28px); }
+  html.standalone .tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, 1fr);
+    padding: 0 var(--sar) var(--sab) var(--sal); min-height: calc(var(--tabbar-h) + var(--sab));
+    background: color-mix(in srgb, var(--side) 88%, transparent); border-top: 1px solid var(--line);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
+  }
+  html.standalone .sp-toasts { bottom: calc(var(--tabbar-h) + var(--sab) + 12px); }
+  html.standalone .update-bar { bottom: calc(var(--tabbar-h) + var(--sab) + 10px); }
+  /* Sticky save bars sit above the tabs. */
+  html.standalone .savebar { bottom: calc(var(--tabbar-h) + var(--sab) + 10px); }
+}
+.tabbar button.tab {
+  height: var(--tabbar-h); padding: 6px 0 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  background: none; color: var(--muted); border-radius: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
+}
+.tabbar button.tab svg { width: 23px; height: 23px; }
+.tabbar button.tab:hover:not(:disabled) { filter: none; }
+.tabbar button.tab.active { color: var(--accent); }
+.tabbar button.tab:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ---- Larger touch targets wherever the pointer is a finger ---- */
+@media (pointer: coarse) {
+  button:where(:not(.ch button, .tabbar button, button.link)) { min-height: 44px; }
+  .seg button:where(:not(.ch button)) { min-height: 40px; height: 40px; padding: 0 14px; }
+  .side button.nav-item { height: 44px; }
+  button.link { min-height: 36px; padding: 8px 10px; }
+  /* 16px stops iOS zooming into a field when it gets focus. */
+  input, select, textarea { font-size: 16px; min-height: 44px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; min-height: 0; }
+  input.switch { width: 46px; height: 28px; min-height: 0; }
+  input.switch::after { width: 22px; height: 22px; }
+  input.switch:checked::after { transform: translateX(18px); }
+}
+
+/* ---- Snappy, motion-light transitions (nothing moves with reduced motion) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .page > section, .page > .empty { animation: pwa-page-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  button:where(.tab, .more-item, .nav-item):active { transform: scale(0.96); transition: transform 0.06s; }
+}
+@keyframes pwa-page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---- Offline and update bars ---- */
+.offline-bar { display: flex; align-items: flex-start; gap: 9px; margin: 0; padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13.5px; line-height: 1.45;
+  color: var(--text); background: color-mix(in srgb, var(--muted) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--muted) 35%, var(--line)); }
+.offline-bar svg { flex: none; margin-top: 2px; color: var(--muted); }
+.offline-bar b { font-weight: 650; margin-right: 2px; font-variant-numeric: tabular-nums; }
+html.standalone .offline-bar { position: sticky; top: calc(var(--sat) + 6px); z-index: 30; }
+.update-bar { position: fixed; left: 50%; bottom: calc(var(--sab) + 16px); z-index: 45; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px);
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; font-size: 14px;
+  background: var(--card); color: var(--text); border: 1px solid var(--line); box-shadow: 0 6px 24px rgb(14 27 36 / 0.16); }
+.update-bar svg { flex: none; color: var(--accent); }
+.update-bar button:not(.link) { height: 36px; min-height: 36px; padding: 0 14px; }
+@media (max-width: 480px) { .update-bar { flex-wrap: wrap; } .update-bar span { flex: 1 1 60%; } }
+@media (prefers-reduced-motion: no-preference) { .update-bar { animation: pwa-rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; } }
+@keyframes pwa-rise { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* ---- Sidebar: the "Install app" entry, above language and sign-out ---- */
+.side button.side-install { height: 36px; font-size: 13.5px; gap: 8px; }
+.side button.side-install svg { width: 17px; height: 17px; }
+@media (max-width: 900px) { .side button.side-install { width: auto; } .side button.side-install span { display: none; } }
+
+/* ---- More page ---- */
+.more .more-label { margin: 6px 0 -6px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+.more-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.more-grid button.more-item { height: auto; min-height: 56px; justify-content: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--radius);
+  background: var(--card); color: var(--text); border: 1px solid var(--line); font-weight: 550; white-space: normal; text-align: left; }
+.more-grid button.more-item svg { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.more-grid button.more-item:hover:not(:disabled) { filter: none; border-color: color-mix(in srgb, var(--muted) 40%, var(--line)); }
+.more-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.more-card-head { display: flex; align-items: center; gap: 10px; }
+.more-card-head svg { color: var(--accent); width: 18px; height: 18px; }
+.more-card h4 { margin: 0; font-size: 15.5px; font-weight: 650; }
+.more-card h4.more-sub { margin-top: 8px; font-size: 14px; }
+.more-card p { max-width: 62ch; }
+.more-card .hint { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text); }
+.more-card ol.steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; max-width: 62ch; }
+.more-card ol.steps li::marker { color: var(--muted); font-weight: 600; }
+.share-glyph { display: inline-flex; vertical-align: -3px; margin: 0 2px; color: var(--accent); }
+.more-card a.link { font-weight: 550; text-decoration: none; }
+.more-card a.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.more-session .side-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.more-session button.nav-item { width: auto; flex: 1 1 140px; height: 44px; justify-content: center; border: 1px solid var(--line); }
+.more-session .side-row button.nav-item span { display: inline; }
+
+/* ---- Pull-to-refresh (Live, installed app) ---- */
+.ptr { position: relative; }
+.ptr-mark { position: absolute; left: 0; right: 0; top: 0; height: var(--pull, 0px); overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 8px;
+  color: var(--muted); font-size: 13px; font-weight: 550; pointer-events: none; }
+.ptr-icon { display: inline-flex; color: var(--muted); }
+.ptr-icon.armed { color: var(--accent); }
+.ptr-body { transform: translateY(var(--pull, 0px)); }
+.ptr-idle .ptr-body, .ptr-busy .ptr-body { transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ptr-busy .ptr-icon { animation: spin 0.8s linear infinite; color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .ptr-idle .ptr-body, .ptr-busy .ptr-body { transition: none; }
+  .ptr-busy .ptr-icon { animation: none; }
+}
+
+/* ---- Arriving from an alert notification: the log is marked for a moment ---- */
+#live-alerts.arrived { border-radius: var(--radius); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  #live-alerts.arrived { animation: pwa-arrived 2.4s ease-out forwards; }
+}
+@keyframes pwa-arrived { 0%, 60% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); } 100% { box-shadow: 0 0 0 2px transparent; } }
