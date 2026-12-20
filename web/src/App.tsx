@@ -277,6 +277,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       return !c;
     });
   };
+  // On a phone the pages are one icon row that scrolls sideways: keep the open page's icon in view.
+  useEffect(() => {
+    const nav = document.querySelector<HTMLElement>(".side nav");
+    const on = nav?.querySelector<HTMLElement>(".nav-item.active");
+    if (!nav || !on || nav.scrollWidth <= nav.clientWidth) return;
+    const l = on.offsetLeft - nav.offsetLeft;
+    if (l < nav.scrollLeft || l + on.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = l - (nav.clientWidth - on.offsetWidth) / 2;
+  }, [page, plugPage, navPages.length]);
   const current = PAGES.find((p) => p.id === page);
   const sub = PAGE_SUB[page];
   const standalone = useStandalone();
