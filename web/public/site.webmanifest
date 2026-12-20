@@ -1,12 +1,56 @@
 {
+  "id": "/",
   "name": "SealPilot",
   "short_name": "SealPilot",
-  "start_url": "/",
+  "description": "Self-hosted crypto trading journal and risk monitor: open positions, broken rules, alerts.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/#live",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0f1419",
-  "theme_color": "#0f1419",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#eef2f1",
+  "theme_color": "#eef2f1",
+  "user_preferences": {
+    "color_scheme": {
+      "dark": { "background_color": "#0e1b24", "theme_color": "#0e1b24" }
+    }
+  },
+  "categories": ["finance", "productivity"],
+  "prefer_related_applications": false,
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live",
+      "short_name": "Live",
+      "description": "Open positions and today's alerts",
+      "url": "/#live",
+      "icons": [{ "src": "/icons/shortcut-live.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Trades",
+      "short_name": "Trades",
+      "description": "Closed trades and notes",
+      "url": "/#trades",
+      "icons": [{ "src": "/icons/shortcut-trades.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "AI",
+      "short_name": "AI",
+      "description": "Ask about your trading",
+      "url": "/#ai",
+      "icons": [{ "src": "/icons/shortcut-ai.png", "sizes": "96x96", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "/screenshots/live-narrow.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Live: open positions, risk and alerts" },
+    { "src": "/screenshots/trades-narrow.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Trades: every closed trade with its rules" },
+    { "src": "/screenshots/live-wide.png", "sizes": "1300x812", "type": "image/png", "form_factor": "wide", "label": "Live on a desktop" }
   ]
 }

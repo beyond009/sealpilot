@@ -7,6 +7,16 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Installable app (PWA)**: manifest with icons, maskable icon, light and dark theme colours, shortcuts (Live,
+  Trades, AI) and screenshots; iOS home-screen tags, launch images for every iPhone and iPad size (light and dark)
+  and safe-area insets. A service worker (built with the app, `/sw.js`) precaches the shell, serves the last Live,
+  Dashboard and Trades answers when offline (marked "offline, data from HH:MM", read-only, never sign-in, keys,
+  push or channels), and offers "new version available, reload" when a new build lands. The installed app has
+  bottom tabs and a More page (install steps per platform, notifications on this device with the iOS 16.4
+  home-screen hint and a test, version and offline data), pull-to-refresh on Live, and larger touch targets.
+  Push payloads carry the page a tap opens (a trade, a plan, or the alert log). The Rust server serves
+  `/site.webmanifest` as `application/manifest+json`.
+
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.

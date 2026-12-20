@@ -2,13 +2,25 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover: the installed app draws under the notch and home indicator; styles.css pads with the safe-area insets. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="theme-color" content="#0f1419" />
+    <meta name="description" content="Self-hosted crypto trading journal and risk monitor." />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef2f1" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1b24" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Home-screen app on iOS: its own window. "default" keeps the status bar readable in light and dark (it follows the
+         system appearance); black-translucent would put white clock text over the light page. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="SealPilot" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
+    <!-- pwa:splash -->
     <title>SealPilot</title>
   </head>
   <body>

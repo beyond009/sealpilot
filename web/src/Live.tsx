@@ -13,6 +13,7 @@ import { ChartSkeleton, LiveSkeleton, LoadError } from "./loading";
 import { useEngineState } from "./ruleEngines";
 import { matchOpen, planWritten, useJournal } from "./journal";
 import { LiveKeyBanners } from "./KeyCheck";
+import { PullToRefresh } from "./Pwa";
 
 // The chart of a closed trade, for journal.notes's recent closes (slot live.section); the engine loads on demand.
 const TradeChart = lazy(() => import("./TradeChart").then((m) => ({ default: m.TradeChart })));
@@ -145,6 +146,21 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
     }
     window.history.replaceState(null, "", "#live");
   }, [wanted, !v]);
+  // "#live/alerts" (a tapped alert notification): the alert log, once the page is on screen.
+  const [toAlerts, setToAlerts] = useState(() => window.location.hash === "#live/alerts");
+  useEffect(() => {
+    const follow = () => window.location.hash === "#live/alerts" && setToAlerts(true);
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+  useEffect(() => {
+    if (!toAlerts || !v || !revealed) return;
+    const el = document.getElementById("live-alerts");
+    el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el?.classList.add("arrived");
+    window.history.replaceState(null, "", "#live");
+    setToAlerts(false);
+  }, [toAlerts, !v, revealed]);
 
   // A failed first load blanks nothing: it says so, with a retry. A failed refresh keeps the last view.
   // The plugins' banners (ai.mind's "rough moment") are mounted, hidden, with the skeleton already, so their own
@@ -162,6 +178,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const now = Date.now();
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
   return (
+    <PullToRefresh onRefresh={() => setRound((n) => n + 1)} busy={refreshing}>
     <section className="log">
       {destinations === 0 && (
         <p className="banner">
@@ -328,7 +345,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         )}
       </div>
 
-      <div className="log-sec">
+      <div className="log-sec" id="live-alerts">
         <h2>{t("recentAlerts")}</h2>
         {alerts.length === 0 ? (
           <p className="muted">{t("noAlerts")}</p>
@@ -355,5 +372,6 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         )}
       </div>
     </section>
+    </PullToRefresh>
   );
 }

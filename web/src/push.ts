@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { swRegistration } from "./pwa/register";
 
 export type PushDevice = { id: number; label: string; created_at: number };
 
@@ -18,15 +19,32 @@ function deviceLabel(): string {
   return [br, os].filter(Boolean).join(" · ");
 }
 
-/** Ask for permission, subscribe this browser and register it with the server. */
+/**
+ * Ask for permission, subscribe this browser and register it with the server. Call it straight from a tap: iOS
+ * (and Safari) only show the permission prompt for a user gesture, so nothing may be awaited before asking.
+ */
 export async function enablePush(): Promise<number> {
   const perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error("permission");
-  const reg = await navigator.serviceWorker.register("/sw.js");
+  const reg = await swRegistration();
   await navigator.serviceWorker.ready;
   const { public_key } = await api<{ public_key: string }>("GET", "/push/key");
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(public_key) as BufferSource });
   const r = await api<{ id: number }>("POST", "/push", { subscription: sub.toJSON(), label: deviceLabel() });
   return r.id;
+}
+
+/** Whether this browser already has a push subscription (it may belong to a device listed on the Channels page). */
+export async function pushSubscribed(): Promise<boolean> {
+  if (!pushSupported() || Notification.permission !== "granted") return false;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return !!(await reg?.pushManager.getSubscription());
+}
+
+/** A notification shown by this device itself, without the server: checks that the device can show them. */
+export async function localTestNotification(title: string, body: string): Promise<void> {
+  const reg = await swRegistration();
+  await navigator.serviceWorker.ready;
+  await reg.showNotification(title, { body, icon: "/icon-192.png", badge: "/icons/badge-96.png", data: { url: "/#live/alerts" } });
 }

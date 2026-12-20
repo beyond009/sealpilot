@@ -9,15 +9,39 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method,
-    credentials: "same-origin",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    // No network and no service worker to answer: the same error the worker gives.
+    throw new OfflineError(null);
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data.details);
+  if (!res.ok) {
+    // The service worker's "no network" answer (pwa/sw.ts): changes are not possible until the server is back.
+    if (res.status === 503 && data.offline === true) throw new OfflineError(typeof data.cached_at === "number" && data.cached_at > 0 ? data.cached_at : null);
+    throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data.details);
+  }
   return data as T;
+}
+
+/** The server could not be reached; `cachedAt`: the newest answer kept on this device for the offline view. */
+export class OfflineError extends ApiError {
+  constructor(public cachedAt: number | null) {
+    super(503, offlineText());
+  }
+}
+
+/** In the page's language (read from <html lang>, which the app keeps in step with its own). */
+function offlineText(): string {
+  return typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
+    ? "离线：网络恢复前只能查看，无法修改。"
+    : "Offline: read-only until the connection is back.";
 }
 
 export type Session = { setup_needed: boolean; logged_in: boolean };
