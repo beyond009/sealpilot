@@ -180,6 +180,7 @@ Web Push needs the page served over HTTPS (or opened on localhost); on iPhone, a
 | `SEALPILOT_MASTER_KEY` | — | The master key itself: base64 of 32 bytes, or 64 hex digits. Takes precedence over the file. |
 | `SEALPILOT_MASTER_KEY_FILE` | `secrets/master.key` | Used when `SEALPILOT_MASTER_KEY` is unset; created on first start (mode 600). |
 | `SEALPILOT_SECURE_COOKIE` | `false` | Set `true` when served over HTTPS. |
+| `SEALPILOT_BACKUP_DIR` | `<data dir>/backups` | Where encrypted backups are written ([docs/deploy.md](docs/deploy.md#encrypted-backups)). |
 
 Everything else (rules, channels, model providers, plugins, the marketplace index address, trusted signing keys) is
 set in the web UI and stored in the database.
