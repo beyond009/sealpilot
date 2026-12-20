@@ -298,7 +298,7 @@ async fn health_through_the_plugin_and_the_old_paths() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{v}");
-    let (_, v, _) = call(&app, "GET", "/api/health", json!({}), Some(&c)).await;
+    let (_, v, _) = call(&app, "GET", "/api/health/days", json!({}), Some(&c)).await;
     assert_eq!(v["days"].as_array().unwrap().len(), 1, "one row a day: {v}");
     let d = &v["days"][0];
     assert_eq!(
@@ -624,6 +624,7 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
             history_key: None,
             reported: None,
             seen: None,
+            test: false,
         })
         .await
         .unwrap();
@@ -637,6 +638,7 @@ async fn dev_mode_wasm_plugins_and_the_event_stream() {
             history_key: None,
             reported: None,
             seen: None,
+            test: false,
         })
         .await
         .unwrap();

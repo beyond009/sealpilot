@@ -17,3 +17,9 @@ export function demoFailPrefix(): string | null {
 export function demoFailBundle(): string | null {
   return new URLSearchParams(window.location.search).get("failbundle");
 }
+
+/** ?stalled=1: the watchdog reports stalled monitoring (the sidebar pill turns red); ?stalled=stream: a stream down. */
+export function demoStalled(): "monitor" | "stream" | null {
+  const v = new URLSearchParams(window.location.search).get("stalled");
+  return v === "stream" ? "stream" : v ? "monitor" : null;
+}

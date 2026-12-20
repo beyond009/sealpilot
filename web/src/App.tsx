@@ -11,6 +11,7 @@ import "./customrules.css";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 import { Plugins } from "./Plugins";
+import { MonitorPill } from "./Ops";
 import { useEngineState } from "./ruleEngines";
 import { PluginsProvider, usePlugins } from "./plugins/host";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
@@ -281,6 +282,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <PluginNav current={page === "plugin" ? plugPage : null} collapsed={collapsed} onOpen={openPluginPage} />
         </nav>
         <div className="side-foot">
+          <MonitorPill collapsed={collapsed} onOpen={() => setPage("channels")} />
           {accounts && accounts.length > 0 && (
             <button className="side-accounts" onClick={() => setPage("accounts")} title={accounts.map((a) => a.label).join(", ")}>
               <span className="logo-stack">

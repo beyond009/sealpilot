@@ -19,6 +19,11 @@ pub trait Event: Serialize + DeserializeOwned + Send + Sync + 'static {
     const NAME: &'static str;
     const VERSION: u32;
     const DURABLE: bool = false;
+    /// A synthetic event from the owner's pipeline self-test (see [`crate::TEST_HEARS`]): never logged, heard
+    /// only by the official rules engines and by the app's tap. Events without a `test` field are never tests.
+    fn is_test(&self) -> bool {
+        false
+    }
 }
 
 /// An event that runs as a waterfall: each listener, ordered by prio, gets the value and returns it.
@@ -72,6 +77,8 @@ impl<E: Waterfall, F> WaterfallFn<E> for F where
 pub(crate) struct Payload {
     pub any: Arc<dyn Any + Send + Sync>,
     pub to_json: fn(&(dyn Any + Send + Sync)) -> Option<Value>,
+    /// A self-test event ([`Event::is_test`], or `"test": true` in a JSON payload).
+    pub test: bool,
 }
 
 pub(crate) fn to_json_of<E: Event>(a: &(dyn Any + Send + Sync)) -> Option<Value> {
@@ -85,15 +92,19 @@ pub(crate) fn json_identity(a: &(dyn Any + Send + Sync)) -> Option<Value> {
 
 impl Payload {
     pub(crate) fn typed<E: Event>(ev: E) -> Payload {
+        let test = ev.is_test();
         Payload {
             any: Arc::new(ev),
             to_json: to_json_of::<E>,
+            test,
         }
     }
     pub(crate) fn json(v: Value) -> Payload {
+        let test = v.get("test") == Some(&Value::Bool(true));
         Payload {
             any: Arc::new(v),
             to_json: json_identity,
+            test,
         }
     }
     /// The payload as `E`: the value itself, or decoded from JSON.

@@ -14,6 +14,12 @@ All notable changes to SealPilot are listed here. The format follows
   ssh with `scripts/pull-backup.sh`. `sealpilot restore --from <file> --identity <key>` checks the sha256, integrity
   and row counts (`--verify-only` changes nothing), refuses to replace a database without `--force`, and runs the
   migrations. A Backups card on the Plugins page; a failing run alerts once.
+- **Monitoring health**: a pipeline self-test on the Channels page ("Send a test alert", optionally weekly) that
+  sends a synthetic `[TEST]` trade through the rules engines, alert sink and every channel and shows each stage
+  ticked or crossed, without storing anything; a watchdog that alerts once when no monitor pass completes for
+  5 minutes or a stream is down for more than 10 (and once on recovery), with a status pill in the sidebar; and a
+  public `GET /api/health` (`ok`, `monitor_age_s`, `version`) with a GitHub Actions heartbeat workflow
+  (`HEARTBEAT_URL`). iPhone Health's session view moved from `GET /api/health` to `GET /api/health/days`.
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.

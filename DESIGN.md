@@ -114,8 +114,9 @@ page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">`
 App tables (`crates/sealpilot/migrations`; 0001–0016 are frozen as the kernel's baseline, later ones are additive):
 
 - `settings` – key/value: rule settings, timezone, report time, the live monitor's state (`live_state`), the VAPID
-  key, plugin installer settings, backup settings and status (`backup`, `backup_status`) and the sealed GitHub token
-  for backups (`backup_github_token`).
+  key, plugin installer settings, backup settings and status (`backup`, `backup_status`), the sealed GitHub token
+  for backups (`backup_github_token`), the watchdog's record (`watchdog_alerted`) and the self-test's schedule
+  (`selftest`).
 - `users` – one admin account (argon2 password hash); sessions in `sessions`.
 - `accounts` – exchange, label, account kind, sealed key material, IP restriction seen at the check, sync status,
   and (0017) the last key re-check: `key_state`, `key_checked_at`, `key_problems`, `key_error`/`key_error_at`,
@@ -198,6 +199,45 @@ runs the adapter's `check_key` (the same check as when the account was added) on
   one is kept as `sealpilot.db.pre-restore-<time>`), refuses a schema newer than the binary, and runs the app and
   kernel migrations afterwards. It needs no master key and runs before the server's config loads.
 
+### Monitoring health
+
+Three checks, from the inside out, so the owner learns when the monitoring itself is broken
+(`crates/sealpilot/src/ops/`).
+
+- **Pipeline self-test** (opt-in). The Channels page's "Send a test alert" button (`POST /api/ops/selftest`), and
+  an optional weekly run (off by default; `PUT /api/ops/selftest {"weekly": true}`, the first run a week after it
+  is turned on). It sends one synthetic closed trade (`TEST-USDT-SWAP`, account 0, a loss of 1.5 × the per-trade
+  limit) through the real path, timing each stage:
+  1. `trade.closed@1` with `test: true` on the kernel bus;
+  2. the rules engines' answers, `rule.broken@1` marked `test`, read from the kernel tap (`rules.core` judges the
+     trade on a copy of its memory and drops it; with the close rules off it still answers `self_test`);
+  3. the alert sink's rendering in the alert language, every line prefixed `[TEST]` / `[测试]`;
+  4. delivery to every enabled channel through the `notify.*` plugins, with each channel's answer;
+  5. the daily report's lines for the trade, as a preview (never sent).
+
+  The result panel ticks or crosses each stage, shows the time taken and which channels accepted. **Test events
+  are a kernel rule**: an event whose payload says `"test": true` (`Event::is_test`) is never written to
+  `kernel_event_log`, and reaches only listeners of plugins in `TEST_HEARS` (`rules.`, a reserved prefix: the
+  official engines). `sync.history`, the trial, the benchmark, AI features and third-party plugins never hear it;
+  the app's rule sink, the monitor and the browser event stream skip tapped test events. Nothing is stored: no
+  trade, fill, stat, alert row, scorecard, trial or benchmark change (the tests compare every table before and
+  after). Only the channels' own delivery status moves, because a message really went out.
+- **Watchdog.** The monitor records each completed pass and which accounts it read; the stream tasks record
+  whether each private stream is connected (open for 20 s, or an event, counts as up; down from the first drop).
+  Every 30 s, apart from the monitor's loop, the watchdog checks: no account read for **5 minutes** while accounts
+  exist is a stall; a stream down for more than **10 minutes** is an outage. Each change is sent once through the
+  alert sink in the alert language ("SealPilot monitoring stalled …" / "SealPilot 监控已停滞 …", "the exchange
+  stream (WebSocket) has been down …" / "交易所实时推送（WebSocket）已断开 …"), and the recovery once.
+  `settings.watchdog_alerted` keeps what was told, so an unchanged state or a restart never repeats it. The
+  sidebar footer shows a pill: "Monitoring ok" / "Monitoring stalled" / "stream down" (`GET /api/ops/status`).
+- **External heartbeat.** `GET /api/health` is public and returns only
+  `{"ok": bool, "monitor_age_s": n, "version": "…"}` (no account data, no counts); `ok` is false while stalled.
+  `.github/workflows/heartbeat.yml` fetches the URL in the repository variable `HEARTBEAT_URL` every 15 minutes
+  and fails (GitHub then emails the owner) when it is unreachable, not ok, or `monitor_age_s` > 600; it skips
+  when the variable is unset ([deploy.md](docs/deploy.md#external-heartbeat-github-actions)). iPhone Health's
+  session view, which used `GET /api/health` before, is at `GET /api/health/days`. `GET /health` (no `/api`)
+  stays the container's liveness check.
+
 ### Rules
 
 | Rule | Live | History |
@@ -246,7 +286,8 @@ only.
 - First run: enter the setup token printed in the server log and create the admin password; with no account yet,
   the app opens the Accounts page.
 - Live: open positions with stop coverage and risk, open orders, today's result, alerts and the day's closes.
-- Rules (from `rules.core`) and custom rules (from `rules.custom`), Channels (add, test, enable).
+- Rules (from `rules.core`) and custom rules (from `rules.custom`), Channels (add, test, enable, and the pipeline
+  self-test). The sidebar footer shows whether monitoring is running.
 - Dashboard: KPI tiles, equity curve, monthly bars, biggest losses, hold-time and instrument breakdowns, rule cost
   table. Trades: filterable list; each trade shows its fills, chart, rule tags, notes and plan.
 - Trial, AI, Accounts.

@@ -89,6 +89,7 @@ pub async fn closed(s: &Arc<AppState>, t: &LiveTrip, r: Option<&CloseResult>) {
             max_notional: t.max_notional,
             last_px: t.mark,
         }),
+        test: false,
     };
     if r.is_some() {
         if let Some(h) = s.kernel.service::<dyn HistorySync>() {

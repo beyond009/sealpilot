@@ -128,6 +128,10 @@ pub fn alert_of(ev: &RuleBroken, labels: &BTreeMap<i64, String>) -> Alert {
 /// Stores and delivers one broken rule, unless an alert with its key is already stored (a reconnecting stream
 /// replays orders; a restarted engine may repeat itself). Alerts are told apart by key and time.
 pub async fn store_and_send(s: &Arc<AppState>, ev: &RuleBroken) {
+    // A self-test answer is never stored or sent as an alert (the self-test sends its own `[TEST]` message).
+    if ev.test {
+        return;
+    }
     // The monitor sends its pass's alerts itself ([`take`]) while the spawned sink may see the same events: one
     // at a time, so the second finds the first's row.
     static SENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -187,7 +191,8 @@ pub fn take(
     let mut out = Vec::new();
     loop {
         match rx.try_recv() {
-            Ok(e) if e.event == "rule.broken" => {
+            // The pipeline self-test collects its own answers (`ops::selftest`); they are never stored.
+            Ok(e) if e.event == "rule.broken" && !e.test => {
                 if let Ok(ev) = serde_json::from_value::<RuleBroken>(e.payload) {
                     out.push(ev);
                 }
@@ -209,7 +214,7 @@ pub fn spawn(s: Arc<AppState>) -> tokio::task::JoinHandle<()> {
         let mut seen = BTreeSet::new();
         loop {
             match rx.recv().await {
-                Ok(e) if e.event == "rule.broken" => {
+                Ok(e) if e.event == "rule.broken" && !e.test => {
                     let Ok(ev) = serde_json::from_value::<RuleBroken>(e.payload) else {
                         continue;
                     };
@@ -257,6 +262,7 @@ mod tests {
             detail: None,
             msg_key: Some("risk_level".into()),
             params: Some(serde_json::json!({"account": "[account]", "level": "MARGIN_CALL"})),
+            test: false,
         };
         let a = alert_of(&ev, &BTreeMap::from([(3, "Main".to_string())]));
         assert_eq!(

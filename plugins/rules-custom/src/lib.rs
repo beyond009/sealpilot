@@ -177,6 +177,7 @@ pub fn broken(rule: &str, key: String, ts: i64, text: String) -> RuleBroken {
         detail: serde_json::to_value(&m).ok(),
         msg_key: Some(m.key()),
         params: Some(m.params()),
+        test: false,
     }
 }
 

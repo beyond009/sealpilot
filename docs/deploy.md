@@ -195,6 +195,31 @@ version is refused. Start the server with the **same master key** as when the ba
 Without SealPilot at hand, a backup still opens with stock tools:
 `age -d -i backup-key.txt FILE | zstd -d | tar x` gives `manifest.json` and `sealpilot.db`.
 
+## External heartbeat (GitHub Actions)
+
+SealPilot's own watchdog can tell you when monitoring stalls, but not when the whole process or server is down.
+For that, `.github/workflows/heartbeat.yml` checks the server from outside every 15 minutes.
+
+1. Make the public health endpoint reachable from the internet through your reverse proxy or tunnel:
+   `GET https://<your host>/api/health`. It needs no login and returns only
+   `{"ok": true, "monitor_age_s": 23, "version": "0.1.0"}`: whether monitoring is fine and how many seconds ago
+   it last read an account. No accounts, counts or trade data.
+2. In the GitHub repository, open **Settings → Secrets and variables → Actions → Variables** and add a
+   repository variable `HEARTBEAT_URL` with the full URL, e.g. `https://sealpilot.example.com/api/health`.
+   It is a variable, not a secret, and it never goes into the repository. Without it, the workflow skips
+   cleanly.
+3. Run it once by hand (**Actions → heartbeat → Run workflow**) to check the URL.
+
+A run fails when the endpoint cannot be reached (three tries, 20 s apart), answers with an HTTP error, says
+`"ok": false` (no account read for 5 minutes), or reports `monitor_age_s` above 600. GitHub emails the
+repository owner when a scheduled run fails (check **Settings → Notifications → Actions** on your GitHub
+account: "Send notifications for failed workflows only"). No secret or token is involved.
+
+**Cron jobs pause after 60 days without repository activity.** GitHub disables scheduled workflows in a
+repository that has had no commits for 60 days, and says so by email. Re-enable it from the Actions tab
+(**heartbeat → Enable workflow**) or push a commit. GitHub's scheduler can also start runs a few minutes late
+under load, so expect a failure email 15 to 30 minutes after an outage begins.
+
 ## Public demo (Vercel)
 
 The demo is a static build (`npm run build:demo` in `web/`, output `web/dist-demo`). It is

@@ -4,7 +4,7 @@
 //! Plugins' own `ctx.notify()` (AI advice, precedent, weekly, revocation notices) reaches the same services.
 
 use crate::AppState;
-use sealpilot_kernel::{AdoptedChanged, Notification, NotifyLevel};
+use sealpilot_kernel::{AdoptedChanged, Notification, NotifyLevel, NotifyReport};
 
 /// The browser push plugin.
 pub const WEBPUSH: &str = "notify.webpush";
@@ -14,6 +14,14 @@ const GONE_TABLE: &str = "p_notify_webpush__gone";
 
 /// Send one message to every enabled channel and subscribed device. Returns how many accepted it.
 pub async fn deliver(state: &AppState, title: &str, text: &str) -> usize {
+    deliver_report(state, title, text)
+        .await
+        .map(|r| r.delivered.len())
+        .unwrap_or(0) // no channel enabled
+}
+
+/// [`deliver`], with what each channel said (service names `notify.<kind>:<id>`). `None`: no channel is on.
+pub async fn deliver_report(state: &AppState, title: &str, text: &str) -> Option<NotifyReport> {
     let n = Notification {
         title: title.to_string(),
         body: text.to_string(),
@@ -21,20 +29,17 @@ pub async fn deliver(state: &AppState, title: &str, text: &str) -> usize {
         url: None,
         plugin: String::new(),
     };
-    match state.kernel.notify(n).await {
-        Ok(r) => {
-            for (name, why) in &r.failed {
-                tracing::warn!("channel {name}: {why}");
-            }
-            if r.failed.iter().any(|(name, _)| {
-                name.starts_with(WEBPUSH) && name[WEBPUSH.len()..].starts_with(':')
-            }) {
-                sweep_gone_devices(state).await;
-            }
-            r.delivered.len()
-        }
-        Err(_) => 0, // no channel enabled
+    let r = state.kernel.notify(n).await.ok()?;
+    for (name, why) in &r.failed {
+        tracing::warn!("channel {name}: {why}");
     }
+    if r.failed
+        .iter()
+        .any(|(name, _)| name.starts_with(WEBPUSH) && name[WEBPUSH.len()..].starts_with(':'))
+    {
+        sweep_gone_devices(state).await;
+    }
+    Some(r)
 }
 
 /// Deletes the browser subscriptions `notify.webpush` found unsubscribed (the adopted table is read-only to the

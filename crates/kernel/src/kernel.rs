@@ -222,6 +222,20 @@ pub struct TappedEvent {
     pub payload: Value,
     /// Log sequence for durable events.
     pub seq: Option<i64>,
+    /// A self-test event ([`crate::Event::is_test`]): the app's sinks and the browser stream skip it; only the
+    /// self-test that sent it reads it.
+    #[serde(skip)]
+    pub test: bool,
+}
+
+/// Plugins that hear self-test events (id prefixes): the official rules engines, which judge the synthetic trade
+/// without remembering it. `rules.` is a reserved prefix, so no third-party plugin matches. Nothing else (trial,
+/// benchmark, AI features, third-party listeners) ever receives a test event, and test events are never logged.
+pub const TEST_HEARS: &[&str] = &["rules."];
+
+/// May the listener of plugin `id` receive a self-test event?
+pub fn hears_tests(id: &str) -> bool {
+    TEST_HEARS.iter().any(|p| id.starts_with(p))
 }
 
 struct Slot {
@@ -993,6 +1007,8 @@ impl Kernel {
         payload: Payload,
         wait: bool,
     ) -> Result<()> {
+        // A self-test event is never logged, whatever the event's definition says.
+        let durable = durable && !payload.test;
         let seq = if durable {
             let json = (payload.to_json)(&*payload.any)
                 .ok_or_else(|| anyhow::anyhow!("event {name}@{version} does not serialize"))?;
@@ -1000,6 +1016,7 @@ impl Kernel {
         } else {
             None
         };
+        let payload_test = payload.test;
         // The tap serializes only when someone is subscribed, so emit stays cheap otherwise.
         if self.tap.receiver_count() > 0 {
             if let Some(payload) = (payload.to_json)(&*payload.any) {
@@ -1008,6 +1025,7 @@ impl Kernel {
                     version,
                     payload,
                     seq,
+                    test: payload_test,
                 };
                 let _ = self.tap.send(event);
             }
@@ -1019,6 +1037,9 @@ impl Kernel {
         let timeout = self.limits.listener_timeout;
         let mut handles = Vec::with_capacity(if wait { listeners.len() } else { 0 });
         for l in listeners.iter() {
+            if payload_test && !hears_tests(l.ctx.id()) {
+                continue;
+            }
             let l = l.clone();
             let payload = payload.clone();
             let key = key.clone();

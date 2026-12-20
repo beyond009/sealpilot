@@ -372,6 +372,7 @@ async fn trading_events_need_read_trades() {
                             detail: None,
                             msg_key: None,
                             params: None,
+                            test: false,
                         })
                         .await;
                     })

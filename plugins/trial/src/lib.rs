@@ -457,6 +457,7 @@ async fn floor_pass(ctx: &Ctx, now: i64) -> Result<()> {
                     detail: serde_json::to_value(&message).ok(),
                     msg_key: Some("equity_floor".into()),
                     params: Some(serde_json::json!({ "equity": equity, "floor": floor })),
+                    test: false,
                 })
                 .await?;
             }

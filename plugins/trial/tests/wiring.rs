@@ -336,6 +336,7 @@ async fn trial_routes_events_report_and_bench() {
         detail: None,
         msg_key: None,
         params: None,
+        test: false,
     })
     .await
     .unwrap();
@@ -413,6 +414,7 @@ async fn trial_routes_events_report_and_bench() {
         history_key: Some("b".into()),
         reported: None,
         seen: None,
+        test: false,
     })
     .await
     .unwrap();
