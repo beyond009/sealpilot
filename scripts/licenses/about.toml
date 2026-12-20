@@ -21,7 +21,7 @@ accepted = [
     "Unlicense",
     "Zlib",
 ]
-targets = ["x86_64-unknown-linux-gnu"]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
 

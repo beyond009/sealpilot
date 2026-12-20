@@ -183,8 +183,17 @@ docker compose logs sealpilot | grep "setup token"
 
 ### 可执行文件 + systemd
 
-每个正式版本都提供 Linux x86_64 可执行文件和校验值。[docs/deploy.md](docs/deploy.md)（英文）会带你用独立用户装到
-systemd 下，之后一条命令升级、失败自动回滚，还有加密备份和外部心跳检测。
+每个正式版本都提供 Linux x86_64 和 aarch64（Graviton、Ampere 等 ARM 服务器）可执行文件和校验值，按
+`uname -m` 选择：
+
+```bash
+asset=sealpilot-linux-$(uname -m)   # sealpilot-linux-x86_64 或 sealpilot-linux-aarch64
+base=https://github.com/beyond009/sealpilot/releases/latest/download
+curl -fLO "$base/$asset" -fLO "$base/$asset.sha256" && sha256sum -c "$asset.sha256"
+```
+
+[docs/deploy.md](docs/deploy.md)（英文）会带你用独立用户装到 systemd 下，之后一条命令升级（部署脚本会按服务器架构
+选对文件）、失败自动回滚，还有加密备份和外部心跳检测。
 
 <details>
 <summary>从源码运行</summary>

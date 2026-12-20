@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# journalctl stub: lines of $FAKE/journal ("<epoch>|<text>") since --since @<epoch>.
+since=0
+for a in "$@"; do [[ $a == @* ]] && since=${a#@}; done
+[[ -f $FAKE/journal ]] && awk -F'|' -v s="$since" '$1>=s{print $2}' "$FAKE/journal"
+exit 0

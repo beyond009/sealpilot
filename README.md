@@ -200,8 +200,17 @@ prebuilt image for amd64 and arm64 at `ghcr.io/beyond009/sealpilot`.
 
 ### Binary and systemd
 
-Each release has a Linux x86_64 binary with a checksum. [docs/deploy.md](docs/deploy.md) installs it under systemd
-with its own user, then gives you one-command upgrades with automatic rollback, encrypted backups and an outside
+Each release has Linux binaries for x86_64 and aarch64 (ARM servers such as Graviton or Ampere) with checksums;
+pick the one matching `uname -m`:
+
+```bash
+asset=sealpilot-linux-$(uname -m)   # sealpilot-linux-x86_64 or sealpilot-linux-aarch64
+base=https://github.com/beyond009/sealpilot/releases/latest/download
+curl -fLO "$base/$asset" -fLO "$base/$asset.sha256" && sha256sum -c "$asset.sha256"
+```
+
+[docs/deploy.md](docs/deploy.md) installs it under systemd with its own user, then gives you one-command upgrades
+(the deploy script picks the right binary for the server) with automatic rollback, encrypted backups and an outside
 heartbeat.
 
 <details>

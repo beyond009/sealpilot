@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Local curl stub: the signed artifact URL request (the token must arrive on stdin).
+url=
+for a in "$@"; do [[ $a == http* ]] && url=$a; done
+case $url in
+  https://api.github.com/*)
+    in=$(cat)
+    [[ $in == *ghs_FAKESECRETTOKEN* ]] || { echo "no token" >&2; exit 1; }
+    printf 'https://blob.example/a.zip?sig=SIGNEDSECRET'
+    ;;
+  *) echo "curl stub (local): $url" >&2; exit 7 ;;
+esac

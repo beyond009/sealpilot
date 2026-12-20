@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# "ssh <host> <cmd...>": run <cmd> locally, with the server stubs (rbin/) first on PATH.
+shift
+echo ssh-called >>"$FAKE/ssh.log"
+PATH=$HARNESS/rbin:$PATH exec "$@"

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# git ls-remote <url> refs/tags/<t> refs/tags/<t>^{}: an annotated tag pointing at a fixed commit.
+echo "git $*" >>"$FAKE/git.log"
+[[ $1 == ls-remote ]] || { echo "git stub: $*" >&2; exit 1; }
+[[ $2 == https://github.com/o/r ]] || exit 2
+tag=${3#refs/tags/}
+[[ $tag == v9.9.9 ]] || exit 0
+printf 'ffffffffffffffffffffffffffffffffffffffff\trefs/tags/%s\n' "$tag"
+printf '0123456789abcdef0123456789abcdef01234567\trefs/tags/%s^{}\n' "$tag"

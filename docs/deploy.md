@@ -1,6 +1,6 @@
 # Self-hosting and deploying SealPilot
 
-SealPilot is one Linux x86_64 binary with the web UI embedded. This guide runs it on a server of your own under
+SealPilot is one Linux binary (x86_64 or aarch64) with the web UI embedded. This guide runs it on a server of your own under
 systemd, upgrades it with one command, and keeps backups you can restore. [Docker](#docker) has its own section
 below and Railway its own page ([railway.md](railway.md)); the backup, restore and heartbeat sections apply to them
 too. The short version of each is in the [README](../README.md#quick-start).
@@ -31,12 +31,14 @@ useradd --system --home /var/lib/sealpilot --shell /usr/sbin/nologin sealpilot
 install -d -o sealpilot -g sealpilot -m 700 /var/lib/sealpilot /var/lib/sealpilot/data /var/lib/sealpilot/secrets
 install -d -m 755 /opt/sealpilot
 
-# download a release and check it (replace v0.1.0 with the release you want)
+# download a release for this server's CPU and check it (replace v0.1.1 with the release you want;
+# aarch64 binaries exist from the first release after v0.1.1)
 cd /opt/sealpilot
-base=https://github.com/beyond009/sealpilot/releases/download/v0.1.0
-curl -fLO "$base/sealpilot-linux-x86_64" -fLO "$base/sealpilot-linux-x86_64.sha256"
-sha256sum -c sealpilot-linux-x86_64.sha256
-install -m 755 sealpilot-linux-x86_64 sealpilot && rm sealpilot-linux-x86_64*
+asset=sealpilot-linux-$(uname -m)   # sealpilot-linux-x86_64 or sealpilot-linux-aarch64
+base=https://github.com/beyond009/sealpilot/releases/download/v0.1.1
+curl -fLO "$base/$asset" -fLO "$base/$asset.sha256"
+sha256sum -c "$asset.sha256"
+install -m 755 "$asset" sealpilot && rm "$asset" "$asset.sha256"
 ```
 
 The systemd unit, `/etc/systemd/system/sealpilot.service`:
@@ -169,15 +171,16 @@ mode also needs `gh`, logged in with access to that repository.
 
 ### What it does
 
-1. **Find the build.** With `--release`, it resolves the tag to a commit and uses the release's
-   `sealpilot-linux-x86_64` and its `.sha256`, both public. Otherwise it resolves the ref to a commit; if a
+1. **Find the build.** It first asks the server for `uname -m` and picks `sealpilot-linux-x86_64` or
+   `sealpilot-linux-aarch64` (`arm64` counts as aarch64; anything else stops here). With `--release`, it resolves
+   the tag to a commit and uses that release asset and its `.sha256`, both public. Otherwise it resolves the ref to a commit; if a
    successful `release.yml` run for that commit still has its artifact, it is reused; if one is in progress, it
    waits for it; otherwise it triggers `release.yml` on the ref (`workflow_dispatch` takes a branch or tag, not a
    bare SHA). It polls every 15 s and retries the GitHub API calls, which sometimes time out.
 2. **Download on the server.** The server downloads the binary itself (seconds, instead of copying ~50 MB from a
    laptop). For an artifact, the script asks GitHub for its short-lived signed URL: the token goes to `curl` on
    stdin, never on the command line, and never to the server; the URL travels inside the script on ssh's stdin and
-   is never printed. The server checks the binary's sha256, that it is an x86_64 ELF, and (for artifacts) the
+   is never printed. The server checks the binary's sha256, that it is an ELF for the server's architecture, and (for artifacts) the
    `COMMIT` file against the expected commit. Any mismatch aborts before anything changes.
 3. **Back up the DB** with python3 sqlite3's online backup API (safe while the app runs) to
    `backup-pre-<sha7>.db`, runs `PRAGMA quick_check` on the copy, and deletes all but the newest 5
@@ -224,17 +227,19 @@ ssh your-server 'ls -lt /var/lib/sealpilot/data/backup-*.db'
 - The binary has no `--version`. The deployed commit comes from `DEPLOYED`, which this script writes. On the first
   run the old commit shows as `unknown`.
 - `release.yml` artifacts expire after 30 days; an expired one is not reused and a new build is triggered. Pushing a
-  `v*` tag publishes a GitHub Release with `sealpilot-linux-x86_64` and its `.sha256`.
+  `v*` tag publishes a GitHub Release with `sealpilot-linux-x86_64` and `sealpilot-linux-aarch64` (each built on a
+  native runner) and their `.sha256`. Releases up to v0.1.1 have the x86_64 binary only.
 - Without the script, an upgrade by hand is the download step of the first install, `systemctl stop sealpilot`,
   a copy of `sealpilot.db`, the swap and `systemctl start sealpilot`.
 
 ### Testing without a server
 
-Point `DEPLOY_SSH` at a wrapper that runs the remote script locally (`shift; exec "$@"`), set
-`DEPLOY_REMOTE_ROOT` to a temp directory and put stub `systemctl`, `journalctl`, `curl` (and `gh` or `git`) on
-`PATH`. Cases worth covering: the happy path (a release, reusing a run, triggering a new one through flaky API
-calls), a sha256 mismatch, a failed health check with and without a migration, `--rollback` with and without a
-backup, and `--dry-run` leaving every server file unchanged.
+`scripts/test-deploy/run.sh` does this: `DEPLOY_SSH` points at a wrapper that runs the remote script locally
+(`shift; exec "$@"`), `DEPLOY_REMOTE_ROOT` is a temp directory, and stub `systemctl`, `journalctl`, `curl`,
+`uname`, `gh` and `git` are on `PATH`. It covers releases and artifacts on x86_64 and aarch64 servers (including an
+asset of the wrong architecture, a missing asset and an unsupported CPU), reusing a run, triggering a new one
+through flaky API calls, a sha256 mismatch, a failed health check with and without a migration, `--rollback` with
+and without a backup, and `--dry-run` leaving every server file unchanged. CI runs it on every pull request.
 
 ## Docker
 
