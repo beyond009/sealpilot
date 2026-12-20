@@ -30,7 +30,7 @@ async fn labels(db: &SqlitePool) -> Result<HashMap<i64, String>> {
 }
 
 /// `WHERE …` for the filters SQL can apply; `col_ts` is the time column.
-fn filters(b: &mut QueryBuilder<'_, Sqlite>, q: &TradeQuery, col_ts: &str) {
+fn filters(b: &mut QueryBuilder<Sqlite>, q: &TradeQuery, col_ts: &str) {
     b.push(" WHERE 1 = 1");
     if !q.accounts.is_empty() {
         b.push(" AND account_id IN (");

@@ -18,7 +18,16 @@ version = 2
 yanked = "warn"
 unmaintained = "workspace"
 unsound = "all"
-ignore = []
+# Every entry needs a reason and is revisited when its crate changes.
+ignore = [
+    # chrono: the maintainer soft-deprecated chrono and chrono-tz in favour of jiff (chronotope/chrono#1768,
+    # closed 2026-11-17); RustSec lists it as unmaintained with no patched version. It is not a vulnerability,
+    # and chrono still gets releases (0.4.46 on 2026-12-10). SealPilot uses it with the `clock` and `std` features
+    # only, for UTC timestamps, date arithmetic and RFC 3339 parsing; time zones (where stale data would give wrong
+    # answers) moved to jiff's bundled tz database, replacing chrono-tz. Moving the remaining uses to jiff is a
+    # follow-up; drop this entry then.
+    { id = "RUSTSEC-2026-0543", reason = "chrono soft-deprecated, no vulnerability; time zones already on jiff; migration to jiff is a follow-up" },
+]
 
 [licenses]
 version = 2

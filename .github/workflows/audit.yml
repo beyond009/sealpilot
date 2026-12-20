@@ -35,9 +35,8 @@ jobs:
       - name: Licence split (the Apache-2.0 SDK side must not depend on the AGPL core)
         run: bash scripts/check-licence-split.sh
       - name: RustSec advisories
-        # Non-blocking until the advisories open at the time of going public are cleared
-        # (CHANGELOG, "Known issues"); then delete this line so new ones fail the job.
-        continue-on-error: true
+        # Blocking: a new advisory fails the job (and the weekly run). Accepted ones are listed, each with its
+        # reason, under [advisories] ignore in deny.toml.
         run: cargo deny --locked check advisories
 
   npm-audit:

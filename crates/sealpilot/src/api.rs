@@ -331,10 +331,10 @@ fn exchange_error(e: AdapterError) -> ApiError {
 
 /// The offset east of UTC, in minutes, of an IANA zone at a moment (daylight saving included).
 pub fn zone_offset(name: &str, at_ms: i64) -> Option<i32> {
-    use chrono::Offset;
-    let tz: chrono_tz::Tz = name.parse().ok()?;
-    let t = chrono::DateTime::from_timestamp_millis(at_ms)?;
-    Some(t.with_timezone(&tz).offset().fix().local_minus_utc() / 60)
+    // jiff's bundled time zone database: the same answer on every host (the container has no zoneinfo).
+    let tz = jiff::tz::TimeZone::get(name).ok()?;
+    let t = jiff::Timestamp::from_millisecond(at_ms).ok()?;
+    Some(tz.to_offset(t).seconds() / 60)
 }
 
 async fn stored_rules(s: &AppState) -> Result<RuleSettings, ApiError> {

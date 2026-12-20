@@ -224,7 +224,10 @@ async fn call(tk: &TestKernel, method: &str, uri: &str, body: Option<Value>) -> 
 }
 
 async fn count(tk: &TestKernel, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(tk.pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(tk.pool())
+        .await
+        .unwrap()
 }
 
 async fn wait_for(tk: &TestKernel, sql: &str, n: i64) -> bool {

@@ -836,6 +836,18 @@ mod tests {
         assert!(at.is_some_and(|v| v.parse::<i64>().is_ok()));
     }
 
+    #[test]
+    fn zone_offsets_follow_daylight_saving() {
+        // jiff's bundled tz database: noon UTC on 2026-01-15 and 2026-07-15.
+        let (jan, jul) = (1_768_478_400_000, 1_784_116_800_000);
+        assert_eq!(api::zone_offset("America/New_York", jan), Some(-300));
+        assert_eq!(api::zone_offset("America/New_York", jul), Some(-240));
+        assert_eq!(api::zone_offset("Europe/London", jul), Some(60));
+        assert_eq!(api::zone_offset("Asia/Kolkata", jan), Some(330));
+        assert_eq!(api::zone_offset("UTC", 0), Some(0));
+        assert_eq!(api::zone_offset("Mars/Base", jan), None);
+    }
+
     #[tokio::test]
     async fn channel_secret_is_sealed_and_never_listed() {
         // The test message goes through `notify.discord` and the kernel's egress, to the fake transport.

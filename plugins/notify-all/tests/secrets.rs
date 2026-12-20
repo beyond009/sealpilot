@@ -167,11 +167,12 @@ async fn secrets_stay_out_of_plugin_data_logs_audit_errors_and_status() {
         "email",
     ] {
         let p = format!("p_notify_{kind}__status");
-        let rows: Vec<(i64, Option<String>)> =
-            sqlx::query_as(&format!("SELECT channel_id, last_error FROM {p}"))
-                .fetch_all(h.tk.pool())
-                .await
-                .unwrap();
+        let rows: Vec<(i64, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT channel_id, last_error FROM {p}"
+        )))
+        .fetch_all(h.tk.pool())
+        .await
+        .unwrap();
         assert_clean("status table", &format!("{rows:?}"));
     }
     let kv: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM kernel_kv")

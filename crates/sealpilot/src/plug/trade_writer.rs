@@ -401,9 +401,9 @@ impl TradeWriter for AppTradeWriter {
     }
 
     async fn jobs(&self, account: i64) -> Result<Vec<HistoryJob>> {
-        let rows: Vec<JobRow> = sqlx::query_as(&format!(
+        let rows: Vec<JobRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {JOB_COLS} FROM history_jobs WHERE account_id = ? ORDER BY id DESC LIMIT 50"
-        ))
+        )))
         .bind(account)
         .fetch_all(&self.db)
         .await?;
@@ -418,9 +418,9 @@ impl TradeWriter for AppTradeWriter {
         end_ms: i64,
     ) -> Result<Option<HistoryJob>> {
         const DAY: i64 = 86_400_000;
-        let row: Option<JobRow> = sqlx::query_as(&format!(
+        let row: Option<JobRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {JOB_COLS} FROM history_jobs WHERE account_id = ? AND kind = ? AND end_ms >= ? AND start_ms <= ? AND status != 'failed' ORDER BY id DESC LIMIT 1"
-        ))
+        )))
         .bind(account)
         .bind(kind)
         .bind(end_ms - DAY)

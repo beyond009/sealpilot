@@ -199,7 +199,9 @@ pub async fn facts(db: &Path) -> Result<Facts> {
     let mut tables = BTreeMap::new();
     for n in names {
         let q = format!("SELECT COUNT(*) FROM \"{}\"", n.replace('"', "\"\""));
-        let count: i64 = sqlx::query_scalar(&q).fetch_one(&mut c).await?;
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
+            .fetch_one(&mut c)
+            .await?;
         tables.insert(n, count);
     }
     c.close().await.ok();

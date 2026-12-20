@@ -14,6 +14,18 @@ All notable changes to SealPilot are listed here. The format follows
 - The accounts API marks accounts that have no history to sync (`no_sync`), and the Live page shows accounts that have no private
   stream as read every minute.
 
+### Security
+
+- Bundled SQLite updated to 3.54 (`libsqlite3-sys` 0.40, through sqlx 0.9), fixing RUSTSEC-2026-0459
+  (CVE-2026-119375, stale page-cache bytes with a mismatched `-wal` file).
+- `curve25519-dalek` 5.1 (through `ed25519-dalek` 3) replaces 4.1.3, flagged by RUSTSEC-2026-0620. SealPilot was
+  not affected: that bug needs the AVX-512 backend, which stable Rust builds of 4.x never select.
+- The `rsa` crate below 0.10 (Marvin attack, GHSA-c38w-74pg-36hr) is gone from `Cargo.lock`. It came only through
+  sqlx-mysql 0.8, which was never compiled.
+- Time zones (the daily cut of rules set to a named zone) now use jiff's bundled tz database instead of the
+  unmaintained `chrono-tz` (last tz data from 2025). `chrono` stays for now, listed in `deny.toml` with its reason.
+  The `audit` workflow's advisory check now blocks.
+
 ## [0.1.1] - 2026-12-20
 
 ### Fixed

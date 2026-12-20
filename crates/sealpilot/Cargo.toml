@@ -54,14 +54,17 @@ axum = { version = "0.8", features = ["multipart"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
 tower-http = { version = "0.6", features = ["trace", "set-header"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+# `migrate` (and `macros`, for `sqlx::migrate!`) keep sqlx-mysql and sqlx-postgres listed in Cargo.lock: sqlx names
+# them through weak `sqlx-mysql?/…` features, which Cargo records in the lockfile without building them
+# (rust-lang/cargo#10801). Neither is compiled (`cargo tree -i sqlx-mysql` is empty).
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify", "migrate", "macros"] }
 aes-gcm = "0.10"
 argon2 = "0.5"
 rand = "0.8"
 rust-embed = { version = "8", features = ["include-exclude"] }
 mime_guess = "2"
 time = "0.3"
-chrono-tz = { version = "0.10", default-features = false }
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 http-body-util = "0.1"
 bytes = "1"
 tokio-stream = { version = "0.1", features = ["sync"] }

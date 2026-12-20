@@ -376,7 +376,7 @@ impl EvalKernel {
             .start()
             .await?;
         for sql in ADOPTED {
-            sqlx::query(sql).execute(tk.pool()).await?;
+            sqlx::query(*sql).execute(tk.pool()).await?;
         }
         for c in &world.checkins {
             sqlx::query("INSERT INTO mind_checkins (day, ts, mood, sleep, stress, tags, note) VALUES (?, ?, ?, ?, ?, ?, ?)")

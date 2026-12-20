@@ -45,9 +45,11 @@ pub async fn deliver_report(state: &AppState, title: &str, text: &str) -> Option
 /// Deletes the browser subscriptions `notify.webpush` found unsubscribed (the adopted table is read-only to the
 /// plugin, so the app removes them, as it did when it sent pushes itself). Returns how many went.
 pub async fn sweep_gone_devices(state: &AppState) -> u64 {
-    let gone: Vec<i64> = match sqlx::query_scalar(&format!("SELECT sub_id FROM {GONE_TABLE}"))
-        .fetch_all(&state.db)
-        .await
+    let gone: Vec<i64> = match sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT sub_id FROM {GONE_TABLE}"
+    )))
+    .fetch_all(&state.db)
+    .await
     {
         Ok(v) => v,
         Err(_) => return 0, // the plugin never ran here: no table yet
@@ -64,10 +66,12 @@ pub async fn sweep_gone_devices(state: &AppState) -> u64 {
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
-            sqlx::query(&format!("DELETE FROM {GONE_TABLE} WHERE sub_id = ?"))
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM {GONE_TABLE} WHERE sub_id = ?"
+            )))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await
     }
