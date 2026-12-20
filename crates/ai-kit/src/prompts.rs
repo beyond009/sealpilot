@@ -46,7 +46,8 @@ crowded = too many positions in one direction; win_rush = new trade too soon aft
 daily_limit = traded after the daily loss limit; loss_cap = closed loss above the per-trade limit; \
 liquidation = liquidated or close to it; off_list = instrument not on the watchlist; \
 custom = a rule the user wrote themselves, the alert text says what it checks; \
-equity_floor = account equity fell to the floor the user set for this trial period: stop trading and review.";
+equity_floor = account equity fell to the floor the user set for this trial period: stop trading and review. \
+In text for the user, describe a rule in plain words (\"a loss above your per-trade limit\"), not by its id.";
 
 /// What the model should know about the user's own notes and tags.
 pub fn journal_line(data: &Data) -> String {
@@ -105,7 +106,7 @@ pub fn clip(s: &str, max: usize) -> String {
 /// Instruction for the answer language.
 pub fn lang_line(lang: &str) -> &'static str {
     if lang == "zh" {
-        "Write in Simplified Chinese (简体中文)."
+        "Write in Simplified Chinese (简体中文). Profit factor is 盈利因子, not 盈亏比 (that is average win / average loss)."
     } else {
         "Write in English."
     }
