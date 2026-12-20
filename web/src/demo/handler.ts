@@ -305,7 +305,7 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
     if (!a?.key_check) throw new Refused(demoNote());
     await new Promise((r) => setTimeout(r, 900));
     a.key_check = { ...a.key_check, checked_at: Date.now() };
-    return { outcome: { outcome: "checked", state: a.key_check.state, problems: a.key_check.problems }, key_check: a.key_check };
+    return { outcome: { outcome: "checked", state: a.key_check.state, problems: a.key_check.problems, issues: a.key_check.issues ?? [] }, key_check: a.key_check };
   }
   if (method !== "GET") throw new Refused(demoNote());
   console.warn("demo: no mock for", key);

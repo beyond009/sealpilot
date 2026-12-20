@@ -11,6 +11,7 @@ pub mod files;
 pub mod gate;
 pub mod history;
 pub mod hyperliquid;
+pub mod keyproblem;
 pub mod kraken;
 pub mod live;
 pub mod net;
@@ -22,6 +23,7 @@ pub use net::{
 
 use base64::Engine;
 use hmac::{Hmac, Mac};
+pub use keyproblem::{KeyProblem, ProblemCode};
 pub use net::{json_escape, PASSPHRASE};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -123,14 +125,27 @@ pub enum ExchangeError {
 pub struct KeyCheck {
     /// The key can read and can do nothing else.
     pub read_only: bool,
-    /// Human-readable reasons the key is not acceptable (empty when read_only).
-    pub problems: Vec<String>,
+    /// Why the key is not acceptable (empty when read_only): codes the web app and alerts translate, each with
+    /// its English text (`KeyProblem::text`).
+    pub problems: Vec<KeyProblem>,
     /// "okx", "binance_pm" (Portfolio Margin), "binance_um" (classic USDⓈ-M futures), "binance_spot", "bybit",
     /// "gate", "hyperliquid", "bitget" (classic account), "bitget_uta" (unified account), "deribit", "coinbase" or
     /// "kraken".
     pub account_kind: String,
     /// The key is bound to IP addresses on the exchange side; None when unknown.
     pub ip_restricted: Option<bool>,
+}
+
+impl KeyCheck {
+    /// The problems' codes, in order.
+    pub fn codes(&self) -> Vec<ProblemCode> {
+        self.problems.iter().map(|p| p.code).collect()
+    }
+
+    /// The problems' English texts, for logs and older clients.
+    pub fn texts(&self) -> Vec<String> {
+        self.problems.iter().map(KeyProblem::text).collect()
+    }
 }
 
 pub struct Client {
@@ -317,12 +332,10 @@ pub fn okx_key_check(perm: &str, ip: &str) -> KeyCheck {
         .collect();
     let mut problems = Vec::new();
     if perms.iter().any(|p| *p != "read_only") {
-        problems.push(format!(
-            "the key has more than read permission ({perm}); create a key with only \"Read\""
-        ));
+        problems.push(KeyProblem::with("okx", ProblemCode::ExtraPermissions, perm));
     }
     if !perms.contains(&"read_only") {
-        problems.push("the key cannot read".into());
+        problems.push(KeyProblem::new("okx", ProblemCode::CannotRead));
     }
     KeyCheck {
         read_only: problems.is_empty(),
@@ -348,7 +361,7 @@ const BINANCE_WRITE_FLAGS: &[&str] = &[
 pub fn binance_key_check(r: &Value) -> KeyCheck {
     let mut problems = Vec::new();
     if r.get("enableReading").and_then(Value::as_bool) != Some(true) {
-        problems.push("the key cannot read: enable \"Enable Reading\"".to_string());
+        problems.push(KeyProblem::new("binance", ProblemCode::CannotRead));
     }
     let on: Vec<&str> = BINANCE_WRITE_FLAGS
         .iter()
@@ -356,9 +369,10 @@ pub fn binance_key_check(r: &Value) -> KeyCheck {
         .filter(|f| r.get(*f).and_then(Value::as_bool) == Some(true))
         .collect();
     if !on.is_empty() {
-        problems.push(format!(
-            "the key has more than read permission ({}); turn those off",
-            on.join(", ")
+        problems.push(KeyProblem::with(
+            "binance",
+            ProblemCode::ExtraPermissions,
+            on.join(", "),
         ));
     }
     KeyCheck {
@@ -422,6 +436,18 @@ mod tests {
         let c = okx_key_check("read_only,trade", "");
         assert!(!c.read_only);
         assert_eq!(c.ip_restricted, Some(false));
+        assert_eq!(c.codes(), [ProblemCode::ExtraPermissions]);
+        assert_eq!(c.problems[0].venue, "okx");
+        assert_eq!(c.problems[0].detail.as_deref(), Some("read_only,trade"));
+        assert!(c.problems[0]
+            .text()
+            .contains("create a key with only \"Read\""));
+        assert!(c.problems[0]
+            .text_in("zh")
+            .contains("请新建只有“读取”（Read）权限的 Key"));
+        let none = okx_key_check("", "1.2.3.4");
+        assert_eq!(none.codes(), [ProblemCode::CannotRead]);
+        assert_eq!(none.ip_restricted, Some(true));
     }
 
     #[test]
@@ -436,7 +462,27 @@ mod tests {
     fn binance_futures_key_refused() {
         let c = binance_key_check(&json!({"enableReading": true, "enableFutures": true}));
         assert!(!c.read_only);
-        assert!(c.problems[0].contains("enableFutures"));
+        assert_eq!(c.codes(), [ProblemCode::ExtraPermissions]);
+        assert_eq!(c.problems[0].venue, "binance");
+        assert_eq!(c.problems[0].detail.as_deref(), Some("enableFutures"));
+        assert!(c.texts()[0].contains("enableFutures") && c.texts()[0].contains("turn those off"));
+        let c = binance_key_check(
+            &json!({"enableReading": false, "enableWithdrawals": true, "enableMargin": true}),
+        );
+        assert_eq!(
+            c.codes(),
+            [ProblemCode::CannotRead, ProblemCode::ExtraPermissions]
+        );
+        assert_eq!(
+            c.problems[1].detail.as_deref(),
+            Some("enableWithdrawals, enableMargin")
+        );
+        assert!(c.problems[0].text_in("zh").contains("允许读取"));
+        // The wire form: code, venue, detail.
+        assert_eq!(
+            serde_json::to_value(&c.problems[1]).unwrap(),
+            json!({"code": "extra_permissions", "venue": "binance", "detail": "enableWithdrawals, enableMargin"})
+        );
     }
 
     #[test]

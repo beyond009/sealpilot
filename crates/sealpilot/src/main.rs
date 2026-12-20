@@ -76,6 +76,8 @@ pub struct ApiError {
     status: StatusCode,
     message: String,
     details: Option<Value>,
+    /// Key-check problems with their codes (`issues` in the body), next to the English `details`.
+    issues: Option<Box<Value>>,
 }
 
 impl ApiError {
@@ -84,6 +86,7 @@ impl ApiError {
             status,
             message: message.into(),
             details: None,
+            issues: None,
         }
     }
     pub fn with_details(status: StatusCode, message: impl Into<String>, details: Value) -> Self {
@@ -91,7 +94,12 @@ impl ApiError {
             status,
             message: message.into(),
             details: Some(details),
+            issues: None,
         }
+    }
+    pub fn with_issues(mut self, issues: Value) -> Self {
+        self.issues = Some(Box::new(issues));
+        self
     }
     pub fn internal() -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
@@ -110,6 +118,9 @@ impl IntoResponse for ApiError {
         let mut body = json!({"error": self.message});
         if let Some(d) = self.details {
             body["details"] = d;
+        }
+        if let Some(i) = self.issues {
+            body["issues"] = *i;
         }
         (self.status, Json(body)).into_response()
     }

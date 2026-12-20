@@ -14,7 +14,10 @@
 use crate::history::{int, num, pause, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
+use crate::{
+    encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
+    WsFrame,
+};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::{Dir, Fill, Income, IncomeKind, PosSide, Side};
 use serde_json::{json, Value};
@@ -90,15 +93,16 @@ pub fn deribit_key_check(scope: &str) -> KeyCheck {
         .filter(|p| p.ends_with(":read_write") || p.ends_with(":write"))
         .collect();
     if !writable.is_empty() {
-        problems.push(format!(
-            "the key has more than read access ({}); create a key with read scopes only",
-            writable.join(", ")
+        problems.push(KeyProblem::with(
+            "deribit",
+            ProblemCode::ExtraPermissions,
+            writable.join(", "),
         ));
     }
     let can = |s: &str| parts.iter().any(|p| *p == s || *p == format!("{s}_write"));
     for need in ["trade:read", "account:read"] {
         if !can(need) {
-            problems.push(format!("the key lacks the {need} scope"));
+            problems.push(KeyProblem::with("deribit", ProblemCode::MissingScope, need));
         }
     }
     let ip = parts

@@ -3,7 +3,10 @@
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
+use crate::{
+    encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
+    WsFrame,
+};
 use hmac::{Hmac, Mac};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
@@ -49,8 +52,7 @@ pub fn gate_key_check(keys: &Value, key: &str) -> KeyCheck {
     let mut problems = Vec::new();
     let mut ip_restricted = None;
     match found {
-        None => problems
-            .push("Gate did not list this key, so its permissions could not be checked".into()),
+        None => problems.push(KeyProblem::new("gate", ProblemCode::KeyNotListed)),
         Some(k) => {
             let writable: Vec<String> = k
                 .get("perms")
@@ -61,9 +63,10 @@ pub fn gate_key_check(keys: &Value, key: &str) -> KeyCheck {
                 .map(|p| text(p, "name"))
                 .collect();
             if !writable.is_empty() {
-                problems.push(format!(
-                    "these permissions are not read-only: {}",
-                    writable.join(", ")
+                problems.push(KeyProblem::with(
+                    "gate",
+                    ProblemCode::ExtraPermissions,
+                    writable.join(", "),
                 ));
             }
             let ips = k
@@ -408,12 +411,16 @@ impl Client {
         match self.gate_get(c, "/account/main_keys", &[]).await {
             Ok(keys) => Ok(gate_key_check(&keys, c.key())),
             // FORBIDDEN means the key works but may not read its own details; anything else (bad key, IP) is passed on.
-            Err(ExchangeError::Refused(m)) if m.contains("FORBIDDEN") && !m.contains("IP_FORBIDDEN") => Ok(KeyCheck {
-                read_only: false,
-                problems: vec![format!("Gate would not show this key's permissions ({m}); give the key read-only access to \"Account\" as well")],
-                account_kind: "gate".into(),
-                ip_restricted: None,
-            }),
+            Err(ExchangeError::Refused(m))
+                if m.contains("FORBIDDEN") && !m.contains("IP_FORBIDDEN") =>
+            {
+                Ok(KeyCheck {
+                    read_only: false,
+                    problems: vec![KeyProblem::with("gate", ProblemCode::PermissionsHidden, m)],
+                    account_kind: "gate".into(),
+                    ip_restricted: None,
+                })
+            }
             Err(e) => Err(e),
         }
     }
@@ -689,6 +696,28 @@ mod tests {
         .into()
     }
 
+    #[tokio::test]
+    async fn a_key_that_may_not_read_its_own_details_is_refused_with_advice() {
+        let (c, t) = crate::fake::client();
+        t.route_status(
+            "/api/v4/account/main_keys",
+            403,
+            r#"{"label":"FORBIDDEN","message":"no permission"}"#,
+        );
+        let k = crate::fake::keys("k", "s", None);
+        let r = c.gate_check(&k).await.unwrap();
+        assert!(!r.read_only);
+        assert_eq!(r.codes(), [ProblemCode::PermissionsHidden]);
+        assert_eq!(
+            r.problems[0].detail.as_deref(),
+            Some("Gate FORBIDDEN no permission")
+        );
+        assert!(r.texts()[0].contains("read-only access to \"Account\""));
+        assert!(r.problems[0]
+            .text_in("zh")
+            .starts_with("Gate 不允许查看这个 Key 的权限"));
+    }
+
     #[test]
     fn key_check_matches_masked_key() {
         let keys = json!([
@@ -698,8 +727,13 @@ mod tests {
         let ok = gate_key_check(&keys, "bbbb2222cccc");
         assert!(ok.read_only && ok.ip_restricted == Some(true));
         let bad = gate_key_check(&keys, "aaaa1111dddd");
-        assert!(!bad.read_only && bad.problems[0].contains("futures"));
-        assert!(!gate_key_check(&keys, "zzzz").read_only);
+        assert!(!bad.read_only);
+        assert_eq!(bad.codes(), [ProblemCode::ExtraPermissions]);
+        assert_eq!(bad.problems[0].detail.as_deref(), Some("futures"));
+        let unknown = gate_key_check(&keys, "zzzz");
+        assert!(!unknown.read_only);
+        assert_eq!(unknown.codes(), [ProblemCode::KeyNotListed]);
+        assert!(unknown.texts()[0].starts_with("Gate did not list this key"));
     }
 
     #[test]

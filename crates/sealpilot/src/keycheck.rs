@@ -11,10 +11,13 @@
 //! An alert goes out only when the state changes to `unsafe` or `invalid` (`key_alerted` remembers the last one
 //! sent), so an unchanged state never alerts twice. Checks run one at a time, spaced out, so the exchanges'
 //! rate limits are respected. Nothing here logs or stores key material: errors are kept as their kind, and the
-//! problems are the exchange's own words about permissions.
+//! problems are codes plus the exchange's own words about permissions.
+//!
+//! `key_problems` holds a JSON array of problems: objects with a code ([`KeyIssue`]) since codes were added,
+//! plain English strings before. Both are read; a plain string is shown as is.
 
 use crate::{now_ms, AppState};
-use sealpilot_kernel::exchange::{AdapterError, ExchangeAccount, KeyCheck};
+use sealpilot_kernel::exchange::{AdapterError, ExchangeAccount, KeyCheck, KeyIssue};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -94,7 +97,10 @@ pub enum Outcome {
     /// The exchange answered.
     Checked {
         state: KeyState,
+        /// In English, for older clients.
         problems: Vec<String>,
+        /// The same with their codes.
+        issues: Vec<KeyIssue>,
     },
     /// No answer; retry later. `error` is a kind (`network`, `rate_limited`, …), never a message.
     Unreachable { error: String },
@@ -141,24 +147,44 @@ fn transient_refusal(m: &str) -> Option<&'static str> {
     }
 }
 
+/// An adapter's problems with their codes; an adapter that gave only text gets them as plain problems.
+pub fn issues_of(c: &KeyCheck) -> Vec<KeyIssue> {
+    if c.issues.is_empty() {
+        c.problems.iter().map(KeyIssue::plain).collect()
+    } else {
+        c.issues.clone()
+    }
+}
+
+fn checked(state: KeyState, issues: Vec<KeyIssue>) -> Outcome {
+    Outcome::Checked {
+        state,
+        problems: issues.iter().map(|i| i.text.clone()).collect(),
+        issues,
+    }
+}
+
+/// The exchange rejected the key: its answer is the detail.
+fn rejected(m: &str) -> KeyIssue {
+    let m = short(m);
+    KeyIssue {
+        code: "rejected".into(),
+        venue: String::new(),
+        text: sealpilot_exchange::keyproblem::render("en", "", "rejected", Some(&m))
+            .unwrap_or_else(|| m.clone()),
+        detail: Some(m),
+    }
+}
+
 /// Sorts an adapter's answer into the three states, or no answer.
 pub fn classify(r: anyhow::Result<KeyCheck>) -> Outcome {
     match r {
-        Ok(c) if c.read_only => Outcome::Checked {
-            state: KeyState::Ok,
-            problems: Vec::new(),
-        },
-        Ok(c) => Outcome::Checked {
-            state: KeyState::Unsafe,
-            problems: c.problems,
-        },
+        Ok(c) if c.read_only => checked(KeyState::Ok, Vec::new()),
+        Ok(c) => checked(KeyState::Unsafe, issues_of(&c)),
         Err(e) => match e.downcast_ref::<AdapterError>() {
             Some(AdapterError::Refused(m)) => match transient_refusal(m) {
                 Some(kind) => Outcome::Unreachable { error: kind.into() },
-                None => Outcome::Checked {
-                    state: KeyState::Invalid,
-                    problems: vec![short(m)],
-                },
+                None => checked(KeyState::Invalid, vec![rejected(m)]),
             },
             Some(AdapterError::Network(_)) => Outcome::Unreachable {
                 error: "network".into(),
@@ -234,13 +260,12 @@ async fn check_locked(state: &Arc<AppState>, id: i64) -> anyhow::Result<Outcome>
     let now = now_ms();
     match &outcome {
         Outcome::Checked {
-            state: st,
-            problems,
+            state: st, issues, ..
         } => {
             sqlx::query("UPDATE accounts SET key_state = ?, key_checked_at = ?, key_problems = ?, key_error = NULL, key_error_at = NULL WHERE id = ?")
                 .bind(st.as_str())
                 .bind(now)
-                .bind(serde_json::to_string(problems)?)
+                .bind(serde_json::to_string(issues)?)
                 .bind(id)
                 .execute(&state.db)
                 .await?;
@@ -260,7 +285,7 @@ async fn check_locked(state: &Arc<AppState>, id: i64) -> anyhow::Result<Outcome>
                         .await?;
                 }
                 bad if alerted.as_deref() != Some(bad.as_str()) => {
-                    alert(state, &label, &exchange, *bad, problems).await;
+                    alert(state, &label, &exchange, *bad, issues).await;
                     sqlx::query("UPDATE accounts SET key_alerted = ? WHERE id = ?")
                         .bind(bad.as_str())
                         .bind(id)
@@ -284,19 +309,26 @@ async fn check_locked(state: &Arc<AppState>, id: i64) -> anyhow::Result<Outcome>
     Ok(outcome)
 }
 
-/// The alert text, in the owner's alert language.
+/// A problem in `lang`: its code translated, or its text for a code this version does not know.
+pub fn issue_text(lang: &str, i: &KeyIssue) -> String {
+    sealpilot_exchange::keyproblem::render(lang, &i.venue, &i.code, i.detail.as_deref())
+        .unwrap_or_else(|| i.text.clone())
+}
+
+/// The alert text, in the owner's alert language (problems included).
 pub fn message(
     lang: &str,
     label: &str,
     exchange: &str,
     st: KeyState,
-    problems: &[String],
+    problems: &[KeyIssue],
 ) -> String {
     let ex = exchange_name(exchange);
     let detail = if problems.is_empty() {
         String::new()
     } else {
-        format!("\n{}", problems.join("; "))
+        let texts: Vec<String> = problems.iter().map(|p| issue_text(lang, p)).collect();
+        format!("\n{}", texts.join(if lang == "zh" { "；" } else { "; " }))
     };
     match (lang, st) {
         ("zh", KeyState::Unsafe) => format!(
@@ -334,7 +366,7 @@ async fn alert(
     label: &str,
     exchange: &str,
     st: KeyState,
-    problems: &[String],
+    problems: &[KeyIssue],
 ) {
     let lang = crate::api::load_rules(state)
         .await
@@ -424,14 +456,28 @@ pub fn api_view(
     if checked_at.is_none() && error_at.is_none() && state == "ok" {
         return None;
     }
-    let problems: Vec<String> = problems
-        .and_then(|p| serde_json::from_str(p).ok())
-        .unwrap_or_default();
+    let issues = stored_issues(problems);
+    let problems: Vec<&str> = issues.iter().map(|i| i.text.as_str()).collect();
     Some(json!({
         "state": state,
         "checked_at": checked_at,
         "problems": problems,
+        "issues": issues,
         "error": error,
         "error_at": error_at,
     }))
+}
+
+/// The stored problems (`key_problems`): objects with codes, or plain strings from before codes existed.
+pub fn stored_issues(stored: Option<&str>) -> Vec<KeyIssue> {
+    let items: Vec<Value> = stored
+        .and_then(|p| serde_json::from_str(p).ok())
+        .unwrap_or_default();
+    items
+        .into_iter()
+        .filter_map(|v| match v {
+            Value::String(s) => Some(KeyIssue::plain(s)),
+            v => serde_json::from_value(v).ok(),
+        })
+        .collect()
 }

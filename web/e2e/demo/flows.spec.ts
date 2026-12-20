@@ -113,10 +113,28 @@ test.describe("Accounts", () => {
     await expect(banner).toContainText("Key gained trading permission");
     await expect(banner).toContainText("Binance futures");
     await expect(page.locator("main.page")).toContainText("enableFutures");
+    await expect(page.locator(".key-note li")).toHaveText("the key has more than read permission (enableFutures); turn those off");
     await open(page, "live", "?keycheck=unsafe");
     await expect(page.locator(".banner.key-unsafe")).toHaveCount(1);
     await page.locator(".banner.key-unsafe").getByRole("link", { name: "Open Accounts" }).click();
     await expect(page).toHaveURL(/#accounts$/);
+  });
+
+  test.describe("in Chinese", () => {
+    test.use({ lang: "zh" });
+    test("?keycheck=unsafe explains the key's problem in Chinese, with no English problem text", async ({ page }) => {
+      await open(page, "accounts", "?keycheck=unsafe");
+      await expect(page.locator(".banner.key-unsafe")).toHaveCount(1);
+      const problems = page.locator(".key-note li");
+      await expect(problems).toHaveCount(1);
+      await expect(problems).toHaveText("Key 拥有读取以外的权限（enableFutures）；请关闭这些权限");
+      // Only the exchange's own flag name stays in Latin letters: no English words around it.
+      const note = (await page.locator(".key-note").innerText()).replace(/enableFutures|Key|API/g, "");
+      expect(note).toMatch(/[\u4e00-\u9fff]/);
+      expect(note).not.toMatch(/[A-Za-z]{2,}/);
+      await expect(page.locator("main.page")).not.toContainText("the key has more than read permission");
+      await expect(page.locator("main.page")).not.toContainText("turn those off");
+    });
   });
 
   test("no banner while every key is read-only", async ({ page }) => {

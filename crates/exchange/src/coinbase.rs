@@ -17,7 +17,7 @@ use crate::candles::{window, Candles};
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
+use crate::{Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode, WsFrame};
 use base64::Engine;
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
@@ -134,13 +134,13 @@ pub fn coinbase_key_check(v: &Value) -> KeyCheck {
     let flag = |k: &str| v.get(k).and_then(Value::as_bool);
     let mut problems = Vec::new();
     if flag("can_view") != Some(true) {
-        problems.push("the key cannot view: give it the \"View\" permission".to_string());
+        problems.push(KeyProblem::new("coinbase", ProblemCode::CannotRead));
     }
     if flag("can_trade") != Some(false) {
-        problems.push("the key can trade: create a key with only \"View\"".into());
+        problems.push(KeyProblem::new("coinbase", ProblemCode::CanTrade));
     }
     if flag("can_transfer") != Some(false) {
-        problems.push("the key can transfer funds: create a key with only \"View\"".into());
+        problems.push(KeyProblem::new("coinbase", ProblemCode::CanTransfer));
     }
     KeyCheck {
         read_only: problems.is_empty(),

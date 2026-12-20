@@ -8,11 +8,11 @@ import { BusyLabel, useToast } from "@sealpilot/ui";
 import { AccountsSkeleton } from "./loading";
 import { HistoryProgress } from "./HistoryProgress";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
-import { api, errorText, type Account } from "./api";
+import { api, ApiError, errorText, type Account } from "./api";
 import { dateTime } from "./format";
-import { useT } from "./i18n";
+import { useLang, useT } from "./i18n";
 import { usePlugins } from "./plugins/host";
-import { KeyGlyph, UnsafeKeyBanners, keyState } from "./KeyCheck";
+import { KeyGlyph, KeyProblems, UnsafeKeyBanners, keyState, problemTexts } from "./KeyCheck";
 
 const SLOT = "accounts.exchange";
 /** The exchange a plugin's contribution is for: exchange.okx → okx. */
@@ -52,6 +52,7 @@ export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
 /** `expected`: how many accounts the shell already knows of, for the skeleton's size. */
 export function Accounts({ expected }: { expected?: number } = {}) {
   const t = useT();
+  const lang = useLang();
   const [list, setList] = useState<Account[]>([]);
   const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
   const [error, setError] = useState("");
@@ -92,7 +93,11 @@ export function Accounts({ expected }: { expected?: number } = {}) {
       toast.ok(t("tstAccountAdded"));
       await load();
     } catch (err) {
-      setError(errorText(err));
+      // A refused key: the reasons by code, in this language (older servers send only English details).
+      if (err instanceof ApiError && err.issues?.length) {
+        const m = t(form.exchange === "hyperliquid" ? "addAddrRefused" : "addKeyRefused");
+        setError(t("addRefusedWhy", { m, list: problemTexts(lang, { problems: [], issues: err.issues }).join(t("kpJoin")) }));
+      } else setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -203,13 +208,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
       {key !== "ok" && (
         <div className={`key-note key-note-${key}`}>
           {key === "invalid" && <p>{t("keyInvalidText")}</p>}
-          {kc && kc.problems.length > 0 && (
-            <ul>
-              {kc.problems.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          )}
+          {kc && <KeyProblems check={kc} />}
         </div>
       )}
       <div className="acct-stats">

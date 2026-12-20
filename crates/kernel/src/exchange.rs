@@ -33,13 +33,46 @@ pub struct ExchangeAccount {
     pub kind: String,
 }
 
+/// One reason a key is not acceptable, as a code the app translates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyIssue {
+    /// A stable code (`can_trade`, `extra_permissions`, …: `sealpilot_exchange::ProblemCode`). Empty when the
+    /// adapter gave only text (an adapter that predates codes, or a result stored before them).
+    #[serde(default)]
+    pub code: String,
+    /// The exchange (`okx`, `binance`, …) whose advice applies.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub venue: String,
+    /// The exchange's own words (flags, scopes, an answer), shown as is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// In English: logs, alerts, and the fallback for a code the reader does not know.
+    pub text: String,
+}
+
+impl KeyIssue {
+    /// A problem known only as text.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            code: String::new(),
+            venue: String::new(),
+            detail: None,
+            text: text.into(),
+        }
+    }
+}
+
 /// The result of checking a key before it is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyCheck {
     /// The key can read and can do nothing else.
     pub read_only: bool,
-    /// Why the key is not acceptable (empty when `read_only`).
+    /// Why the key is not acceptable (empty when `read_only`), in English.
     pub problems: Vec<String>,
+    /// The same problems with their codes, in the same order. An adapter may leave it empty: `problems` is then
+    /// shown as text.
+    #[serde(default)]
+    pub issues: Vec<KeyIssue>,
     pub account_kind: String,
     /// Bound to IP addresses on the exchange side; `None` when unknown.
     pub ip_restricted: Option<bool>,

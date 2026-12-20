@@ -264,6 +264,14 @@ async fn bitget_keys_that_can_trade_or_withdraw_are_refused() {
     assert!(!check.read_only);
     assert_eq!(check.account_kind, "bitget_uta");
     assert_eq!(check.problems.len(), 2, "{:?}", check.problems);
+    let codes: Vec<&str> = check.issues.iter().map(|i| i.code.as_str()).collect();
+    assert_eq!(codes, ["not_read_only", "can_withdraw"]);
+    assert!(check.issues.iter().all(|i| i.venue == "bitget"));
+    assert_eq!(check.issues[0].detail.as_deref(), Some("read-and-write"));
+    assert_eq!(
+        check.issues[1].text, check.problems[1],
+        "the text is the English fallback"
+    );
     assert_eq!(check.ip_restricted, Some(false));
 }
 
@@ -361,6 +369,9 @@ async fn deribit_keys_with_write_scopes_are_refused() {
         "{:?}",
         check.problems
     );
+    assert_eq!(check.issues[0].code, "extra_permissions");
+    assert_eq!(check.issues[0].venue, "deribit");
+    assert_eq!(check.issues[0].detail.as_deref(), Some("trade:read_write"));
     assert_eq!(check.account_kind, "deribit");
     let s = &tk.transport.sent_to("www.deribit.com")[0];
     assert!(s

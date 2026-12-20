@@ -24,8 +24,8 @@ use sealpilot_exchange::{
 };
 use sealpilot_kernel::exchange::{
     AccountView, AdapterError, Candles, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
-    ExchangeAdapter, HistFill, HistIncome, HistoryBatch, HistoryCursor, KeyCheck, OrderUpdate,
-    StreamEvent,
+    ExchangeAdapter, HistFill, HistIncome, HistoryBatch, HistoryCursor, KeyCheck, KeyIssue,
+    OrderUpdate, StreamEvent,
 };
 use sealpilot_kernel::{
     BoxFuture, Ctx, EgressRequest, Manifest, Plugin, Result, SecretPlacement, SecretRef, WsConn,
@@ -393,7 +393,17 @@ impl ExchangeAdapter for Adapter {
             .map_err(adapter_err)?;
         Ok(KeyCheck {
             read_only: c.read_only,
-            problems: c.problems,
+            problems: c.texts(),
+            issues: c
+                .problems
+                .iter()
+                .map(|p| KeyIssue {
+                    code: p.code.as_str().into(),
+                    venue: p.venue.into(),
+                    detail: p.detail.clone(),
+                    text: p.text(),
+                })
+                .collect(),
             account_kind: c.account_kind,
             ip_restricted: c.ip_restricted,
         })

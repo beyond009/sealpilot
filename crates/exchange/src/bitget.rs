@@ -14,7 +14,8 @@ use crate::history::{int, num, pause, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{frame_text, Event, OrderEvent, StreamError};
 use crate::{
-    encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame, PASSPHRASE,
+    encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
+    WsFrame, PASSPHRASE,
 };
 use base64::Engine;
 use sealpilot_core::live::{Order, Position, Stop};
@@ -131,14 +132,14 @@ pub fn bitget_classic_key_check(info: &Value) -> KeyCheck {
         .filter(|a| !CLASSIC_READ.contains(a))
         .collect();
     if !writable.is_empty() {
-        problems.push(format!(
-            "the key has more than read permission ({}); create a key with \"Read-only\" permissions",
-            writable.join(", ")
+        problems.push(KeyProblem::with(
+            "bitget",
+            ProblemCode::ExtraPermissions,
+            writable.join(", "),
         ));
     }
     if !auth.iter().any(|a| a == "cpor" || a == "coor") {
-        problems
-            .push("the key cannot read futures: give it read-only \"Futures\" permission".into());
+        problems.push(KeyProblem::new("bitget", ProblemCode::CannotReadFutures));
     }
     KeyCheck {
         read_only: problems.is_empty(),
@@ -163,17 +164,14 @@ pub fn bitget_uta_key_check(info: &Value) -> KeyCheck {
         .unwrap_or_default();
     let mut problems = Vec::new();
     if perm_type != "read-only" {
-        problems.push(format!(
-            "the key is not read-only ({}); create a key with \"Read-only\" permissions",
-            if perm_type.is_empty() {
-                "permission type unknown"
-            } else {
-                perm_type.as_str()
-            }
-        ));
+        problems.push(if perm_type.is_empty() {
+            KeyProblem::new("bitget", ProblemCode::NotReadOnly)
+        } else {
+            KeyProblem::with("bitget", ProblemCode::NotReadOnly, perm_type.as_str())
+        });
     }
     if perms.iter().any(|p| p == "withdraw") {
-        problems.push("the key can withdraw; turn withdrawals off".into());
+        problems.push(KeyProblem::new("bitget", ProblemCode::CanWithdraw));
     }
     KeyCheck {
         read_only: problems.is_empty(),

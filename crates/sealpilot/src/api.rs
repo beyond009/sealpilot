@@ -239,7 +239,8 @@ pub async fn store_account(
                         "only read-only keys are accepted"
                     },
                     json!(c.problems),
-                ),
+                )
+                .with_issues(json!(crate::keycheck::issues_of(&c))),
                 Err(e) => e,
             });
         }

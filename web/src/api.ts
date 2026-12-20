@@ -3,6 +3,8 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public details?: unknown,
+    /** Key-check problems with their codes (a refused new key), next to the English `details`. */
+    public issues?: KeyIssue[],
   ) {
     super(message);
   }
@@ -25,7 +27,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (!res.ok) {
     // The service worker's "no network" answer (pwa/sw.ts): changes are not possible until the server is back.
     if (res.status === 503 && data.offline === true) throw new OfflineError(typeof data.cached_at === "number" && data.cached_at > 0 ? data.cached_at : null);
-    throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data.details);
+    throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data.details, Array.isArray(data.issues) ? data.issues : undefined);
   }
   return data as T;
 }
@@ -71,12 +73,18 @@ export type KeyCheck = {
   state: KeyState;
   /** When the exchange last answered a check. */
   checked_at: number | null;
-  /** The exchange's reasons (permissions), for unsafe and invalid. */
+  /** The exchange's reasons (permissions), for unsafe and invalid, in English (older servers send only these). */
   problems: string[];
+  /** The same reasons with their codes, translated by the app (KeyCheck.tsx, issueText). */
+  issues?: KeyIssue[];
   /** The last check that got no answer: network, rate_limited, server_error, clock, restricted, timeout, … */
   error: string | null;
   error_at: number | null;
 };
+
+/** One key-check problem: a code the app translates, the venue whose advice applies, the exchange's own words
+ * (shown as is), and the English text, shown for a code this version does not know (or "" code: text only). */
+export type KeyIssue = { code: string; venue?: string; detail?: string | null; text: string };
 
 export type RuleSettings = {
   tz_offset_min: number;

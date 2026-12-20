@@ -13,7 +13,10 @@ use crate::candles::{window, Candles};
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
 use crate::stream::{Event, OrderEvent, StreamError};
-use crate::{encode_query, Client, ExchangeError, HttpRequest, KeyCheck, Keys, WsFrame};
+use crate::{
+    encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
+    WsFrame,
+};
 use base64::Engine;
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
@@ -117,22 +120,30 @@ pub fn kraken_key_check(v: &Value) -> KeyCheck {
     let mut problems = Vec::new();
     match general.as_str() {
         "READ_ONLY" => {}
-        "FULL_ACCESS" => problems.push(
-            "the key can trade (General API: Full Access); create a key with General API \"Read Only\"".to_string(),
-        ),
-        "NO_ACCESS" => problems.push("the key cannot read (General API: No Access); choose \"Read Only\"".into()),
-        other => problems.push(format!(
-            "Kraken did not report the key's General API access ({}); create a key with General API \"Read Only\"",
-            if other.is_empty() { "nothing" } else { other }
+        "FULL_ACCESS" => problems.push(KeyProblem::with(
+            "kraken",
+            ProblemCode::CanTrade,
+            "General API: Full Access",
+        )),
+        "NO_ACCESS" => problems.push(KeyProblem::with(
+            "kraken",
+            ProblemCode::CannotRead,
+            "General API: No Access",
+        )),
+        "" => problems.push(KeyProblem::new("kraken", ProblemCode::GeneralUnknown)),
+        other => problems.push(KeyProblem::with(
+            "kraken",
+            ProblemCode::GeneralUnknown,
+            other,
         )),
     }
     match transfer.as_str() {
         "NO_ACCESS" => {}
-        "" => problems.push(
-            "Kraken did not report the key's Withdrawal API access; create a key with Withdrawal API \"No Access\"".into(),
-        ),
-        other => problems.push(format!(
-            "the key can withdraw or transfer (Withdrawal API: {other}); set Withdrawal API to \"No Access\""
+        "" => problems.push(KeyProblem::new("kraken", ProblemCode::WithdrawalUnknown)),
+        other => problems.push(KeyProblem::with(
+            "kraken",
+            ProblemCode::CanWithdraw,
+            format!("Withdrawal API: {other}"),
         )),
     }
     let blocks = v
