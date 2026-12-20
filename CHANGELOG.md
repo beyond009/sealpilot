@@ -5,14 +5,29 @@ All notable changes to SealPilot are listed here. The format follows
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.2] - 2026-12-20
+
 ### Added
 
+- **Linux aarch64 binaries** in every release (`sealpilot-linux-aarch64`, built on a native arm64 runner);
+  `scripts/deploy.sh --release` picks the asset matching the server's `uname -m`.
 - **tastytrade accounts** (`exchange.tastytrade`, Beta), the first stock broker: US stock and ETF positions, stops,
   orders, account value and trade history, with an OAuth application that has only the `read` scope (refused if it
   can trade). The kernel mints and attaches the OAuth access token, so the plugin never sees the client secret, the
   refresh token or the token. Sandbox credentials work too. [Setup](docs/tastytrade.md).
 - The accounts API marks accounts that have no history to sync (`no_sync`), and the Live page shows accounts that have no private
   stream as read every minute.
+
+### Changed
+
+- **Kraken Futures live stream moved to Kraken's unified WebSocket** ahead of the legacy feed's shutdown on 2027-03-01.
+  The new stream needs a second Kraken key with "WebSocket interface" enabled; without it, accounts fall back to
+  polling every 60 s. Existing Kraken accounts must be re-added with the new key. Details in
+  [docs/kraken-websocket.md](docs/kraken-websocket.md).
+- End-to-end tests can run against a mock exchange (cargo feature `e2e-mock`, off by default; release builds and the
+  Docker image refuse to contain it).
 
 ### Security
 

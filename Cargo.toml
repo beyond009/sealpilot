@@ -4,7 +4,7 @@ members = ["crates/ai", "crates/ai-kit", "crates/core", "plugins/rules-core/engi
 exclude = ["crates/plugin-guest", "crates/wasm-host/guests", "crates/wasm-host/fuzz", "plugins-examples"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "AGPL-3.0-only"
 repository = "https://github.com/beyond009/sealpilot"
