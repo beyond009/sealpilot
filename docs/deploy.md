@@ -248,8 +248,9 @@ docker compose logs sealpilot | grep "setup token"
 
 Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the admin password.
 
-- The port is published on `127.0.0.1` only; reach it as described in [section 1](#1-first-install) (ssh tunnel,
-  reverse proxy with HTTPS), and set `SEALPILOT_SECURE_COOKIE=true` when it is served over HTTPS.
+- The port is published on `127.0.0.1` only; reach it any of the ways in
+  [Reaching the UI](#reaching-the-ui-do-you-need-a-domain) (no domain needed), and set
+  `SEALPILOT_SECURE_COOKIE=true` when it is served over HTTPS.
 - `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
   **Back up both, separately.**
 - `docker-compose.yml` sets `TZ`; change it to your own time zone.
