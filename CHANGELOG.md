@@ -7,6 +7,9 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Browser end-to-end tests** (Playwright, `web/e2e`, [docs/testing.md](docs/testing.md)): every page in both
+  languages and themes at desktop and phone width, the main flows, layout shift and visual baselines on the demo
+  build; first-run setup, settings, plugins and Market against the real server binary. CI runs them.
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.
@@ -85,6 +88,14 @@ All notable changes to SealPilot are listed here. The format follows
   (React, `@sealpilot/ui`, `@sealpilot/plugin-client`) come from the sandbox runtime and JSX uses the automatic
   runtime. The previous `esbuild --external` script left bare imports that a sandboxed frame cannot load.
 - CI builds tests without debug info.
+
+### Fixed
+
+- A new install with no exchange account can open Rules, Channels, Plugins and the other pages; it no longer sends
+  every page back to Accounts. Accounts still opens first on landing.
+- The trade and dashboard filters (account, search, rule) have accessible names.
+- The Market tab shows "the marketplace is not open yet" as a calm note, not a red load error; its folded cards lost
+  an empty band under their title.
 
 ### Before the plugin architecture
 
