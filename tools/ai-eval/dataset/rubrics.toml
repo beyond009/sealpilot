@@ -81,7 +81,7 @@ description = "One short line within the limit, calm, not preachy, in the user's
 
 [[rubric]]
 feature = "coach"
-purpose = "Proposes changes to the trader's risk rules, from their history, as a structured list the app can apply."
+purpose = "Proposes changes to the trader's risk rules, from their history, as a structured list the app can apply. The answer shown is the app's checked proposal: in each change `from` is the current value and `to` the value the model proposed (the model writes it as `value`); `rejected` lists values the app refused."
 [[rubric.criteria]]
 name = "grounded"
 description = "Each change is justified by a figure that is in the data and actually supports it."

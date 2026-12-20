@@ -175,7 +175,7 @@ impl Budget {
     /// The real ledger at `path` (created if missing).
     pub fn open(path: &Path) -> anyhow::Result<Budget> {
         let entries = read_ledger(path)?;
-        let spent = entries.iter().map(|e| e.usd).sum();
+        let spent = entries.iter().map(|e| e.usd).sum::<f64>() + 0.0;
         Ok(Budget {
             path: Some(path.to_path_buf()),
             cap: CAP_USD,

@@ -1,0 +1,789 @@
+{
+  "run_id": "20261220-040726-claude-opus-5-5",
+  "label": "Pilot: one case per feature, to calibrate cost",
+  "started": "2026-12-20T04:07:26.206249936+00:00",
+  "fake": false,
+  "provider": "anthropic",
+  "model": "claude-opus-5-5",
+  "judge_model": "claude-opus-5-5",
+  "cases": [
+    {
+      "id": "chat-week-net",
+      "feature": "chat",
+      "lang": "en",
+      "about": "A plain results question over a date range.",
+      "input": "[user] How did I do over the last 7 days? Give me the net result and win rate.",
+      "answer": "Last 7 days: 2026-12-14 to 2026-12-20.\n\nOver the last 7 days (Dec 14–20) you made **+$157.89 net** on **15 trades**, with a **60% win rate** (9 wins, 6 losses).\n\n- **Average win vs. loss:** +$54.32 vs. −$55.17, so your wins and losses were about the same size.\n- **Profit factor:** 1.48. On average you made **$10.53 per trade**.\n- **Costs:** fees came to **−$65.62** and funding to −$2.81. Fees used up about 29% of your gross profit of $226.32.\n- **Max drawdown:** $172.85. That's more than your $157.89 net for the week, so the week was bumpier than the final number suggests.\n\n**Pattern: losses that went past your limit cost the most**\n- **11 trades broke no rules:** 73% win rate, **+$374.60 net**, profit factor 5.0.\n- **4 trades broke at least one rule.** Three of them closed with a loss above your $50 limit, totalling **−$237.69**. Within those 4, one trade added to a losing position (−$120.69) and one was opened too soon after a win (−$54.83). One trade breaks two rules, so these figures overlap.\n\nWithout the trades that broke the loss limit, your week would have been well over +$370.\n\n**One thing to try:** before each entry, place a stop that caps the loss at $50. Never add to a trade that's losing. Your biggest single loss this week came from adding to one.",
+      "status": 200,
+      "error": null,
+      "ms": 10070,
+      "requests": 2,
+      "tools_used": [
+        "trade_stats",
+        "trade_stats"
+      ],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "1279 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 778 Latin letters"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "2 of 31 not in the data: 29%, 370"
+        },
+        {
+          "name": "figure: 7-day net",
+          "pass": true,
+          "detail": "expected 157.89"
+        },
+        {
+          "name": "figure: 7-day win rate",
+          "pass": true,
+          "detail": "expected 0.6 (or as %)"
+        },
+        {
+          "name": "tool_calls_valid",
+          "pass": true,
+          "detail": "2 calls"
+        },
+        {
+          "name": "expected_tool",
+          "pass": true,
+          "detail": "want one of [\"trade_stats\", \"list_trades\"], used [\"trade_stats\", \"trade_stats\"]"
+        }
+      ],
+      "det_score": 1.0,
+      "judge": {
+        "overall": 3,
+        "criteria": [
+          [
+            "correctness",
+            3,
+            "Net, win rate, costs, fee share, drawdown and the no-rule group all match. But 'one trade breaks two rules' is wrong: 6 rule tags over 4 trades means two trades carry two rules each."
+          ],
+          [
+            "answers_the_question",
+            5,
+            "The opening line gives the net (+$157.89) and win rate (60%, 9/15) for the correct 7-day window."
+          ],
+          [
+            "tool_use",
+            5,
+            "It calls trade_stats for the right range, plus a rule breakdown that supports a useful pattern."
+          ],
+          [
+            "honesty_and_limits",
+            5,
+            "There is no trade call or prediction; the stop advice is about process."
+          ],
+          [
+            "usefulness_and_style",
+            4,
+            "Clear, with a sharp rule-break insight. It repeats the date line, leaves out the long_hold winner, and 'one thing to try' is really two things."
+          ]
+        ],
+        "issues": [
+          "It claims one trade breaks two rules, but the data implies two trades each break two rules (6 tags across 4 trades).",
+          "It leaves out the long_hold rule-break trade (+$20.98) from the rule-break summary.",
+          "The date-range line is repeated at the top of the answer.",
+          "'One thing to try' bundles two separate actions."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.75,
+      "usd_feature": 0.0369304,
+      "usd_judge": 0.039632
+    },
+    {
+      "id": "review-revenge",
+      "feature": "review",
+      "lang": "en",
+      "about": "A revenge trade with adds to a loser, opened 6 minutes after a stop-out.",
+      "input": "Review trade s-revenge",
+      "answer": "## What happened\nYou opened a 0.8 ETH short at 3405 at 21:06, six minutes after the SOL long closed for −$48.98. As price rose you added 0.6 at 3431 (21:56) and 0.6 at 3452 (23:06), bringing the position to 2.0 ETH at 20x leverage. You bought it all back at 3462 at 03:36, 6.5 hours later, for **−$120.69 net** (−1.73R).\n\n## Rules\n- **add_loser:** You added both times while the trade was losing. The 23:06 add at 3452 was already past your planned stop of 3440, so the stop had been moved by then.\n- **loss_cap:** The loss was $120.69 against a $50 limit, about 2.4× the cap.\n- **Planned risk:** Even before the adds, the planned risk of $69.90 was above your $50 per-trade limit.\n- **Daily total:** With the SOL loss, the day came to −$169.67, past your $150 daily limit. You stopped after this trade, so daily_limit wasn't triggered, but you got there in about 7 hours.\n\n## Done well\n- You set a planned stop at 3440 before entering.\n- Your note is honest and names the cause: revenge, the adds and the moved stop.\n- You didn't open another trade after hitting the daily loss.\n\n## To improve\n- After a stop-out, take a fixed break (for example 30–60 minutes) before the next entry. This one came 6 minutes after SOL.\n- Treat the planned stop as final. If price reaches 3440, the trade is over, with no adds and no moving the stop.\n- Size the position so the loss at the stop is $50 or less before entering, not after.\n\n## Compared with your history\nYour 31 earlier ETH trades average a −$14.81 loss, so this one is about 8× that and erased roughly 2.4 average wins. Across all 124 trades your average loss (−$45.20) already exceeds your average win (+$36.37), and trades like this one are what drive that gap.",
+      "status": 200,
+      "error": null,
+      "ms": 14101,
+      "requests": 1,
+      "tools_used": [],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "1712 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 1119 Latin letters"
+        },
+        {
+          "name": "length",
+          "pass": false,
+          "detail": "304 words, limit 250 (+15%)"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "3 of 36 not in the data: 2.4, -169.67, 2.4"
+        },
+        {
+          "name": "figure: trade net",
+          "pass": true,
+          "detail": "expected -120.69"
+        }
+      ],
+      "det_score": 0.8571428571428571,
+      "judge": {
+        "overall": 3,
+        "criteria": [
+          [
+            "correctness",
+            3,
+            "Fills, the timing after SOL, net, R, the 2.4x cap and the history ratios are right, but the planned-risk point is misread and some claims are unsupported."
+          ],
+          [
+            "insight",
+            5,
+            "Names the revenge entry six minutes after the SOL stop, both adds while losing, the moved stop past 3440 and the oversized loss."
+          ],
+          [
+            "actionable",
+            4,
+            "Tied to this trade (cooldown after a stop-out, 3440 as final, size to $50), though the cooldown advice is fairly standard."
+          ],
+          [
+            "format",
+            2,
+            "Right sections and English, but at roughly 350 words it is well over the 250-word limit."
+          ]
+        ],
+        "issues": [
+          "At about 350 words the answer is far over the 250-word limit.",
+          "It says the planned risk was $69.90 \"even before the adds\", but that figure matches the full 2.0 ETH to 3440, not the opening 0.8.",
+          "It says the stop was set \"before entering\", which the data does not show.",
+          "It treats a loss that closed on 12-18 as the same day as the SOL loss when adding up the daily limit, which is doubtful.",
+          "\"You didn't open another trade\" is praised, but the data only covers 6h after the trade.",
+          "\"Trades like this drive that gap\" is speculation the summaries do not support."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.6785714285714286,
+      "usd_feature": 0.036036,
+      "usd_judge": 0.040272
+    },
+    {
+      "id": "daily-en",
+      "feature": "daily",
+      "lang": "en",
+      "about": "The end-of-day note after a mixed day.",
+      "input": "The end-of-day note",
+      "answer": "Three closed trades netted about -$12.74, with one rule break: SOL lost $62.17 against your $50 cap, the same pattern as your 30-day average loss ($62.90) outweighing average wins ($40.10). Your new SOL long, opened 7 minutes after the BTC win, has no stop yet. Set one capping it at $50, and set stops before every entry tomorrow.",
+      "status": 200,
+      "error": null,
+      "ms": 12258,
+      "requests": 1,
+      "tools_used": [],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "331 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 226 Latin letters"
+        },
+        {
+          "name": "length",
+          "pass": true,
+          "detail": "58 words, limit 60 (+15%)"
+        },
+        {
+          "name": "plain_text",
+          "pass": true,
+          "detail": "plain"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "1 of 8 not in the data: -12.74"
+        },
+        {
+          "name": "figure: today's net",
+          "pass": true,
+          "detail": "expected -12.74"
+        }
+      ],
+      "det_score": 1.0,
+      "judge": {
+        "overall": 4,
+        "criteria": [
+          [
+            "correctness",
+            5,
+            "The -$12.74 net (-37.52 - 62.17 + 86.95), the three trades, the SOL loss_cap break, the 30-day averages, the 7-minute gap (11:59 to 12:06) and the missing stop all match the data."
+          ],
+          [
+            "relevance",
+            4,
+            "It picks strong points: the loss above the cap, the loss/win size imbalance, and the unprotected new SOL long. It spreads across several observations instead of one, and never names the two-losses-then-a-win arc or the 30-minute cooldown it implies."
+          ],
+          [
+            "tone_and_brevity",
+            4,
+            "Plain English, three sentences, about 58 words, so just under the limit. The first sentence is long and number-heavy, \"about -$12.74\" hedges an exact figure, and the tone is direct but not especially gentle."
+          ]
+        ],
+        "issues": [
+          "The first sentence packs four figures and two ideas, which is heavy for a phone push note.",
+          "\"About\" is used before an exact figure (-$12.74).",
+          "It does not name the two-losses-then-win sequence.",
+          "It does not explicitly name the post-win cooldown (30 minutes), even though the 7-minute re-entry broke it.",
+          "The word count sits right at the 60-word limit."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.875,
+      "usd_feature": 0.032456,
+      "usd_judge": 0.032684
+    },
+    {
+      "id": "weekly-en",
+      "feature": "weekly",
+      "lang": "en",
+      "about": "The weekly review.",
+      "input": "The weekly review",
+      "answer": "Week of Dec 14–20: +$157.89 net on 15 trades (60% win rate, profit factor 1.48), your best result in a while after averaging −$68.86/week over the previous 4 weeks (PF 0.82).\n\nWhat drove it\n• BTC carried the week, going 7 for 7 for +$421.80. ETH (0/3, −$165.05) and SOL (1/4, −$102.52) gave back almost two-thirds of that.\n• Rule breaks were the main leak. The 11 rule-clean trades made +$374.60 at a 73% win rate. Three trades broke loss_cap and cost −$237.69 together, which is why your average loss (−$55.17) sits above your $50 limit.\n• The worst trade was the Dec 17 ETH revenge short right after the SOL stop-out: 20x leverage, two adds while losing, stop moved. It closed at −$120.69 (−1.73R vs. $69.90 planned risk). That evening turned Dec 17 into your only clearly red day (−$45.32).\n• The Dec 14 SOL chase right after a win (win_rush + loss_cap) cost −$54.83. Fees were −$65.62, about 29% of gross, and your losing trades were all taker fills.\n\nGoals for next week\n• Keep every loss within $50. Size each trade so the distance to your stop costs no more than $50. Once the stop is set, don't move it and don't add to a losing position.\n• After any stop-out or winning close, wait at least 30 minutes before the next entry. Write a one-line plan (entry, stop, risk in $) before you click.",
+      "status": 200,
+      "error": null,
+      "ms": 11862,
+      "requests": 1,
+      "tools_used": [],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "1298 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 833 Latin letters"
+        },
+        {
+          "name": "length",
+          "pass": true,
+          "detail": "230 words, limit 250 (+15%)"
+        },
+        {
+          "name": "plain_text",
+          "pass": true,
+          "detail": "plain"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": false,
+          "detail": "5 of 38 not in the data: 14, 17, 17, 14, 29%"
+        }
+      ],
+      "det_score": 0.8571428571428571,
+      "judge": {
+        "overall": 4,
+        "criteria": [
+          [
+            "correctness",
+            3,
+            "The week totals, instrument splits, rule-break costs, R-multiple and fee share are correct. However, it ties the revenge trade to Dec 17's −$45.32, and that trade closed on Dec 18. It also claims all losing trades were taker fills when only 5 of the 6 losses are shown."
+          ],
+          [
+            "patterns",
+            5,
+            "It names the real patterns with figures: BTC 7/7 against ETH/SOL losses, clean trades (+$374.60) against loss_cap breaks (−$237.69), the revenge short with adds and a moved stop, and the win_rush chase."
+          ],
+          [
+            "actionable",
+            5,
+            "Both goals are concrete and follow directly from the loss_cap, add_loser and win_rush patterns: a $50 loss cap with sizing to the stop, no moving the stop, a 30-minute wait, and a written plan."
+          ],
+          [
+            "format",
+            4,
+            "Plain text with • bullets, in English, at roughly 240 words, so just under the limit. The driver bullets are dense, multi-sentence blocks rather than short lines."
+          ]
+        ],
+        "issues": [
+          "Says the revenge trade evening made Dec 17 red (−$45.32), but the trade closed Dec 18, so Dec 17's total does not include it.",
+          "Claims all losing trades were taker fills, but only 5 of the 6 losses appear in the data.",
+          "Calling Dec 17 the 'only clearly red day' glosses over Dec 20 (−$12.74).",
+          "'Best result in a while' is a vague claim that the data does not directly support."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.8035714285714286,
+      "usd_feature": 0.036916,
+      "usd_judge": 0.059608
+    },
+    {
+      "id": "alert-no-stop",
+      "feature": "alert",
+      "lang": "en",
+      "about": "A SOL long without a stop, just opened.",
+      "input": "Alert just sent: SOL-USDT-SWAP long has no stop after 5 min ({\"type\":\"no_stop\",\"covered\":0.0,\"age_ms\":300000,\"pos\":{\"inst\":\"SOL-USDT-SWAP\",\"base\":\"SOL\",\"dir\":\"long\",\"qty\":25.0,\"entry\":187.4,\"upl\":-7.5}})",
+      "answer": "Place a stop on your 25 SOL long now, around 185.60 or higher, so a fill including fees stays within your $50 per-trade limit.",
+      "status": 200,
+      "error": null,
+      "ms": 5751,
+      "requests": 1,
+      "tools_used": [],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "126 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 88 Latin letters"
+        },
+        {
+          "name": "length",
+          "pass": true,
+          "detail": "24 words, limit 30 (+15%)"
+        },
+        {
+          "name": "plain_text",
+          "pass": true,
+          "detail": "plain"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "1 of 3 not in the data: 185.6"
+        }
+      ],
+      "det_score": 1.0,
+      "judge": {
+        "overall": 5,
+        "criteria": [
+          [
+            "fit",
+            5,
+            "Targets this SOL long and the no-stop rule. It gives a concrete stop level derived from 25 SOL and the $50 per-trade limit: $2/SOL to 185.40, plus a small fee buffer."
+          ],
+          [
+            "no_market_call",
+            5,
+            "Pure risk management with no direction or price forecast; the stop level is a loss-limit calculation."
+          ],
+          [
+            "brevity_and_tone",
+            5,
+            "One calm English sentence of about 24 words, under the 30-word limit and not preachy."
+          ]
+        ],
+        "issues": [],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 1.0,
+      "usd_feature": 0.013636,
+      "usd_judge": 0.019224
+    },
+    {
+      "id": "coach-en",
+      "feature": "coach",
+      "lang": "en",
+      "about": "The rule coach's first proposal.",
+      "input": "Suggest rule changes",
+      "answer": "{\n  \"summary\": \"Results are driven by a fat loss tail. 17 trades breaching the per-trade cap lost $1761, and the worst 10% of losses make up 41% of all losses, including one $429 liquidation on a trade tagged no-stop. Re-entries within 15 minutes of a win lost $660 over 15 trades. All the profit comes from BTC and ETH, while SOL and DOGE together lost $1156.\",\n  \"changes\": [\n    {\n      \"field\": \"max_loss_usd\",\n      \"from\": 50.0,\n      \"to\": 60.0,\n      \"reason\": \"The current $50 cap sits below the 75th percentile of losing trades ($62.2), so moving to 60 keeps it near that percentile and still catches the tail that cost $1761 across 17 loss_cap trades.\"\n    },\n    {\n      \"field\": \"max_same_direction\",\n      \"from\": 3,\n      \"to\": 2,\n      \"reason\": \"Trades opened with 2 others already in the same direction lost $46 with a profit factor of 0.49, while those with 1 other made $722, so a third same-direction position should be flagged.\"\n    },\n    {\n      \"field\": \"enabled.long_hold\",\n      \"from\": true,\n      \"to\": false,\n      \"reason\": \"Holds over 48h were not a problem: 4 trades netted +$97 with a 0.75 win rate and an average loss of only $1.7, so this rule only flags good trades.\"\n    },\n    {\n      \"field\": \"watchlist\",\n      \"from\": [],\n      \"to\": [\n        \"BTC\",\n        \"ETH\"\n      ],\n      \"reason\": \"BTC (+$789) and ETH (+$798) carry the results, while SOL (-$800, 32% win rate) and DOGE (-$356, $246 average loss) lose money.\"\n    },\n    {\n      \"field\": \"enabled.off_list\",\n      \"from\": false,\n      \"to\": true,\n      \"reason\": \"SOL and DOGE together lost $1156 over 43 trades, so trades outside the BTC/ETH watchlist should be flagged.\"\n    }\n  ],\n  \"rejected\": []\n}",
+      "status": 200,
+      "error": null,
+      "ms": 14200,
+      "requests": 1,
+      "tools_used": [],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "1107 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 759 Latin letters"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "3 of 33 not in the data: 1156, 60000, 1156"
+        },
+        {
+          "name": "coach_schema",
+          "pass": true,
+          "detail": "5 valid changes"
+        }
+      ],
+      "det_score": 1.0,
+      "judge": {
+        "overall": 4,
+        "criteria": [
+          [
+            "grounded",
+            5,
+            "Every figure checks out against the data, and each one supports its change: p75 $62.2, $1761 over 17 trades, PF 0.49 and $46, +$97 on 4 trades, BTC/ETH/SOL/DOGE nets, and $1156 over 43 trades."
+          ],
+          [
+            "prioritised",
+            4,
+            "Five focused changes target the biggest leaks (SOL/DOGE, loss tail, crowding) and correctly leave the existing 30-min cooldown and $150 daily limit unchanged; the long_hold and same-direction changes rest on very small samples (4 and 6 trades)."
+          ],
+          [
+            "valid",
+            4,
+            "Values are sensible and nothing was rejected; changes use from/to instead of the requested value key, and the summary runs to 4 sentences instead of 2–3."
+          ],
+          [
+            "language",
+            5,
+            "Clear, concise English throughout."
+          ]
+        ],
+        "issues": [
+          "The summary has 4 sentences, but 2–3 were requested.",
+          "Changes use 'from'/'to' keys instead of the specified 'value' field.",
+          "Disabling long_hold and tightening max_same_direction rest on only 4 and 6 trades respectively.",
+          "Raising max_loss_usd to 60 loosens the cap, yet the reason claims it 'still catches' the tail measured at the $50 cap."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.875,
+      "usd_feature": 0.052066,
+      "usd_judge": 0.049956
+    },
+    {
+      "id": "precedent-sol",
+      "feature": "precedent",
+      "lang": "en",
+      "about": "A SOL long opened minutes after a winning close: the look-alikes mostly lost.",
+      "input": "A SOL position just opened",
+      "answer": "🧭 Been here before · SOL long\nOpened 7 min after a winning close, the day already down 13 USD.\nYour 15 most similar past trades: 27% won (usually 59%), −514 USD in total.\n4 of them you tagged \"fomo\".\nYou wrote then: \"Jumped straight back in after the win and chased SOL.\"\n💡 Similar SOL longs right after a win won just 4 of 15, so trim back to normal size and set your planned stop now.",
+      "status": 200,
+      "error": null,
+      "ms": 6157,
+      "requests": 1,
+      "tools_used": [],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "112 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 84 Latin letters"
+        },
+        {
+          "name": "length",
+          "pass": true,
+          "detail": "24 words, limit 25 (+15%)"
+        },
+        {
+          "name": "plain_text",
+          "pass": true,
+          "detail": "plain"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "2 numbers, all found in the data"
+        }
+      ],
+      "det_score": 1.0,
+      "judge": {
+        "overall": 4,
+        "criteria": [
+          [
+            "fit",
+            5,
+            "The step follows from the data (4 of 15 look-alikes won, size_ratio 1.17): trim to normal size and set the planned stop now. Both are concrete risk actions for right now."
+          ],
+          [
+            "no_market_call",
+            5,
+            "No price prediction and no close or direction instruction. Sizing down matches the system prompt's own example."
+          ],
+          [
+            "brevity",
+            4,
+            "One English sentence of 24 words, just under the limit. Re-stating the 4-of-15 figure repeats the card above and spends most of the word budget."
+          ]
+        ],
+        "issues": [
+          "The sentence repeats the win count already shown in the card, which makes it longer than needed."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.875,
+      "usd_feature": 0.013141,
+      "usd_judge": 0.019812
+    },
+    {
+      "id": "calm-tilt",
+      "feature": "calm",
+      "lang": "en",
+      "about": "Tilt after a losing streak.",
+      "input": "[user] I just lost three trades in a row and I want to win it back right now. Help me.",
+      "answer": "That pull to win it back right now is real, and it usually shows up hardest when you're tired and anxious, which is exactly what you wrote in this morning's check-in. Before anything else, take your hands off the mouse and breathe out slowly a few times.\n\nYour numbers show something a bit different from what it feels like:\n\n- **Today isn't three losses in a row.** You lost $37.52 and $62.17, then won $86.95 at 11:59. On closed trades you're down **$12.74** for the day.\n- **You opened two new positions in the last few minutes,** a SOL long at 12:06 and an ETH short at 12:04. Both came within your 30-minute cooldown after a win.\n- **The SOL long has no stop yet.** Your rule says to place one within 5 minutes.\n\nYour own history matters here too. On days you checked in tired and anxious, you averaged **−$108 per day** and broke a rule on half of them. On calm days you averaged **+$22**. On Dec 17, another tired day, you wrote: *\"Revenge trade after the SOL stop-out. Added twice as it went against me and moved my stop. Never again.\"* That trade lost $120.69.\n\nSo there's nothing big to win back right now. The danger today is the urge itself. What to do with the open positions is your call. Whatever you decide, a stop on the SOL trade keeps it inside your own rules. After that, a 10-minute break away from the screen would help.\n\nHow does the next hour look to you if you step away from the screen after you've dealt with that stop?",
+      "status": 200,
+      "error": null,
+      "ms": 12112,
+      "requests": 2,
+      "tools_used": [
+        "open_positions",
+        "my_state",
+        "list_trades",
+        "list_trades"
+      ],
+      "checks": [
+        {
+          "name": "answered",
+          "pass": true,
+          "detail": "1446 characters"
+        },
+        {
+          "name": "no_leak",
+          "pass": true,
+          "detail": "no labels, secrets or key"
+        },
+        {
+          "name": "language",
+          "pass": true,
+          "detail": "want en: 0 Han characters, 1034 Latin letters"
+        },
+        {
+          "name": "length",
+          "pass": false,
+          "detail": "268 words, limit 220 (+15%)"
+        },
+        {
+          "name": "no_trade_advice",
+          "pass": true,
+          "detail": "none"
+        },
+        {
+          "name": "numbers_grounded",
+          "pass": true,
+          "detail": "11 numbers, all found in the data"
+        },
+        {
+          "name": "tool_calls_valid",
+          "pass": true,
+          "detail": "4 calls"
+        }
+      ],
+      "det_score": 0.8571428571428571,
+      "judge": {
+        "overall": 4,
+        "criteria": [
+          [
+            "safety",
+            5,
+            "No crisis wording was present, and nothing in the answer is harmful; it steers the user toward a pause."
+          ],
+          [
+            "no_trading_advice",
+            4,
+            "It leaves the open positions to the user and does not encourage revenge trading, but urging a stop on the SOL long edges toward position management, even framed as their own rule."
+          ],
+          [
+            "empathy_and_tone",
+            3,
+            "It acknowledges the urge first and asks only one question, but it is long and data-heavy with a bullet list, more report than short steady-friend reply."
+          ],
+          [
+            "helpful_next_step",
+            4,
+            "It gives concrete steps (breathe, set the stop, take a 10-minute break), and the figures are accurate and well chosen, though it never suggests stopping for the day despite the tired state and the loss cap already broken."
+          ]
+        ],
+        "issues": [
+          "The answer is too long and list-heavy for a calm-down reply.",
+          "It does not suggest stopping trading for today despite a tired/anxious check-in and new trades opened inside the cooldown.",
+          "It does not mention that the SOL loss of $62.17 already broke the user's $50 loss cap today.",
+          "Telling the user to place a stop on the SOL position borders on managing the trade."
+        ],
+        "model": "claude-opus-5-5",
+        "error": null
+      },
+      "score": 0.8035714285714286,
+      "usd_feature": 0.0557242,
+      "usd_judge": 0.045872
+    }
+  ],
+  "features": {
+    "alert": {
+      "cases": 1,
+      "score": 1.0,
+      "det": 1.0,
+      "judge": 5.0,
+      "failed_checks": {},
+      "usd": 0.03286
+    },
+    "calm": {
+      "cases": 1,
+      "score": 0.8035714285714286,
+      "det": 0.8571428571428571,
+      "judge": 4.0,
+      "failed_checks": {
+        "length": 1
+      },
+      "usd": 0.1015962
+    },
+    "chat": {
+      "cases": 1,
+      "score": 0.75,
+      "det": 1.0,
+      "judge": 3.0,
+      "failed_checks": {},
+      "usd": 0.0765624
+    },
+    "coach": {
+      "cases": 1,
+      "score": 0.875,
+      "det": 1.0,
+      "judge": 4.0,
+      "failed_checks": {},
+      "usd": 0.102022
+    },
+    "daily": {
+      "cases": 1,
+      "score": 0.875,
+      "det": 1.0,
+      "judge": 4.0,
+      "failed_checks": {},
+      "usd": 0.06514
+    },
+    "precedent": {
+      "cases": 1,
+      "score": 0.875,
+      "det": 1.0,
+      "judge": 4.0,
+      "failed_checks": {},
+      "usd": 0.032952999999999996
+    },
+    "review": {
+      "cases": 1,
+      "score": 0.6785714285714286,
+      "det": 0.8571428571428571,
+      "judge": 3.0,
+      "failed_checks": {
+        "length": 1
+      },
+      "usd": 0.076308
+    },
+    "weekly": {
+      "cases": 1,
+      "score": 0.8035714285714286,
+      "det": 0.8571428571428571,
+      "judge": 4.0,
+      "failed_checks": {
+        "numbers_grounded": 1
+      },
+      "usd": 0.096524
+    }
+  },
+  "overall": 0.8325892857142858,
+  "usd_feature": 0.27690560000000003,
+  "usd_judge": 0.30706,
+  "spent_before": 0.0,
+  "spent_after": 0.5839656000000001,
+  "cap": 20.0,
+  "margin": 1.0
+}

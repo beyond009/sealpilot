@@ -45,7 +45,7 @@ pub struct Input<'a> {
 
 static DATES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}:\d{2}(:\d{2})?|\d{1,2}月\d{1,2}日|\d{1,2}[月日号点]|UTC[+-]\d+(:\d{2})?|\d{4}年",
+        r"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(\s*[-–]\s*\d{1,2})?\b|\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/]\d{1,2}\b|\d{1,2}:\d{2}(:\d{2})?|\d{1,2}月\d{1,2}日|\d{1,2}[月日号点]|UTC[+-]\d+(:\d{2})?|\d{4}年",
     )
     .expect("re")
 });
@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn reads_numbers_as_written() {
-        let n = numbers("Net -1,234.5 USD on 2026-12-20 at 14:30, win rate 43.3%, about 1.2k, 共 3 笔，12月20日");
+        let n = numbers("Net -1,234.5 USD on 2026-12-20 at 14:30 (Dec 14–20), win rate 43.3%, about 1.2k, 共 3 笔，12月20日");
         let vals: Vec<f64> = n.iter().map(|x| x.v).collect();
         assert_eq!(vals, vec![-1234.5, 43.3, 1200.0, 3.0]);
         assert!(n[1].percent);
