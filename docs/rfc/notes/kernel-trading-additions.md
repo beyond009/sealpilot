@@ -44,8 +44,8 @@ so values convert through JSON.
 ## `write:trades` and `TradeWriter`
 
 - New write object `trades` (risk High). `Manifest::check_trust` refuses any manifest that asks for it unless
-  the plugin is official **and** its id is in `TRADE_WRITERS` (= `["sync.history"]`). `sync.` (and `trial.`,
-  `bench.`) are now reserved id prefixes.
+  the plugin is official **and** its id is in `TRADE_WRITERS` (= `["sync.history", "import.csv"]`). `sync.`
+  (and `trial.`, `bench.`, `import.`, `export.`) are reserved id prefixes.
 - `KernelConfig::trade_writer: Option<Arc<dyn TradeWriter>>`, implemented by the app over `fills`, `income`,
   `trips`, `history_jobs` and the account's sync columns. Methods: `cursor`, `insert_fills` (returns the new
   ones, so `fill@1` is emitted for new fills only, with real fees), `insert_income`, `fills`, `income`,
@@ -53,7 +53,15 @@ so values convert through JSON.
   survive), `set_income_cursor`, `set_sync_status`, and the Binance file jobs `jobs` / `find_job` /
   `add_job` / `set_job`. No SQL. (`history_jobs` stays in place behind this facade rather than as an adopted
   table: adopted tables are read-only to plugins.)
+- File imports (`import.csv`): `add_manual_account(exchange, label)` makes an account of kind `MANUAL_KIND`
+  (`"manual"`: no key, never key-checked or synced); `insert_import(account, import, fills, income)` stores rows
+  tagged with the import's id (columns `fills.import_id` / `income.import_id`, migration 0018) and returns what
+  was new; `delete_import(account, import)` deletes exactly those rows (undo). The app implements all three; the
+  trait's defaults answer `Unavailable`.
 - Plugins call `ctx.trade_writer()` (`TradeWrites`): every call checks `write:trades` and is audited.
+- `TradeStore::income(q)` (read, `read:trades`): funding, liquidation fees and other income rows as
+  `IncomeRecord`, narrowed and capped like `fills`; used by `export.reports` so a fills export carries funding and
+  imports back to the same figures.
 - `testing::test_kernel().trade_writer(..)` and `.egress(..)` (a custom `EgressTransport`, e.g. a recorded
   exchange, behind the real checks).
 

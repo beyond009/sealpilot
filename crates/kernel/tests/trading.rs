@@ -199,6 +199,13 @@ fn write_trades_is_for_the_official_history_sync_only() {
     let toml = |id: &str| manifest_toml(id, "[permissions]\nwrite = [\"trades\"]");
     let sync = Manifest::parse(&toml("sync.history")).unwrap();
     assert!(sync.check_trust(Trust::Official).is_ok());
+    // The official file import is the only other writer.
+    let import = Manifest::parse(&toml("import.csv")).unwrap();
+    assert!(import.check_trust(Trust::Official).is_ok());
+    assert!(Manifest::parse(&toml("export.reports"))
+        .unwrap()
+        .check_trust(Trust::Official)
+        .is_err());
     let other = Manifest::parse(&toml("sealpilot.importer")).unwrap();
     assert!(other.check_trust(Trust::Official).is_err());
     let mut dev = toml("acme.history");
@@ -207,10 +214,12 @@ fn write_trades_is_for_the_official_history_sync_only() {
         assert!(m.check_trust(Trust::Developer).is_err());
         assert!(m.check_trust(Trust::Reviewed).is_err());
     }
-    // The prefix is reserved too.
-    let fake = Manifest::parse(&manifest_toml("sync.history", "").replace("builtin", "wasm"));
-    if let Ok(m) = fake {
-        assert!(m.check_trust(Trust::Developer).is_err());
+    // The prefixes are reserved too.
+    for id in ["sync.history", "import.csv", "export.mine"] {
+        let fake = Manifest::parse(&manifest_toml(id, "").replace("builtin", "wasm"));
+        if let Ok(m) = fake {
+            assert!(m.check_trust(Trust::Developer).is_err(), "{id}");
+        }
     }
 }
 

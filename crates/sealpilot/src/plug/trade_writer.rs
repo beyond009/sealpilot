@@ -1,5 +1,5 @@
 //! The kernel's `TradeWriter` over the app's `fills`, `income`, `trips`, `history_jobs` and the accounts' sync
-//! columns. Only `sync.history` (`write:trades`) reaches it.
+//! columns. Only `sync.history` and `import.csv` (`write:trades`) reach it.
 
 use async_trait::async_trait;
 use sealpilot_kernel::events::Side;
@@ -10,7 +10,12 @@ use sqlx::SqlitePool;
 
 pub struct AppTradeWriter {
     pub db: SqlitePool,
+    /// Refreshed when an import adds an account, so its label is masked like every other.
+    pub labels: std::sync::Arc<super::AppLabels>,
 }
+
+/// Longest label of an account made for imported history.
+const MAX_LABEL_CHARS: usize = 60;
 
 fn side(s: &str) -> Side {
     if s == "sell" {
@@ -83,6 +88,76 @@ fn job(
 const JOB_COLS: &str =
     "id, account_id, kind, start_ms, end_ms, download_id, status, rows, message, requested_at";
 
+type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
+
+/// Inserts fills that are not stored yet (same instrument and trade id), marking them with `import` if given.
+async fn put_fills(
+    tx: &mut Tx<'_>,
+    account: i64,
+    import: Option<i64>,
+    fills: &[HistFill],
+) -> Result<Vec<HistFill>> {
+    let mut new = Vec::new();
+    for f in fills {
+        if f.trade_id.is_empty() || f.inst.is_empty() {
+            continue;
+        }
+        let n = sqlx::query(
+            "INSERT OR IGNORE INTO fills (account_id, inst, trade_id, ts, side, pos_side, px, qty, fee, realized, maker, order_id, import_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(account)
+        .bind(&f.inst)
+        .bind(&f.trade_id)
+        .bind(f.ts)
+        .bind(if f.side == Side::Buy { "buy" } else { "sell" })
+        .bind(match f.pos_side {
+            PosSide::Both => "both",
+            PosSide::Long => "long",
+            PosSide::Short => "short",
+        })
+        .bind(f.px)
+        .bind(f.qty)
+        .bind(f.fee)
+        .bind(f.realized)
+        .bind(f.maker)
+        .bind(&f.order_id)
+        .bind(import)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+        if n > 0 {
+            new.push(f.clone());
+        }
+    }
+    Ok(new)
+}
+
+/// Inserts income rows that are not stored yet, marking them with `import` if given.
+async fn put_income(
+    tx: &mut Tx<'_>,
+    account: i64,
+    import: Option<i64>,
+    rows: &[HistIncome],
+) -> Result<usize> {
+    let mut n = 0;
+    for i in rows {
+        n += sqlx::query("INSERT OR IGNORE INTO income (account_id, ts, ts_sec, kind, inst, amount, tx_id, import_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(account)
+            .bind(i.ts)
+            .bind(i.ts.div_euclid(1000))
+            .bind(kind_text(i.kind))
+            .bind(&i.inst)
+            .bind(i.amount)
+            .bind(&i.tx_id)
+            .bind(import)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected() as usize;
+    }
+    Ok(n)
+}
+
 #[async_trait]
 impl TradeWriter for AppTradeWriter {
     async fn cursor(&self, account: i64, source: &str) -> Result<HistoryCursor> {
@@ -128,60 +203,75 @@ impl TradeWriter for AppTradeWriter {
 
     async fn insert_fills(&self, account: i64, fills: &[HistFill]) -> Result<Vec<HistFill>> {
         let mut tx = self.db.begin().await?;
-        let mut new = Vec::new();
-        for f in fills {
-            if f.trade_id.is_empty() || f.inst.is_empty() {
-                continue;
-            }
-            let n = sqlx::query(
-                "INSERT OR IGNORE INTO fills (account_id, inst, trade_id, ts, side, pos_side, px, qty, fee, realized, maker, order_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(account)
-            .bind(&f.inst)
-            .bind(&f.trade_id)
-            .bind(f.ts)
-            .bind(if f.side == Side::Buy { "buy" } else { "sell" })
-            .bind(match f.pos_side {
-                PosSide::Both => "both",
-                PosSide::Long => "long",
-                PosSide::Short => "short",
-            })
-            .bind(f.px)
-            .bind(f.qty)
-            .bind(f.fee)
-            .bind(f.realized)
-            .bind(f.maker)
-            .bind(&f.order_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            if n > 0 {
-                new.push(f.clone());
-            }
-        }
+        let new = put_fills(&mut tx, account, None, fills).await?;
         tx.commit().await?;
         Ok(new)
     }
 
     async fn insert_income(&self, account: i64, rows: &[HistIncome]) -> Result<usize> {
         let mut tx = self.db.begin().await?;
-        let mut n = 0;
-        for i in rows {
-            n += sqlx::query("INSERT OR IGNORE INTO income (account_id, ts, ts_sec, kind, inst, amount, tx_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .bind(account)
-                .bind(i.ts)
-                .bind(i.ts.div_euclid(1000))
-                .bind(kind_text(i.kind))
-                .bind(&i.inst)
-                .bind(i.amount)
-                .bind(&i.tx_id)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected() as usize;
-        }
+        let n = put_income(&mut tx, account, None, rows).await?;
         tx.commit().await?;
         Ok(n)
+    }
+
+    async fn add_manual_account(&self, exchange: &str, label: &str) -> Result<i64> {
+        let label: String = label.trim().chars().take(MAX_LABEL_CHARS).collect();
+        anyhow::ensure!(!label.is_empty(), "the account needs a name");
+        let exchange: String = exchange
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .take(20)
+            .collect();
+        let exchange = if exchange.is_empty() {
+            "other".to_string()
+        } else {
+            exchange
+        };
+        let id = sqlx::query("INSERT INTO accounts (exchange, label, account_kind, secret, created_at) VALUES (?, ?, ?, '', ?)")
+            .bind(&exchange)
+            .bind(&label)
+            .bind(sealpilot_kernel::MANUAL_KIND)
+            .bind(crate::now_ms())
+            .execute(&self.db)
+            .await?
+            .last_insert_rowid();
+        self.labels.refresh(&self.db).await;
+        Ok(id)
+    }
+
+    async fn insert_import(
+        &self,
+        account: i64,
+        import: i64,
+        fills: &[HistFill],
+        income: &[HistIncome],
+    ) -> Result<(Vec<HistFill>, usize)> {
+        let mut tx = self.db.begin().await?;
+        let new = put_fills(&mut tx, account, Some(import), fills).await?;
+        let n = put_income(&mut tx, account, Some(import), income).await?;
+        tx.commit().await?;
+        Ok((new, n))
+    }
+
+    async fn delete_import(&self, account: i64, import: i64) -> Result<(u64, u64)> {
+        let mut tx = self.db.begin().await?;
+        let f = sqlx::query("DELETE FROM fills WHERE account_id = ? AND import_id = ?")
+            .bind(account)
+            .bind(import)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        let i = sqlx::query("DELETE FROM income WHERE account_id = ? AND import_id = ?")
+            .bind(account)
+            .bind(import)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok((f, i))
     }
 
     async fn fills(&self, account: i64) -> Result<Vec<HistFill>> {

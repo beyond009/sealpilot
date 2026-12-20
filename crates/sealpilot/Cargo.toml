@@ -29,6 +29,8 @@ sealpilot-plugin-journal-plans = { path = "../../plugins/journal-plans" }
 sealpilot-plugin-ai-all = { path = "../../plugins/ai-all" }
 sealpilot-plugin-exchange-all = { path = "../../plugins/exchange-all" }
 sealpilot-plugin-sync-history = { path = "../../plugins/sync-history" }
+sealpilot-plugin-import-csv = { path = "../../plugins/import-csv" }
+sealpilot-plugin-export-reports = { path = "../../plugins/export-reports" }
 sealpilot-plugin-trial = { path = "../../plugins/trial" }
 sealpilot-plugin-bench = { path = "../../plugins/bench" }
 sealpilot-plugin-rules-core = { path = "../../plugins/rules-core" }

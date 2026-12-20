@@ -39,7 +39,7 @@ cd acme-heatmap
 ```
 
 - The id must be `[a-z0-9]+(\.[a-z0-9-]+)+` and outside the reserved prefixes (`sealpilot.` `exchange.` `llm.`
-  `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.`). Use your own namespace.
+  `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.` `import.` `export.`). Use your own namespace.
 - `--world` picks what the plugin is:
 
   | world | exports | typical use |

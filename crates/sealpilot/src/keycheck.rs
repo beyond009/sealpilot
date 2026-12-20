@@ -187,7 +187,7 @@ fn short(m: &str) -> String {
 type Row = (i64, String, String, String, String, Option<String>);
 
 async fn row(state: &AppState, id: i64) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as("SELECT id, exchange, label, account_kind, key_state, key_alerted FROM accounts WHERE id = ? AND account_kind != 'pending'")
+    sqlx::query_as("SELECT id, exchange, label, account_kind, key_state, key_alerted FROM accounts WHERE id = ? AND account_kind NOT IN ('pending', 'manual')")
         .bind(id)
         .fetch_optional(&state.db)
         .await
@@ -346,11 +346,13 @@ async fn alert(
     );
 }
 
-/// Every account that has a key, oldest first.
+/// Every account that has a key, oldest first (accounts made for imported history have none).
 async fn account_ids(state: &AppState) -> sqlx::Result<Vec<i64>> {
-    sqlx::query_scalar("SELECT id FROM accounts WHERE account_kind != 'pending' ORDER BY id")
-        .fetch_all(&state.db)
-        .await
+    sqlx::query_scalar(
+        "SELECT id FROM accounts WHERE account_kind NOT IN ('pending', 'manual') ORDER BY id",
+    )
+    .fetch_all(&state.db)
+    .await
 }
 
 /// One run over every account. The accounts that got no answer are retried after each wait in `backoff`;

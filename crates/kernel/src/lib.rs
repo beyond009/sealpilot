@@ -87,10 +87,12 @@ pub use storage::{
 pub use stores::{
     may_hear, trade_scope, AccountInfo, AccountStore, Accounts, AddCounts, CheckinRecord,
     CheckinStore, DailyNote, FillQuery, FillRecord, HealthDayRecord, HealthLink, HealthLinkState,
-    HealthSend, HealthStore, LivePosition, Locale, TradeQuery, TradeStore, Trades, TripRecord,
-    JOURNAL_EVENTS, MAX_ROWS, TRADE_EVENTS, WRITE_SERVICES,
+    HealthSend, HealthStore, IncomeRecord, LivePosition, Locale, TradeQuery, TradeStore, Trades,
+    TripRecord, JOURNAL_EVENTS, MAX_ROWS, TRADE_EVENTS, WRITE_SERVICES,
 };
-pub use trade_write::{HistoryJob, SyncStatus, TradeWriter, TradeWrites, TRADE_WRITERS};
+pub use trade_write::{
+    HistoryJob, SyncStatus, TradeWriter, TradeWrites, MANUAL_KIND, TRADE_WRITERS,
+};
 pub use transport::{
     EgressStream, EgressTransport, LettreSmtp, ReqwestTransport, SmtpTransport, SmtpWire,
     WireRequest,

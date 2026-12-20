@@ -1,0 +1,11 @@
+[package]
+name = "sealpilot-plugin-io-common"
+description = "Shared machinery of import.csv and export.reports: a streaming XLSX reader, an XLSX writer, CSV text helpers and the SealPilot file layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }

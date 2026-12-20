@@ -1,0 +1,20 @@
+id = "import.csv"
+name = { zh = "导入交易", en = "Import trades" }
+description = { zh = "从交易所导出的 CSV / XLSX（OKX、币安、Bybit、Gate、Bitget）或其他交易日志的模板导入成交，补上 API 拿不到的历史。自动识别格式，未知格式可手动对应列；按成交编号或内容去重，重复导入不会改变任何数据；每次导入都能撤销。", en = "Imports fills from exchange CSV / XLSX exports (OKX, Binance, Bybit, Gate, Bitget) or other trade journals' templates, for history the API does not serve. Known formats are detected, unknown ones mapped column by column; rows are de-duplicated by exchange id or content, so importing twice changes nothing; every import can be undone." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+# Which accounts exist and their kind (an import is attached to one); labels stay masked.
+read = ["accounts"]
+# Imported fills and funding, and accounts made for imported history. Only official plugins listed in the
+# kernel's TRADE_WRITERS (sync.history, import.csv) may hold it.
+write = ["trades"]
+routes = ["api"]
+ui = ["nav.page"]
+
+[client]
+entry = "client/index.tsx"

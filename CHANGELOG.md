@@ -38,6 +38,17 @@ All notable changes to SealPilot are listed here. The format follows
   home-screen hint and a test, version and offline data), pull-to-refresh on Live, and larger touch targets.
   Push payloads carry the page a tap opens (a trade, a plan, or the alert log). The Rust server serves
   `/site.webmanifest` as `application/manifest+json`.
+- **Import trades** (`import.csv`, [docs](docs/import-export.md)): CSV and XLSX files (up to 20 MB, 200,000 rows)
+  from OKX, Binance (futures, spot, funding), Bybit, Gate, Bitget, SealPilot's own export and generic trade
+  journals, and any other layout through a column mapping. A preview marks every row with a problem before
+  anything is stored. Rows go into a new account of kind `manual` (no key, never synced) or an existing one;
+  duplicates are recognised by trade id or content, so importing a file twice changes nothing. Round trips are
+  rebuilt like the history sync builds them, and each import can be undone exactly. `write:trades` is now open to
+  `import.csv` as well as `sync.history` (official plugins only).
+- **Exports & reports** (`export.reports`): trades and fills as CSV or XLSX with filters (the fills file imports
+  back to the same statistics), a yearly summary per coin (realized P&L, fees, funding; not tax advice) and a
+  printable yearly review page (equity curve, monthly P&L, rule costs, best and worst trades, journal highlights).
+  Everything is made on the server.
 
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on

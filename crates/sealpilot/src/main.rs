@@ -445,6 +445,7 @@ async fn shutdown() {
 #[cfg(test)]
 mod tests {
     mod exchange;
+    mod io;
     mod keycheck;
     mod plugins;
 

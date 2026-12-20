@@ -120,6 +120,9 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     // The exchange adapters and the history sync.
     sealpilot_plugin_exchange_all::link();
     std::hint::black_box(sealpilot_plugin_sync_history::plugin as fn() -> _);
+    // File import (CSV / XLSX) and local exports and reports.
+    std::hint::black_box(sealpilot_plugin_import_csv::plugin as fn() -> _);
+    std::hint::black_box(sealpilot_plugin_export_reports::plugin as fn() -> _);
     // The trial period and the random-entry benchmark.
     sealpilot_plugin_trial::link();
     sealpilot_plugin_bench::link();
@@ -143,7 +146,10 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     let exchange_mock = tests_net::install(&mut cfg);
     cfg.trades = Some(Arc::new(stores::AppTrades { cell: cell.clone() }));
     cfg.accounts = Some(Arc::new(stores::AppAccounts { db: db.clone() }));
-    cfg.trade_writer = Some(Arc::new(trade_writer::AppTradeWriter { db: db.clone() }));
+    cfg.trade_writer = Some(Arc::new(trade_writer::AppTradeWriter {
+        db: db.clone(),
+        labels: labels.clone(),
+    }));
     cfg.autostart = false;
     // Plugins read the time through the kernel, so they share the app's clock.
     cfg.clock = crate::now_ms;

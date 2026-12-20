@@ -1,0 +1,4 @@
+type,account_id,exchange,time_utc,ts_ms,inst,side,pos_side,price,qty,fee_usd,realized_usd,amount_usd,maker,trade_id,order_id
+fill,1,binance,2025-01-05 10:00:00,1736071200000,BTCUSDT,buy,long,100000,0.1,-4,0,,taker,t1,o1
+funding,1,binance,2025-01-05 16:00:00,1736092800000,BTCUSDT,,,,,,,-1.5,,f1,
+fill,1,binance,2025-01-05 20:00:00,1736107200000,BTCUSDT,sell,long,101000,0.1,-4.04,100,,maker,t2,o2
