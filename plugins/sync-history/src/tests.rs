@@ -340,9 +340,9 @@ fn bitget_and_deribit_sources() {
 }
 
 #[test]
-fn coinbase_and_kraken_rebuild_from_fills() {
+fn coinbase_kraken_and_tastytrade_rebuild_from_fills() {
     use crate::{source_of, SYNCED_KINDS};
-    for k in ["coinbase", "kraken"] {
+    for k in ["coinbase", "kraken", "tastytrade", "tastytrade_sandbox"] {
         assert!(SYNCED_KINDS.contains(&k), "{k}");
         assert_eq!(source_of(k), "fills");
     }

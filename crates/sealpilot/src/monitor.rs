@@ -44,6 +44,9 @@ pub struct LiveView {
     /// Account id → error of the last read.
     pub failed: BTreeMap<i64, String>,
     pub streams: BTreeMap<i64, bool>,
+    /// Accounts whose exchange has no private stream: read every pass only (tastytrade). Left out when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub polled: Vec<i64>,
 }
 
 struct Acc {
@@ -298,6 +301,11 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
             .map(|a| (a.id, s.get(&a.id).is_some_and(|h| !h.is_finished())))
             .collect()
     };
+    let polled = accs
+        .iter()
+        .filter(|a| adapter(state, a).is_ok_and(|ad| ad.streams(&a.ex) == 0))
+        .map(|a| a.id)
+        .collect();
     *state.monitor.view.lock().expect("view lock") = Some(LiveView {
         ts: now,
         day_start: day,
@@ -308,6 +316,7 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         orders: snap.orders.clone(),
         failed,
         streams,
+        polled,
     });
     // The engines' alerts in the order the monitor always sent them: the pass's rules, the closes, the owner's
     // own rules, then the trial's equity floor (sealpilot.trial, on `live.pass@1`).
@@ -638,6 +647,10 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
             a.ex.clone(),
         );
         let n = ad.streams(&ex);
+        // No private stream (a broker read by polling only): nothing to keep open.
+        if n == 0 {
+            continue;
+        }
         streams.insert(
             a.id,
             tokio::spawn(async move {

@@ -322,6 +322,7 @@ async fn export_then_import_into_a_fresh_database_gives_the_same_stats() {
         assert_eq!(list[0]["account_kind"], "manual");
         assert_eq!(list[0]["label"], "Restored");
         assert!(list[0]["key_check"].is_null());
+        assert_eq!(list[0]["no_sync"], true, "the app offers no sync");
         let (st, _, _) = call(
             &app2,
             "POST",
