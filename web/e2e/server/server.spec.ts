@@ -113,7 +113,7 @@ test.describe("Market", () => {
   test("another index address is fetched from there (a local mock)", async ({ page }) => {
     await open(page, "plugins");
     await page.getByRole("tab", { name: "Market" }).click();
-    await page.getByText("Market and signing keys").click();
+    await page.getByText("Market and signing keys", { exact: true }).click();
     const url = page.getByLabel("Index address");
     await url.fill(`${mockUrl()}/market/`);
     await page.locator("form.plg-index-form").getByRole("button", { name: "Save" }).click();
