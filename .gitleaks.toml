@@ -1,0 +1,17 @@
+# gitleaks configuration: the default rules, minus known false positives.
+#   gitleaks git --redact .      (history)      gitleaks dir --redact .      (working tree)
+title = "SealPilot"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Golden-test snapshots: synthetic accounts; \"key\" fields are trade ids such as 7002-1770018000200"
+paths = ['''^tests/fixtures/golden/snapshots/.*\.json$''']
+
+[[allowlists]]
+description = "Kraken API documentation examples used as fixtures (sample key, sample signing secret)"
+paths = [
+    '''^crates/exchange/fixtures/kraken/key-check-(read-only|full-access)\.json$''',
+    '''^crates/exchange/src/kraken/tests\.rs$''',
+]

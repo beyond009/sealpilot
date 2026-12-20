@@ -1,7 +1,7 @@
 # Contributing to SealPilot
 
 Thanks for helping. This file covers the main repository: the server, the kernel, the built-in plugins, the web app
-and `sp-plugin`. **Third-party plugins do not go here**: they are listed through pull requests to the marketplace
+and the plugin SDK (`sp-plugin`, the guest SDK, the WIT package, `@sealpilot/plugin-client`, `@sealpilot/ui`). **Third-party plugins do not go here**: they are listed through pull requests to the marketplace
 repository (see [docs/plugins/getting-started.md](docs/plugins/getting-started.md) and
 [market/CONTRIBUTING.md](market/CONTRIBUTING.md)).
 
@@ -51,10 +51,22 @@ CI runs these; run them before you push:
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all
-(cd web && npm run build && npm test)
+cargo test -p sealpilot golden            # golden tests: fixtures must stay unchanged
+(cd web && npx tsc -b && npx vitest run && npm run build && npm run build:demo)
 (cd plugins-examples && cargo test)
-(cd web && npm run e2e:demo)              # browser tests on the demo build; see docs/testing.md
 ```
+
+Browser end-to-end tests ([docs/testing.md](docs/testing.md)) use Playwright's Chromium
+(`cd web && npx playwright install chromium` once):
+
+```bash
+(cd web && npm run e2e:demo)              # the demo build; holds the visual baselines
+(cd web && npm run e2e:server)            # the real server binary on a temporary data directory
+E2E_DEMO_PORT=4395 npm run e2e:demo       # if the default port 4317 is taken
+```
+
+Dependency and licence policy (CI: `audit.yml`): `cargo deny check` with [deny.toml](deny.toml),
+`bash scripts/check-licence-split.sh`, and `npm audit --omit=dev` in `web/`. Shell scripts pass `shellcheck`.
 
 If you change the WIT package, the guest SDK or the example plugins, rebuild the WASM fixtures with
 `scripts/build-wasm-plugins.sh` and commit them.
@@ -76,7 +88,33 @@ repository) of words that must never be committed, such as your server names.
 - Keep pull requests focused; fill in the template. Add or update tests for behaviour you change.
 - User-facing text exists in English and Chinese (`web/src/i18n.ts`, plugin manifests, the READMEs). Update both.
 - Add a line to [CHANGELOG.md](CHANGELOG.md) under *Unreleased* for user-visible changes.
-- By contributing you agree that your contribution is licensed under the [MIT License](LICENSE).
+- Sign off every commit (`git commit -s`); see below.
+
+## Licence and sign-off
+
+**Inbound = outbound.** Your contribution is licensed under the licence of the directory it touches
+([docs/licensing.md](docs/licensing.md)): AGPL-3.0-only for the core (server, kernel, built-in plugins, web app),
+Apache-2.0 for the plugin SDK side (`crates/sp-plugin`, `crates/plugin-guest`, `wit/`, `web/packages/`,
+`plugins-examples/`, `market/`, `docs/plugins/`). There is no CLA and no copyright assignment: you keep the
+copyright of your work.
+
+Instead, every commit carries a **Developer Certificate of Origin** sign-off: a line
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+which `git commit -s` adds from your git name and email. With it you certify the [DCO 1.1](https://developercertificate.org/):
+that you wrote the change or otherwise have the right to submit it under the directory's licence. A pull request
+whose commits lack the line fails the `dco` check; fix it with `git rebase --signoff main` and force-push your
+branch. Do not copy code from elsewhere unless its licence allows it and you say so in the pull request.
+
+## Writing plugins
+
+Third-party plugins live in their own repositories, under the licence their authors choose:
+[docs/plugins/getting-started.md](docs/plugins/getting-started.md) (SDK, `sp-plugin`, the iframe UI, permissions,
+signing), [docs/plugins/process-protocol.md](docs/plugins/process-protocol.md) (prototypes in any language),
+[plugins-examples/](plugins-examples/) and the marketplace's [CONTRIBUTING](market/CONTRIBUTING.md).
 
 ## Built-in plugins
 

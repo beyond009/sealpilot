@@ -44,7 +44,8 @@ function offlineText(): string {
     : "Offline: read-only until the connection is back.";
 }
 
-export type Session = { setup_needed: boolean; logged_in: boolean };
+/** `source_url`: where network users get the source of the running version (AGPL-3.0; see source.ts). */
+export type Session = { setup_needed: boolean; logged_in: boolean; source_url?: string };
 
 export type Account = {
   id: number;

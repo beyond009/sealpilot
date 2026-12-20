@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # fetch.sh <repo> <commit> <dest>: `sp-plugin fetch`, plus read access to this
-# repository's own git data when it is private (plugin sources may live on a
-# branch of it while the marketplace is not public).
+# repository's own git data even when it is not public (plugin sources may live
+# on a branch of it, e.g. src/example.stats).
 #
 # With GH_FETCH_TOKEN set (the job's read-only github.token), git gets an
 # Authorization header for https://github.com/$GITHUB_REPOSITORY only, through

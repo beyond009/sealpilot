@@ -4,7 +4,7 @@
 #   scripts/deploy-demo.sh [--dry-run] <demo-folder>
 #
 # <demo-folder> holds the `.vercel` project link (created once by `vercel link`); everything
-# else in it is replaced by the fresh build. Runs on the owner's Mac, where the Vercel CLI is
+# else in it is replaced by the fresh build. Run it where the Vercel CLI is
 # logged in. Needs the Vercel CLI >= 47.2.2, hence `npx -y vercel@latest`.
 set -euo pipefail
 

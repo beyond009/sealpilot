@@ -295,6 +295,7 @@ pre.report { margin: 0; white-space: pre-wrap; font: inherit; font-size: 14px; b
 .gate-form .card h2 { font-size: 22px; }
 .gate-form .card > button:not(.link) { align-self: stretch; height: 42px; }
 .gate-form > button.link { color: var(--muted); }
+.gate-form > .gate-source { font-size: 12.5px; color: var(--faint); }
 @media (max-width: 860px) {
   .gate { grid-template-columns: 1fr; }
   .gate-brand { padding: 40px 24px; gap: 14px; }

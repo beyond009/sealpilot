@@ -1,10 +1,13 @@
 # External heartbeat: notices when SealPilot is down or its monitoring has stalled, even if the process is gone.
 #
-# Every 15 minutes it fetches the public health endpoint at the URL in the repository variable HEARTBEAT_URL
-# (Settings → Secrets and variables → Actions → Variables), e.g. https://sealpilot.example.com/api/health.
+# Every 15 minutes it fetches the public health endpoint at the URL in the repository SECRET HEARTBEAT_URL
+# (Settings → Secrets and variables → Actions → Secrets), e.g. https://sealpilot.example.com/api/health.
+# A secret, not a variable: Actions logs of a public repository are public and only secrets are masked.
+# The URL is never echoed, and curl's own error messages (which name the host) are discarded.
 # The run fails when the endpoint is unreachable, answers with an error, says "ok": false, or reports
-# monitor_age_s above 600. GitHub emails the owner when a scheduled run fails; no secret is needed.
-# With HEARTBEAT_URL unset the job is skipped. The URL lives only in that variable, never in the repository.
+# monitor_age_s above 600. GitHub emails the repository owner when a scheduled run fails.
+# With HEARTBEAT_URL unset the check is skipped. Runs only on its schedule or by hand, never for pull requests,
+# so a fork's code never sees the secret.
 #
 # GitHub pauses scheduled workflows in a repository with no activity for 60 days; re-enable it from the
 # Actions tab (or push a commit). See docs/deploy.md.
@@ -23,23 +26,28 @@ concurrency:
 
 jobs:
   check:
-    if: ${{ vars.HEARTBEAT_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check the health endpoint
         env:
-          URL: ${{ vars.HEARTBEAT_URL }}
+          URL: ${{ secrets.HEARTBEAT_URL }}
           MAX_AGE_S: "600"
         run: |
           set -u
+          if [ -z "$URL" ]; then
+            echo "HEARTBEAT_URL secret is not set; skipping"
+            exit 0
+          fi
           body=""
           for attempt in 1 2 3; do
-            if body=$(curl -fsS --max-time 20 --retry 0 -H 'Accept: application/json' "$URL"); then
+            rc=0
+            body=$(curl -fsS --max-time 20 --retry 0 -H 'Accept: application/json' "$URL" 2>/dev/null) || rc=$?
+            if [ "$rc" -eq 0 ]; then
               break
             fi
             body=""
-            echo "attempt $attempt: unreachable or HTTP error"
+            echo "attempt $attempt: unreachable or HTTP error (curl exit $rc)"
             sleep 20
           done
           if [ -z "$body" ]; then

@@ -5,7 +5,7 @@ version = "0.1.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [permissions]
 net = ["api.binance.com", "papi.binance.com", "fapi.binance.com", "fstream.binance.com", "*.amazonaws.com"]

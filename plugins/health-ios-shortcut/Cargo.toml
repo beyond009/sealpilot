@@ -4,6 +4,7 @@ description = "SealPilot built-in plugin health.ios-shortcut: daily iPhone Healt
 version = "1.0.0"
 edition.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 sealpilot-kernel = { path = "../../crates/kernel" }

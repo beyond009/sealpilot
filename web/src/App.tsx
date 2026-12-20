@@ -19,6 +19,7 @@ import { PluginsProvider, usePlugins } from "./plugins/host";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
 import { BusyLabel, RouteProgress, ToastProvider } from "@sealpilot/ui";
 import { LiveSkeleton, PageSkeleton, PluginPageFallback, RulesSkeleton, SessionSplash } from "./loading";
+import { SourceUrlContext, safeSourceUrl, useSourceUrl } from "./source";
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -41,6 +42,7 @@ export function App() {
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
+      <SourceUrlContext.Provider value={safeSourceUrl(session?.source_url)}>
       <ToastProvider dismissLabel={lang === "zh" ? "关闭" : "Dismiss"}>
       {session === null ? <SessionSplash /> : session.setup_needed ? (
         <Gate mode="setup" onDone={refresh} />
@@ -52,6 +54,7 @@ export function App() {
         </PluginsProvider>
       )}
       </ToastProvider>
+      </SourceUrlContext.Provider>
     </LangContext.Provider>
   );
 }
@@ -131,8 +134,19 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
         </button>
       </form>
       <LangSwitch />
+      <SourceLink className="gate-source" />
       </div>
     </main>
+  );
+}
+
+/** AGPL-3.0 §13: a link to the source of the running version (SEALPILOT_SOURCE_URL, default the upstream repo). */
+function SourceLink({ className }: { className?: string }) {
+  const t = useT();
+  return (
+    <a className={className} href={useSourceUrl()} target="_blank" rel="noreferrer">
+      {t("sourceLink")}
+    </a>
   );
 }
 
@@ -411,9 +425,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         ) : (
           <Channels />
         )}
-        {/* The bundled typeface's licence (SIL OFL 1.1) travels with it: web/public/licenses, in every build. */}
+        {/* The bundled typeface's licence (SIL OFL 1.1) travels with it: web/public/licenses, in every build.
+            The source offer (AGPL-3.0) is here and on the sign-in page. */}
         {page === "plugins" && (
           <footer className="app-foot">
+            <SourceLink />
+            {" · "}
             <a href="/licenses/archivo-OFL.txt" target="_blank" rel="noreferrer">
               {t("fontLicense")}
             </a>

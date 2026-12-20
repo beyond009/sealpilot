@@ -407,7 +407,7 @@ const semverGt = (a: string, b: string) => {
 
 function market() {
   if (!indexUrl) return { configured: false };
-  // The server's answer while the official index cannot be fetched (its repository is private for now); the
+  // The server's answer while the official index cannot be fetched (not published yet); the
   // example listing below only with ?market=preview.
   if (!demoMarketPreview())
     throw Object.assign(new DemoRefused("The SealPilot plugin marketplace is not public yet."), {

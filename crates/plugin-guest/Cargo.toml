@@ -3,7 +3,7 @@ name = "sealpilot-plugin"
 description = "Guest SDK for SealPilot WASM plugins (WIT package sealpilot:plugin@0.1.0)"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "Apache-2.0"
 rust-version = "1.85"
 
 # Built for wasm32-unknown-unknown and turned into a component; kept out of the

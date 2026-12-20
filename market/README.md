@@ -93,6 +93,12 @@ gh attestation verify acme.heatmap-1.0.0.spx --repo beyond009/sealpilot-plugins
 SealPilot fetches the index only when you open the market or check for
 updates. There is no telemetry.
 
+### Licences
+
+Each listed plugin is under the OSI-approved licence its author chose; the
+index shows it. This template (workflows, scripts, schema, docs) is
+Apache-2.0 ([LICENSE](LICENSE)), like the SealPilot plugin SDK.
+
 ### Reporting a malicious plugin
 
 Open an issue, or for anything sensitive use GitHub's private vulnerability
@@ -164,6 +170,11 @@ published index: [docs/go-live.md](docs/go-live.md).
 每个 Release 包含 `<id>-<version>.spx`、`.minisig` 签名，以及启用来源证明（`MARKETPLACE_ATTEST`）后的
 `.sigstore.json`。SealPilot 只在你打开市场或检查更新时获取索引，
 没有任何遥测。
+
+### 许可证
+
+每个上架插件采用作者自己选择的 OSI 认可许可证，索引中会显示。本模板（工作流、脚本、
+schema、文档）与 SealPilot 插件 SDK 一样采用 Apache-2.0（[LICENSE](LICENSE)）。
 
 ### 举报恶意插件
 

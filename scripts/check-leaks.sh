@@ -20,7 +20,7 @@ for p in "${patterns[@]}"; do
   if grep -qiE -- "$p" <<<"$added"; then echo "check-leaks: added lines match a secret pattern: $p"; fail=1; fi
 done
 # Binance-style keys: 64 mixed-case alphanumerics (plain lowercase hex, e.g. a hash in a test, is allowed).
-if grep -oE '\b[A-Za-z0-9]{64}\b' <<<"$added" | grep -vqE '^[0-9a-f]{64}$'; then
+if grep -oE '\b[A-Za-z0-9]{64}\b' <<<"$added" | grep -vE '^[0-9a-f]{64}$' >/dev/null; then
   echo "check-leaks: added lines contain a 64-character key-like token"; fail=1
 fi
 if [ -n "${SEALPILOT_DENYLIST:-}" ] && [ -f "$SEALPILOT_DENYLIST" ]; then

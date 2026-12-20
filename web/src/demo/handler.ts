@@ -188,7 +188,7 @@ async function route(method: string, path: string, q: URLSearchParams, body: unk
   if (plug !== undefined) return plug;
   switch (key) {
     case "GET /session":
-      return { setup_needed: false, logged_in: true };
+      return { setup_needed: false, logged_in: true, source_url: "https://github.com/beyond009/sealpilot" };
     case "POST /login":
     case "POST /setup":
     case "POST /logout":

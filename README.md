@@ -12,7 +12,7 @@ English · [简体中文](README.zh-CN.md) · [Live demo](https://app.sealpilot.
 &nbsp;
 [![CI](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/beyond009/sealpilot/actions/workflows/ci.yml)
 &nbsp;
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0, SDK Apache-2.0](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20SDK%20Apache--2.0-blue.svg)](#license)
 
 </div>
 
@@ -202,6 +202,7 @@ channels are never cached). A new build is offered as "new version available"; n
 | `SEALPILOT_MASTER_KEY_FILE` | `secrets/master.key` | Used when `SEALPILOT_MASTER_KEY` is unset; created on first start (mode 600). |
 | `SEALPILOT_SECURE_COOKIE` | `false` | Set `true` when served over HTTPS. |
 | `SEALPILOT_BACKUP_DIR` | `<data dir>/backups` | Where encrypted backups are written ([docs/deploy.md](docs/deploy.md#encrypted-backups)). |
+| `SEALPILOT_SOURCE_URL` | the GitHub repository | Where the app's "Source code" link points (AGPL-3.0). Set it to your source if you run a modified version. |
 
 Everything else (rules, channels, model providers, plugins, the marketplace index address, trusted signing keys) is
 set in the web UI and stored in the database.
@@ -279,8 +280,8 @@ Step by step, with the WASM guest SDK, the iframe UI, permissions and installing
 **Coming soon.** The pipeline is built: a public marketplace repository where a plugin is listed by a pull request
 pinned to a commit, rebuilt reproducibly by CI, checked (WASM imports, `cargo-deny`, a hostile-behaviour suite, a
 privacy probe, a permission diff), reviewed by people and signed. SealPilot fetches the index only when you open the
-Market tab. The repository and signing key are not live yet, so the Market tab is empty in a real install; the
-screenshot above uses the demo's sample index. The template and the review rules are in [market/](market/README.md).
+Market tab. The marketplace repository and its signing key exist but are not public yet, so a real install's Market
+tab says so; the screenshot above uses the demo's sample index. The template and the review rules are in [market/](market/README.md).
 
 ## Roadmap
 
@@ -304,4 +305,19 @@ repository, not here. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). C
 
 ## License
 
-[MIT](LICENSE). Third-party components keep their own licences.
+SealPilot is free software with two licences:
+
+- **The app** (the server, the kernel, the built-in plugins and the web app) is under the
+  [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Use it, change it and run it for yourself
+  freely. If you **offer SealPilot to other people as a network service**, a modified version included, you must
+  offer those users the corresponding source of what you run. The app links to its source on the sign-in page; if you
+  run a modified version, point `SEALPILOT_SOURCE_URL` at your source.
+- **The plugin SDK** (`sp-plugin`, the guest SDK `crates/plugin-guest`, the WIT package `wit/`,
+  `@sealpilot/plugin-client`, `@sealpilot/ui`, the examples in `plugins-examples/` and the marketplace template in
+  `market/`) is under the [Apache License 2.0](LICENSE-APACHE). Plugins that talk to the kernel only through the
+  WIT/SDK interface are not derivative works of the core under this split: **plugin authors choose their own
+  licence.**
+
+Details, and which licence each directory has: [docs/licensing.md](docs/licensing.md). Fonts, logos, trademarks and
+dependencies: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Exchange names and logos belong to their owners and
+are used only to identify the venues SealPilot supports.

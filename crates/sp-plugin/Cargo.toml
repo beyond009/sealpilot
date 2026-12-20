@@ -3,7 +3,7 @@ name = "sp-plugin"
 description = "Scaffold, lint, pack, sign and verify SealPilot plugins; build the marketplace index"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "Apache-2.0"
 
 [lib]
 name = "sp_plugin"

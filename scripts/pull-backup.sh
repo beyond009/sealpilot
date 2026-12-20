@@ -85,9 +85,12 @@ else
 fi
 
 # Keep the newest $keep copies here.
-# (Portable to macOS: bash 3.2 and BSD head.)
+# (Portable to macOS: bash 3.2 and BSD head.) The names matched by $name_re are plain
+# ASCII with no spaces, so ls | grep is safe here.
+# shellcheck disable=SC2010
 total=$(ls -1 "$local_dir" | grep -cE "$name_re" || true)
 if (( total > keep )); then
+  # shellcheck disable=SC2010
   ls -1 "$local_dir" | grep -E "$name_re" | sort | head -n "$((total - keep))" | while IFS= read -r f; do
     rm -f -- "$local_dir/$f" "$local_dir/$f.json"
     echo "removed old copy $f"

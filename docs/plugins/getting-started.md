@@ -212,8 +212,9 @@ sandboxed and only runs in developer mode.
 
 ## 9. Publishing to the marketplace
 
-**Coming soon.** The marketplace repository (`sealpilot-plugins`) and its signing key do not exist yet, so the
-Market tab has no index to show. The pipeline is built and lives in [`market/`](../../market/README.md): a pull
+**Coming soon.** The marketplace repository (`sealpilot-plugins`) and its signing key exist, but the repository
+is not public yet, so the Market tab says the marketplace is not public. The pipeline lives in
+[`market/`](../../market/README.md): a pull
 request adds `plugins/<id>.toml` pinned to a commit of your public repository; CI rebuilds it twice without network
 and compares the bytes, lints it, checks the WASM imports, runs `cargo-deny`, the hostile suite and the privacy probe,
 and posts the permission diff; people review it with the [checklist](../../market/docs/review-checklist.md); on merge

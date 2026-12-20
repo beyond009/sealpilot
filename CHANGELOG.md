@@ -1,9 +1,56 @@
 # Changelog
 
 All notable changes to SealPilot are listed here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SealPilot has no tagged releases yet.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). SealPilot
+has no tagged releases yet; 0.1.0 below is the draft of the first one.
 
 ## [Unreleased]
+
+Nothing yet beyond the 0.1.0 draft.
+
+## [0.1.0] - not yet released
+
+The first public release. SealPilot is a self-hosted trading journal and risk monitor for crypto futures traders: it
+reads your accounts with read-only keys, turns the whole history into a dashboard, watches live positions against
+rules you set, alerts you on the channels you choose and writes a daily report, all on your own server.
+
+### Highlights
+
+- **Nine exchanges, read-only**: OKX, Binance, Bybit, Gate, Hyperliquid, Bitget, Deribit, Coinbase Advanced Trade and
+  Kraken Futures. Keys that can trade, transfer or withdraw are refused when added and re-checked every day; there is
+  no order API anywhere in the code.
+- **History and journal**: incremental history sync with real fees and funding, CSV/XLSX import and export, a
+  dashboard with statistics and rule costs, trade notes, tags and plans, yearly summaries and a printable review.
+- **Live monitor and alerts**: positions, stops and orders once a minute and from private streams, built-in and
+  JavaScript custom rules, alerts in Chinese or English over Telegram, Discord, WeCom, ServerChan, PushPlus, Resend,
+  email and Web Push, a monitoring watchdog, a pipeline self-test and a public health endpoint for an outside
+  heartbeat.
+- **AI features, opt-in**: chat, reviews, coaching, daily and weekly reports and alert advice through your own model
+  provider (OpenAI-compatible, Anthropic, Gemini), with a privacy filter that strips account labels and refuses
+  secrets; an MCP server for outside agents, off until you create a token.
+- **Plugins everywhere**: a small kernel that owns identity, sealed secrets, storage, events, permissions and audit;
+  everything else, built-in features included, is a plugin. Third-party plugins are WebAssembly components in a
+  sandbox (no WASI, time and memory limits, permission-checked imports) with sandboxed browser UI, signed `.spx`
+  packages, and the `sp-plugin` CLI to scaffold, build reproducibly, lint, test, pack and sign them.
+- **Self-hosting**: one binary with the web UI embedded, Docker, Railway, a systemd guide with one-command upgrades
+  and automatic rollback, encrypted offsite backups (age) with verified restore, and an installable app (PWA) that
+  keeps the last data readable offline.
+
+### Licence
+
+- SealPilot is open source: the core (server, kernel, built-in plugins, web app) under **AGPL-3.0-only**, the plugin
+  SDK (`sp-plugin`, the guest SDK, the WIT package, `@sealpilot/plugin-client`, `@sealpilot/ui`, the examples and
+  the marketplace template) under **Apache-2.0**, so plugin authors choose their own licence
+  ([docs/licensing.md](docs/licensing.md)). The app links to its source (`SEALPILOT_SOURCE_URL`), third-party
+  notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and every release carries the licence texts of
+  the Rust crates in the binary. Contributions are signed off under the DCO.
+
+### Known issues
+
+- RustSec advisories open at the time of this draft: `zip` 2.6 (extraction advisories RUSTSEC-2026-0367, -0368,
+  -0369, -0429, -0545, -0548; SealPilot reads Binance history archives with it), `libsqlite3-sys` (bundled SQLite,
+  RUSTSEC-2026-0459), and `chrono`/`chrono-tz` reported unmaintained (RUSTSEC-2026-0543). `cargo deny check
+  advisories` reports them; the `audit` workflow treats advisories as non-blocking until they are cleared.
 
 ### Added
 
@@ -19,7 +66,7 @@ All notable changes to SealPilot are listed here. The format follows
   ticked or crossed, without storing anything; a watchdog that alerts once when no monitor pass completes for
   5 minutes or a stream is down for more than 10 (and once on recovery), with a status pill in the sidebar; and a
   public `GET /api/health` (`ok`, `monitor_age_s`, `version`) with a GitHub Actions heartbeat workflow
-  (`HEARTBEAT_URL`). iPhone Health's session view moved from `GET /api/health` to `GET /api/health/days`.
+  (the `HEARTBEAT_URL` secret). iPhone Health's session view moved from `GET /api/health` to `GET /api/health/days`.
 - **Browser end-to-end tests** (Playwright, `web/e2e`, [docs/testing.md](docs/testing.md)): every page in both
   languages and themes at desktop and phone width, the main flows, layout shift and visual baselines on the demo
   build; first-run setup, settings, plugins and Market against the real server binary. CI runs them.
@@ -115,6 +162,11 @@ All notable changes to SealPilot are listed here. The format follows
   (the public marketplace is not live yet; [go-live steps](market/docs/go-live.md)).
 - Open-source project files: contributing guide, security policy, code of conduct, issue and pull request templates,
   plugin getting-started guide, refreshed READMEs and screenshots.
+- A "Source code (AGPL-3.0)" link on the sign-in and Plugins pages, set with `SEALPILOT_SOURCE_URL`.
+- `scripts/deploy.sh --release <tag>` deploys a published GitHub Release to your own server (`DEPLOY_HOST`
+  required; paths, unit and health URL configurable); [docs/deploy.md](docs/deploy.md) is a self-hosting guide.
+- Public-repository CI: pinned actions, least-privilege tokens, `cargo deny` and `npm audit`, CodeQL, Dependabot,
+  a DCO check, and `scripts/go-public/` for the repository settings.
 
 ### Changed
 

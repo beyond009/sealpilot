@@ -2,7 +2,7 @@
   "name": "@sealpilot/plugin-client",
   "version": "0.1.0",
   "description": "SealPilot browser plugin runtime: definePlugin, slots, ctx, the in-page host and the sandboxed iframe host with its bridge.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/beyond009/sealpilot.git",

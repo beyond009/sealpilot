@@ -5,7 +5,7 @@ version = "1.0.0"
 api = "1"
 kind = "builtin"
 default = "on"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [inject]
 # bench: the random-entry comparison; exchange: equity for the floor alert; locale: the owner's zone.

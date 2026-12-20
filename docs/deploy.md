@@ -1,94 +1,181 @@
-# Deploying SealPilot
+# Self-hosting and deploying SealPilot
 
-Production is a single VPS (ssh alias `trademon`, root). The app is one Linux x86_64 binary
-with the web UI embedded, run by the systemd unit `sealpilot`.
+SealPilot is one Linux x86_64 binary with the web UI embedded. This guide runs it on a server of your own under
+systemd, upgrades it with one command, and keeps backups you can restore. Docker and Railway are covered in the
+[README](../README.md#quick-start); the backup, restore and heartbeat sections below apply to them too.
 
-| What | Where |
+Throughout, `your-server` stands for anything `ssh` accepts (`user@host` or an alias in `~/.ssh/config`) and
+`sealpilot.example.com` for your own domain.
+
+| What | Where (defaults) |
 | --- | --- |
 | binary | `/opt/sealpilot/sealpilot` (previous one: `sealpilot.prev`) |
 | deployed commit marker | `/opt/sealpilot/DEPLOYED` (previous: `DEPLOYED.prev`) |
-| database | `/var/lib/sealpilot/data/sealpilot.db` |
-| DB backups | `/var/lib/sealpilot/data/backup-pre-<sha7>.db` (newest 5 kept) |
+| data directory | `/var/lib/sealpilot/data` (database `sealpilot.db`, installed plugins, backups) |
+| master key | `/var/lib/sealpilot/secrets/master.key`, or the `SEALPILOT_MASTER_KEY` variable |
+| pre-deploy DB backups | `/var/lib/sealpilot/data/backup-pre-<sha7>.db` (newest 5 kept) |
+| systemd unit | `sealpilot` |
 | health | `http://127.0.0.1:8080/api/session` returns 200 |
 
-## One-command deploy
+Every path, the unit name and the health URL can be changed (see [Environment](#environment)).
+
+## 1. First install
+
+Pick a server in a region your exchanges serve (Binance answers HTTP 451 to US addresses). The server needs
+`curl`, `python3` and `flock` (util-linux) for the deploy script; nothing else.
 
 ```sh
-scripts/deploy.sh                 # deploy main
-scripts/deploy.sh v0.3.0          # deploy a tag or branch
-scripts/deploy.sh --dry-run main  # show what would happen and the server's state; change nothing
-scripts/deploy.sh --rollback      # switch back to sealpilot.prev
+# on your-server, as root
+useradd --system --home /var/lib/sealpilot --shell /usr/sbin/nologin sealpilot
+install -d -o sealpilot -g sealpilot -m 700 /var/lib/sealpilot /var/lib/sealpilot/data /var/lib/sealpilot/secrets
+install -d -m 755 /opt/sealpilot
+
+# download a release and check it (replace v0.1.0 with the release you want)
+cd /opt/sealpilot
+base=https://github.com/beyond009/sealpilot/releases/download/v0.1.0
+curl -fLO "$base/sealpilot-linux-x86_64" -fLO "$base/sealpilot-linux-x86_64.sha256"
+sha256sum -c sealpilot-linux-x86_64.sha256
+install -m 755 sealpilot-linux-x86_64 sealpilot && rm sealpilot-linux-x86_64*
+```
+
+The systemd unit, `/etc/systemd/system/sealpilot.service`:
+
+```ini
+[Unit]
+Description=SealPilot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sealpilot
+Group=sealpilot
+WorkingDirectory=/var/lib/sealpilot
+Environment=SEALPILOT_BIND=127.0.0.1:8080
+Environment=SEALPILOT_DATA_DIR=/var/lib/sealpilot/data
+Environment=SEALPILOT_MASTER_KEY_FILE=/var/lib/sealpilot/secrets/master.key
+# Set to true once the UI is served over HTTPS (reverse proxy below).
+Environment=SEALPILOT_SECURE_COOKIE=false
+ExecStart=/opt/sealpilot/sealpilot
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sealpilot
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+systemctl daemon-reload
+systemctl enable --now sealpilot
+journalctl -u sealpilot | grep "setup token"    # enter it in the UI to choose the admin password
+```
+
+The first start creates the master key file (mode 600). **Copy it somewhere other than the server, once** (a
+password manager is fine): without it, the stored API keys and channel tokens in the database cannot be read, even
+from a backup.
+
+The UI listens on `127.0.0.1:8080` only. Reach it through an ssh tunnel (`ssh -L 8080:127.0.0.1:8080 your-server`)
+or put a reverse proxy with HTTPS in front and set `SEALPILOT_SECURE_COOKIE=true`. With Caddy:
+
+```
+sealpilot.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+## 2. Upgrades: one command
+
+`scripts/deploy.sh` runs on your own computer and drives the server over ssh. `DEPLOY_HOST` is required; there is
+no default host.
+
+```sh
+export DEPLOY_HOST=your-server
+scripts/deploy.sh --release v0.2.0           # deploy a published GitHub Release (no token needed)
+scripts/deploy.sh --dry-run --release v0.2.0 # show what would happen and the server's state; change nothing
+scripts/deploy.sh --rollback                 # switch back to sealpilot.prev
 scripts/deploy.sh --rollback backup-pre-1a2b3c4.db   # ...and restore that DB backup
 ```
 
-Run it from any machine where `gh` is logged in with access to `beyond009/sealpilot` and
-`ssh trademon` works. It needs `bash`, `gh` and `curl` locally, and `python3`, `curl` and
-`flock` on the server (no sqlite3 CLI needed).
+It needs `bash`, `git` and `ssh` locally, and `python3`, `curl` and `flock` on the server (no sqlite3 CLI). The ssh
+user must be able to write the binary directory, read and write the data directory and run `systemctl`, so root or
+an equivalent sudo setup.
+
+**From a fork or an unreleased commit.** Without `--release`, the script deploys a build of `release.yml` from your
+own repository instead: set `DEPLOY_REPO=you/sealpilot` and run `scripts/deploy.sh main` (or any branch or tag). This
+mode also needs `gh`, logged in with access to that repository.
 
 ### What it does
 
-1. **Build.** Resolves the ref to a commit SHA. If a successful `release.yml` run for that SHA
-   still has its artifact, it is reused; if one is in progress, it waits for that one;
-   otherwise it triggers `release.yml` on the ref (a branch or tag: `workflow_dispatch`
-   cannot take a bare SHA). It polls every 15 s and retries the GitHub API calls, which
-   sometimes time out.
-2. **Download on the server.** It asks GitHub for the artifact's short-lived signed redirect
-   URL. The token is sent to `curl` on stdin, never on the command line, and is never sent
-   to the server. The URL travels to the server inside the script on ssh's stdin and is
-   never printed. The server downloads the zip itself (seconds, instead of 20+ minutes for
-   copying ~50 MB from a laptop), unzips it with python3 `zipfile`, and checks the binary's
-   sha256 against the `sealpilot.sha256` inside the artifact. It also checks `COMMIT`
-   against the expected SHA, and that the file is an x86_64 ELF. Any mismatch aborts before
-   anything changes.
+1. **Find the build.** With `--release`, it resolves the tag to a commit and uses the release's
+   `sealpilot-linux-x86_64` and its `.sha256`, both public. Otherwise it resolves the ref to a commit; if a
+   successful `release.yml` run for that commit still has its artifact, it is reused; if one is in progress, it
+   waits for it; otherwise it triggers `release.yml` on the ref (`workflow_dispatch` takes a branch or tag, not a
+   bare SHA). It polls every 15 s and retries the GitHub API calls, which sometimes time out.
+2. **Download on the server.** The server downloads the binary itself (seconds, instead of copying ~50 MB from a
+   laptop). For an artifact, the script asks GitHub for its short-lived signed URL: the token goes to `curl` on
+   stdin, never on the command line, and never to the server; the URL travels inside the script on ssh's stdin and
+   is never printed. The server checks the binary's sha256, that it is an x86_64 ELF, and (for artifacts) the
+   `COMMIT` file against the expected commit. Any mismatch aborts before anything changes.
 3. **Back up the DB** with python3 sqlite3's online backup API (safe while the app runs) to
-   `backup-pre-<sha7>.db`, runs `PRAGMA quick_check` on the copy, and deletes all but the
-   newest 5 `backup-pre-*.db`.
-4. **Swap and restart.** The current binary becomes `sealpilot.prev` and the new one becomes
-   `sealpilot`, with the `DEPLOYED` markers moved the same way. Then
-   `systemctl restart sealpilot`.
-5. **Health check** for up to 60 s. It passes when the unit is active, `/api/session`
-   returns 200 on two checks in a row, and `journalctl -u sealpilot` has no `ERROR` line
-   since the restart. On failure it prints the journal since the restart, then rolls back
-   automatically: it stops the unit, moves the bad binary to `sealpilot.failed`, restores
-   `sealpilot.prev`, and restores the DB backup if the schema changed (that is, migrations
-   ran; it compares `user_version` and all DDL before and after). Then it starts the unit
-   and health-checks again. The script exits 3.
+   `backup-pre-<sha7>.db`, runs `PRAGMA quick_check` on the copy, and deletes all but the newest 5
+   `backup-pre-*.db`.
+4. **Swap and restart.** The current binary becomes `sealpilot.prev` and the new one `sealpilot`, with the
+   `DEPLOYED` markers moved the same way. Then `systemctl restart sealpilot`.
+5. **Health check** for up to 60 s. It passes when the unit is active, the health URL returns 200 on two checks in a
+   row, and `journalctl -u sealpilot` has no `ERROR` line since the restart. On failure it prints the journal since
+   the restart, then rolls back automatically: it stops the unit, moves the bad binary to `sealpilot.failed`,
+   restores `sealpilot.prev`, and restores the DB backup if the schema changed (migrations ran; it compares
+   `user_version` and all DDL before and after). Then it starts the unit, health-checks again and exits 3.
 6. **Summary**: the old and new commit, the backup path, any DB restore, and health.
 
 A server-side `flock` stops two deploys from running at once.
 
 ### Rollback
 
-`--rollback` swaps `sealpilot` and `sealpilot.prev`, so running it twice rolls forward
-again, then restarts and health-checks. With a backup name, it first saves the current DB as
-`backup-rollback-<UTC time>.db` (newest 5 kept), then restores the named backup while the
-unit is stopped. List backups with:
+`--rollback` swaps `sealpilot` and `sealpilot.prev`, so running it twice rolls forward again, then restarts and
+health-checks. With a backup name, it first saves the current DB as `backup-rollback-<UTC time>.db` (newest 5
+kept), then restores the named backup while the unit is stopped. List backups with:
 
 ```sh
-ssh trademon 'ls -lt /var/lib/sealpilot/data/backup-*.db'
+ssh your-server 'ls -lt /var/lib/sealpilot/data/backup-*.db'
 ```
+
+### Environment
+
+| Variable | Default | |
+| --- | --- | --- |
+| `DEPLOY_HOST` | none (required) | ssh host of the server |
+| `DEPLOY_REPO` | `beyond009/sealpilot` | GitHub repository of releases or `release.yml` runs (your fork) |
+| `DEPLOY_SERVICE` | `sealpilot` | systemd unit |
+| `DEPLOY_BIN_DIR` | `/opt/sealpilot` | binary directory |
+| `DEPLOY_DATA_DIR` | `/var/lib/sealpilot/data` | data directory (`SEALPILOT_DATA_DIR` of the unit) |
+| `DEPLOY_HEALTH_URL` | `http://127.0.0.1:8080/api/session` | checked from the server after a restart |
+| `DEPLOY_KEEP` | `5` | pre-deploy and pre-rollback DB backups kept |
+| `DEPLOY_HEALTH_SECS` | `60` | health-check window |
+| `DEPLOY_POLL`, `DEPLOY_RUN_TIMEOUT` | `15`, `2700` | polling of `release.yml` runs |
+| `DEPLOY_SSH` | `ssh` | ssh command; tests point it at a stub |
+| `DEPLOY_REMOTE_ROOT` | empty | prefixes every server path; tests only |
 
 ### Notes
 
-- The binary has no `--version`. The deployed commit comes from `/opt/sealpilot/DEPLOYED`,
-  which this script writes. On the first run the old commit shows as `unknown`.
-- Artifacts expire after 30 days. A run whose artifact has expired is not reused, and a new
-  build is triggered.
-- Pushing a `v*` tag also publishes a GitHub Release with `sealpilot-linux-x86_64` and its
-  `.sha256`.
-- Environment overrides: `DEPLOY_HOST`, `DEPLOY_SSH`, `DEPLOY_REPO`, `DEPLOY_POLL`,
-  `DEPLOY_HEALTH_SECS`, `DEPLOY_RUN_TIMEOUT`. `DEPLOY_REMOTE_ROOT` prefixes every server
-  path and exists only for tests.
+- The binary has no `--version`. The deployed commit comes from `DEPLOYED`, which this script writes. On the first
+  run the old commit shows as `unknown`.
+- `release.yml` artifacts expire after 30 days; an expired one is not reused and a new build is triggered. Pushing a
+  `v*` tag publishes a GitHub Release with `sealpilot-linux-x86_64` and its `.sha256`.
+- Without the script, an upgrade by hand is the download step of the first install, `systemctl stop sealpilot`,
+  a copy of `sealpilot.db`, the swap and `systemctl start sealpilot`.
 
-### Testing without the server
+### Testing without a server
 
-The script was tested with a fake server: `DEPLOY_SSH` pointed at a wrapper that runs the
-remote script locally, with `DEPLOY_REMOTE_ROOT` set to a temp directory and stub
-`systemctl`, `journalctl`, `curl` and `gh` on `PATH`. The cases covered were the happy path
-(reusing a run, and triggering a new one through flaky API calls), a sha256 mismatch, a
-failed health check with a migration (binary and DB rolled back), a failed health check
-without a migration (DB kept), `--rollback` with and without a backup, and `--dry-run`
-leaving every server file unchanged.
+Point `DEPLOY_SSH` at a wrapper that runs the remote script locally (`shift; exec "$@"`), set
+`DEPLOY_REMOTE_ROOT` to a temp directory and put stub `systemctl`, `journalctl`, `curl` (and `gh` or `git`) on
+`PATH`. Cases worth covering: the happy path (a release, reusing a run, triggering a new one through flaky API
+calls), a sha256 mismatch, a failed health check with and without a migration, `--rollback` with and without a
+backup, and `--dry-run` leaving every server file unchanged.
 
 ## Encrypted backups
 
@@ -198,22 +285,24 @@ Without SealPilot at hand, a backup still opens with stock tools:
 ## External heartbeat (GitHub Actions)
 
 SealPilot's own watchdog can tell you when monitoring stalls, but not when the whole process or server is down.
-For that, `.github/workflows/heartbeat.yml` checks the server from outside every 15 minutes.
+For that, `.github/workflows/heartbeat.yml` checks the server from outside every 15 minutes. It is meant for **your
+fork** (or a private copy) of the repository, where you control the secrets; it does nothing without one.
 
 1. Make the public health endpoint reachable from the internet through your reverse proxy or tunnel:
-   `GET https://<your host>/api/health`. It needs no login and returns only
+   `GET https://sealpilot.example.com/api/health`. It needs no login and returns only
    `{"ok": true, "monitor_age_s": 23, "version": "0.1.0"}`: whether monitoring is fine and how many seconds ago
    it last read an account. No accounts, counts or trade data.
-2. In the GitHub repository, open **Settings → Secrets and variables → Actions → Variables** and add a
-   repository variable `HEARTBEAT_URL` with the full URL, e.g. `https://sealpilot.example.com/api/health`.
-   It is a variable, not a secret, and it never goes into the repository. Without it, the workflow skips
-   cleanly.
+2. In your repository open **Settings → Secrets and variables → Actions → Secrets** and add a repository
+   **secret** `HEARTBEAT_URL` with the full URL (or `gh secret set HEARTBEAT_URL`). It must be a secret, not a
+   variable: Actions logs of a public repository are public, variables are printed in them, and secrets are
+   masked. The workflow never echoes the URL, and without the secret it skips cleanly. Secrets are not given to
+   workflows started from forks' pull requests, and this workflow only runs on its schedule or by hand.
 3. Run it once by hand (**Actions → heartbeat → Run workflow**) to check the URL.
 
 A run fails when the endpoint cannot be reached (three tries, 20 s apart), answers with an HTTP error, says
-`"ok": false` (no account read for 5 minutes), or reports `monitor_age_s` above 600. GitHub emails the
-repository owner when a scheduled run fails (check **Settings → Notifications → Actions** on your GitHub
-account: "Send notifications for failed workflows only"). No secret or token is involved.
+`"ok": false` (no account read for 5 minutes), or reports `monitor_age_s` above 600. GitHub emails you when a
+scheduled run fails (check **Settings → Notifications → Actions** on your GitHub account: "Send notifications for
+failed workflows only").
 
 **Cron jobs pause after 60 days without repository activity.** GitHub disables scheduled workflows in a
 repository that has had no commits for 60 days, and says so by email. Re-enable it from the Actions tab
@@ -222,14 +311,14 @@ under load, so expect a failure email 15 to 30 minutes after an outage begins.
 
 ## Public demo (Vercel)
 
-The demo is a static build (`npm run build:demo` in `web/`, output `web/dist-demo`). It is
-deployed from a folder outside the repo that holds the `.vercel` project link.
+The demo is a static build with sample data (`npm run build:demo` in `web/`, output `web/dist-demo`); the
+project's own copy runs at [app.sealpilot.org](https://app.sealpilot.org). To host one, keep a folder outside the
+repository that holds the `.vercel` project link and run:
 
 ```sh
 scripts/deploy-demo.sh ~/path/to/sealpilot-demo
 ```
 
 It builds the demo, replaces everything in the folder except `.vercel`, and runs
-`npx -y vercel@latest deploy --prod --yes` there. The Vercel CLI must be at least version
-47.2.2, so it is always run as `vercel@latest`. **Run it on the owner's Mac**, where the
-Vercel CLI is logged in. To set up a new folder, run `npx -y vercel@latest link` in it once.
+`npx -y vercel@latest deploy --prod --yes` there (Vercel CLI 47.2.2 or later, hence `vercel@latest`). Run it where
+the Vercel CLI is logged in; to set up a new folder, run `npx -y vercel@latest link` in it once.

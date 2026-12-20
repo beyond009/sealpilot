@@ -148,7 +148,7 @@ pub async fn logout(
     ))
 }
 
-/// What the UI needs to pick a screen: setup, login or the app.
+/// What the UI needs to pick a screen: setup, login or the app; and where the source is (AGPL-3.0 §13).
 pub async fn session_info(
     State(state): State<Arc<AppState>>,
     jar: CookieJar,
@@ -159,7 +159,7 @@ pub async fn session_info(
         None => false,
     };
     Ok(Json(
-        json!({"setup_needed": setup_needed, "logged_in": logged_in}),
+        json!({"setup_needed": setup_needed, "logged_in": logged_in, "source_url": crate::config::source_url()}),
     ))
 }
 

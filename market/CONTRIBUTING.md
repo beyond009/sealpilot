@@ -23,7 +23,11 @@ Requirements, all checked by CI:
   `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.`
   `trial.` `bench.` `import.` `export.`). Use your own namespace,
   e.g. `yourname.heatmap`.
-- An OSI-approved licence (SPDX id) and a public repository.
+- An OSI-approved licence of your choice (SPDX id) and a public repository.
+  Your plugin's licence is yours to pick: the SDK it builds on (`sealpilot-plugin`,
+  the WIT package, `@sealpilot/plugin-client`, `@sealpilot/ui`, `sp-plugin`) is
+  Apache-2.0, and a plugin that uses only that interface is not a derivative work
+  of SealPilot's AGPL-3.0 core.
 - `rust-toolchain.toml` with an exact version (`channel = "1.100.1"`) and a
   committed `Cargo.lock`. A `client/` needs `package.json`,
   `package-lock.json` (the first `sp-plugin build` creates it; commit it) and
@@ -80,7 +84,9 @@ CI 会检查以下要求：
 - `kind = "wasm"` 并声明 `world`；市场只收录 WASM 插件。
 - id 不使用官方保留前缀（`sealpilot.` `exchange.` `llm.` `notify.` `rules.`
   `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.` `import.` `export.`），请使用自己的命名空间，例如 `yourname.heatmap`。
-- OSI 认可的开源许可证（SPDX 标识）和公开仓库。
+- 你自己选择的 OSI 认可开源许可证（SPDX 标识）和公开仓库。插件用什么许可证由你决定：
+  它所依赖的 SDK（`sealpilot-plugin`、WIT 接口、`@sealpilot/plugin-client`、`@sealpilot/ui`、
+  `sp-plugin`）采用 Apache-2.0；只通过这套接口与内核交互的插件不是 SealPilot AGPL-3.0 核心的衍生作品。
 - `rust-toolchain.toml` 固定到具体版本（`channel = "1.100.1"`），并提交
   `Cargo.lock`。有 `client/` 时需要 `package.json`、`package-lock.json`（第一次
   `sp-plugin build` 会生成，请提交）和写出 `client/dist/index.js` 的 `build` 脚本。

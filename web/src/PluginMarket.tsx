@@ -30,7 +30,7 @@ const pick = (l: Localized | null | undefined, lang: string) => (l ? (l[lang] ??
 
 type T = ReturnType<typeof useT>;
 
-/** The official marketplace's index cannot be fetched yet (its repository is private): a calm state, not an error. */
+/** The official marketplace's index cannot be fetched yet (not published): a calm state, not an error. */
 function isNotPublic(e: unknown): boolean {
   const d = e instanceof ApiError ? (e.details as { code?: string; details?: { reason?: string } } | undefined) : undefined;
   return d?.code === "fetch" && d.details?.reason === "not_public";
