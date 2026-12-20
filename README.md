@@ -124,8 +124,9 @@ docker compose logs sealpilot | grep "setup token"
 
 Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the admin password.
 
-- The UI listens on `127.0.0.1` only. To reach it from elsewhere, put a reverse proxy with HTTPS in front (Caddy,
-  nginx), or tunnel: `ssh -L 8080:127.0.0.1:8080 your-server`. Set `SEALPILOT_SECURE_COOKIE=true` behind HTTPS.
+- The UI listens on `127.0.0.1` only. **No domain is needed**: use an ssh tunnel
+  (`ssh -L 8080:127.0.0.1:8080 your-server`) or Tailscale, or a reverse proxy with HTTPS on your own domain.
+  The phone app needs HTTPS. All the options: [docs/deploy.md](docs/deploy.md#reaching-the-ui-do-you-need-a-domain).
 - `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
   **Back up both, separately.**
 - `docker-compose.yml` sets `TZ`; change it to your own time zone.

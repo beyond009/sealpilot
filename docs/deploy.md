@@ -78,14 +78,72 @@ The first start creates the master key file (mode 600). **Copy it somewhere othe
 password manager is fine): without it, the stored API keys and channel tokens in the database cannot be read, even
 from a backup.
 
-The UI listens on `127.0.0.1:8080` only. Reach it through an ssh tunnel (`ssh -L 8080:127.0.0.1:8080 your-server`)
-or put a reverse proxy with HTTPS in front and set `SEALPILOT_SECURE_COOKIE=true`. With Caddy:
+### Reaching the UI (do you need a domain?)
+
+The UI listens on `127.0.0.1:8080` only, so it cannot be reached from the internet until you choose how. A domain of
+your own is **not required**:
+
+| Way | Domain needed | HTTPS | Phone app (install, offline view, push) | Good for |
+| --- | --- | --- | --- | --- |
+| [ssh tunnel](#ssh-tunnel-no-domain) | no | not needed (`localhost`) | only on that computer | trying it out, desktop-only use |
+| [Tailscale](#tailscale-no-domain-https) | no | yes, automatic | yes, on your own devices | private use without a domain |
+| [Reverse proxy](#your-own-domain-caddy) (Caddy, nginx) | yes | yes, automatic with Caddy | yes | the usual long-term setup |
+| [Cloudflare Tunnel](#cloudflare-tunnel) | yes, on Cloudflare | yes | yes | no open ports on the server |
+| [Railway](railway.md) | no (`*.up.railway.app`) | yes | yes | no server of your own |
+
+Alerts by Telegram, email and the other channels work whichever you choose: the server sends them itself.
+Installing the app on a phone, the offline view and web push need HTTPS (browsers allow them only on a secure
+origin; `localhost` counts as one). Whenever the UI is served over HTTPS, set `SEALPILOT_SECURE_COOKIE=true` and
+restart.
+
+#### ssh tunnel (no domain)
+
+On your own computer:
+
+```sh
+ssh -N -L 8080:127.0.0.1:8080 your-server
+```
+
+Then open `http://localhost:8080`. Nothing is exposed on the server; the UI works while the tunnel is open. Keep
+`SEALPILOT_SECURE_COOKIE=false`.
+
+#### Tailscale (no domain, HTTPS)
+
+[Tailscale](https://tailscale.com) puts the server and your devices on a private network. Only your own devices can
+reach the UI, and Tailscale issues the HTTPS certificate:
+
+1. Install Tailscale on the server and on your phone and computer, and sign in to the same tailnet.
+2. In the Tailscale admin console, under **DNS**, enable **MagicDNS** and **HTTPS certificates**.
+3. On the server: `tailscale serve --bg 8080`. It prints the address, `https://<machine>.<tailnet>.ts.net`.
+4. Set `SEALPILOT_SECURE_COOKIE=true` and restart SealPilot.
+
+The address is reachable only from devices signed in to your tailnet. Use `tailscale serve`, not `tailscale funnel`:
+funnel would publish the UI to the whole internet.
+
+#### Your own domain (Caddy)
+
+Point a DNS record (`A`/`AAAA`) for the name at the server, open ports 80 and 443, and install
+[Caddy](https://caddyserver.com), which gets and renews the certificate by itself. `/etc/caddy/Caddyfile`:
 
 ```
 sealpilot.example.com {
     reverse_proxy 127.0.0.1:8080
 }
 ```
+
+`systemctl reload caddy`, set `SEALPILOT_SECURE_COOKIE=true` and restart SealPilot. nginx or any other reverse proxy
+works the same way: terminate HTTPS and proxy to `127.0.0.1:8080`; for nginx, turn off response buffering (`proxy_buffering off;`) so live
+updates (server-sent events) arrive at once.
+
+#### Cloudflare Tunnel
+
+If the domain's DNS is on Cloudflare, a [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
+(`cloudflared`) publishes `https://sealpilot.example.com` without opening any port on the server: route the hostname
+to `http://127.0.0.1:8080`, then set `SEALPILOT_SECURE_COOKIE=true`. Quick tunnels (`*.trycloudflare.com`) get a new
+random address on every start, so they are not suited to everyday use.
+
+Whatever you choose, the UI is behind its own login (admin password, rate-limited). Use a long password when it is
+reachable from the internet.
 
 ## 2. Upgrades: one command
 
