@@ -95,15 +95,16 @@
 
 <table>
   <tr>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-okx.png" width="40" height="40" alt=""><br><sub>OKX</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-binance.png" width="40" height="40" alt=""><br><sub>币安</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-bybit.png" width="40" height="40" alt=""><br><sub>Bybit</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-gate.png" width="40" height="40" alt=""><br><sub>Gate</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-hyperliquid.png" width="40" height="40" alt=""><br><sub>Hyperliquid</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-bitget.png" width="40" height="40" alt=""><br><sub>Bitget<br>Beta</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-deribit.png" width="40" height="40" alt=""><br><sub>Deribit<br>Beta</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-coinbase.png" width="40" height="40" alt=""><br><sub>Coinbase<br>Beta</sub></td>
-    <td align="center" width="11%"><img src="docs/images/readme/ex-kraken.png" width="40" height="40" alt=""><br><sub>Kraken 合约<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-okx.png" width="40" height="40" alt=""><br><sub>OKX</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-binance.png" width="40" height="40" alt=""><br><sub>币安</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-bybit.png" width="40" height="40" alt=""><br><sub>Bybit</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-gate.png" width="40" height="40" alt=""><br><sub>Gate</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-hyperliquid.png" width="40" height="40" alt=""><br><sub>Hyperliquid</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-bitget.png" width="40" height="40" alt=""><br><sub>Bitget<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-deribit.png" width="40" height="40" alt=""><br><sub>Deribit<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-coinbase.png" width="40" height="40" alt=""><br><sub>Coinbase<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-kraken.png" width="40" height="40" alt=""><br><sub>Kraken 合约<br>Beta</sub></td>
+    <td align="center" width="10%"><img src="docs/images/readme/ex-tastytrade.png" width="40" height="40" alt=""><br><sub>tastytrade<br>Beta</sub></td>
   </tr>
 </table>
 
@@ -117,6 +118,7 @@
 - **Deribit** BTC/ETH 永续与交割合约，币本位和 USDC 结算；期权持仓在实时页只读显示。
 - **Coinbase** Advanced Trade：美国期货（含永续式期货）以及美元现货成交。
 - **Kraken 合约**：永续和交割合约。
+- **tastytrade**（美国券商，Beta）：股票和 ETF 的持仓、止损、委托和成交。暂不读取期权和期货。[设置方法](docs/tastytrade.zh-CN.md)。
 
 币安和 Bybit 拒绝美国的服务器。
 
@@ -220,6 +222,8 @@ cargo run --release -p sealpilot        # 监听 127.0.0.1:8080，并打印初�
 - Bitget：API 管理 → 创建 API Key → 系统生成 → 设置口令（Passphrase）→ 权限选"只读" → 绑定服务器 IP。经典账户和统一账户都可以。
 - Deribit：Account → API → Add new key（Deribit 生成）→ 权限 Account 选"Read"、Trade 选"Read"，不要任何"Read + Write" →
   IP 白名单填服务器 IP。填入 Client ID 和 Client Secret。
+- tastytrade：新建只勾选“read”权限范围的 OAuth 应用和个人授权（Grant），填入账户号码、Client Secret 和 Refresh Token。
+  [详细步骤](docs/tastytrade.zh-CN.md)。
 
 </details>
 

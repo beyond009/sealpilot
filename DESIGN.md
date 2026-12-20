@@ -308,6 +308,17 @@ trial period adds its own equity-floor alert.
   same way. The key check reads `/api/auth/v1/api-keys/v3/check` and refuses any key whose general permission is
   not `READ_ONLY` or whose transfer permission is not `NO_ACCESS`. Legacy inverse (`PI_`, `FI_`) markets and Kraken
   spot are not read.
+- tastytrade (`exchange.tastytrade`, Beta; the first stock broker): US stock and ETF positions (shares, the API's
+  mark), stop and stop-limit orders that close a position (a bracket's `Contingent` stop does not count), open orders,
+  net liquidating value, and stock trades (`/accounts/{n}/transactions`, paged, `type=Trade`,
+  `instrument-type=Equity`) replayed at average cost like Coinbase (`tastytrade/book/<account>`; the generic
+  `sealpilot_exchange::book::Book`). OAuth 2.0: the stored fields are the account number (key), the OAuth client
+  secret (secret) and a personal grant's refresh token (passphrase); the kernel mints the 15-minute access token
+  (`SecretPlacement::OAuth2Bearer`) and every API request asks for scope `read`. The key check refuses a grant whose
+  token carries `trade`, or for which the token endpoint issues a `trade`-only token, and a grant it cannot confirm
+  either way (`scope_unverified`); the account number must be listed by `/customers/me/accounts`. Production is tried
+  first, then the sandbox (`tastytrade_sandbox`). No private stream (polled every pass), no candles, no funding or
+  liquidation; options, futures and corporate actions are not read.
 
 Notes learned the hard way:
 - OKX blocks requests without a User-Agent (Cloudflare 1010); WebSocket port 8443 is being retired (use 443);
