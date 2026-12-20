@@ -23,3 +23,8 @@ export function demoStalled(): "monitor" | "stream" | null {
   const v = new URLSearchParams(window.location.search).get("stalled");
   return v === "stream" ? "stream" : v ? "monitor" : null;
 }
+
+/** `?market=notpublic`: the Market tab as the app shows it while the official marketplace is not public yet. */
+export function demoMarketNotPublic(): boolean {
+  return new URLSearchParams(window.location.search).get("market") === "notpublic";
+}

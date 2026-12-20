@@ -15,7 +15,7 @@ export function ViewFilters({ view, setView, accounts, busy = false }: { view: V
   const t = useT();
   return (
     <div className="filters">
-      <select value={view.account ?? ""} onChange={(e) => setView({ ...view, account: e.target.value ? Number(e.target.value) : null })}>
+      <select aria-label={t("filterAccount")} value={view.account ?? ""} onChange={(e) => setView({ ...view, account: e.target.value ? Number(e.target.value) : null })}>
         <option value="">{t("allAccounts")}</option>
         {accounts.map((a) => (
           <option key={a.id} value={a.id}>

@@ -17,7 +17,12 @@
     "build:demo": "tsc -b && VITE_DEMO=1 vite build --outDir dist-demo --emptyOutDir && cp demo-sw.js dist-demo/sw.js && cp vercel.json dist-demo/vercel.json",
     "test": "vitest run",
     "typecheck:node": "tsc -p tsconfig.node.json",
-    "smoke:plugins": "vite build --config vite.plugin-dev.config.ts && node packages/plugin-client/smoke/run.mjs"
+    "smoke:plugins": "vite build --config vite.plugin-dev.config.ts && node packages/plugin-client/smoke/run.mjs",
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json",
+    "e2e": "npm run e2e:demo && npm run e2e:server",
+    "e2e:demo": "npm run build:demo && playwright test -c e2e/demo.config.ts",
+    "e2e:server": "npm run build && cargo build -p sealpilot --manifest-path ../Cargo.toml && playwright test -c e2e/server.config.ts",
+    "e2e:update": "npm run build:demo && playwright test -c e2e/demo.config.ts --update-snapshots"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
@@ -26,6 +31,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

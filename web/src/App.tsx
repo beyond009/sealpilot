@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, errorText, type Account, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
@@ -224,10 +224,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     return () => window.removeEventListener("popstate", back);
   }, []);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
+  // A new install opens on Accounts, once: only when it would open on Live (no page in the address). Every other
+  // page stays reachable without an account (plugins, rules and channels are set up before the first key).
+  const landed = useRef(false);
   useEffect(() => {
     api<Account[]>("GET", "/accounts").then((l) => {
       setAccounts(l);
-      if (l.length === 0) setPageState("accounts");
+      if (!landed.current && l.length === 0 && pageFromHash() === "live" && !window.location.hash.startsWith("#live")) {
+        window.history.replaceState(null, "", "#accounts");
+        setPageState("accounts");
+      }
+      landed.current = true;
     }, () => setAccounts([]));
   }, [page]);
   const logout = async () => {
