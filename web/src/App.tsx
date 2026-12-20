@@ -397,7 +397,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             }
           />
         ) : page === "accounts" ? (
-          <Accounts />
+          <Accounts expected={accounts?.length} />
         ) : page === "rules" ? (
           <Rules />
         ) : page === "plugins" ? (

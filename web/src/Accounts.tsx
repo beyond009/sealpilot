@@ -45,7 +45,8 @@ export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
   );
 }
 
-export function Accounts() {
+/** `expected`: how many accounts the shell already knows of, for the skeleton's size. */
+export function Accounts({ expected }: { expected?: number } = {}) {
   const t = useT();
   const [list, setList] = useState<Account[]>([]);
   const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
@@ -58,6 +59,7 @@ export function Accounts() {
   const exchanges = useSlotList(SLOT).filter((c) => c.key === "fields");
   const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))).finally(() => setListLoaded(true)), []);
   useEffect(() => void load(), [load]);
+  const ready = listLoaded && loaded;
   // The picked exchange's plugin is off: pick the first one that is on (once every plugin has registered).
   useEffect(() => {
     if (loaded && exchanges.length && !exchanges.some((c) => exOf(c) === form.exchange)) setForm((f) => ({ ...f, exchange: exOf(exchanges[0]) }));
@@ -101,8 +103,10 @@ export function Accounts() {
       <h2>{t("accountsTitle")}</h2>
       <p className="muted">{t("accountsIntro")}</p>
       <UnsafeKeyBanners accounts={list} />
-      {!listLoaded ? (
-        <AccountsSkeleton />
+      {/* The cards appear whole, with their exchange plugins' buttons, and only then the form under them: cards
+          that grew (more accounts than the skeleton, late buttons) would push the form down while it is read. */}
+      {!ready ? (
+        <AccountsSkeleton n={Math.max(1, expected ?? 2)} />
       ) : list.length === 0 ? (
         <div className="empty">{t("noAccounts")}</div>
       ) : (
@@ -112,6 +116,7 @@ export function Accounts() {
           ))}
         </ul>
       )}
+      {ready && (
       <form className="card add-account" onSubmit={add} autoComplete="off">
         <h3>{t("addAccount")}</h3>
         <div className="ex-pick" role="radiogroup" aria-label={t("exchange")}>
@@ -139,6 +144,7 @@ export function Accounts() {
           <BusyLabel state={busy ? "busy" : "idle"} busyText={t("checking")}>{t("add")}</BusyLabel>
         </button>
       </form>
+      )}
     </section>
   );
 }
