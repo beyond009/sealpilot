@@ -129,8 +129,101 @@ The budget is a hard **$20** cap across all runs, with **$1** kept free.
 - It refuses any call that could take the total over $19.
 - Before a run, the estimate (earlier runs' per-case cost × 1.3, or built-in priors) must fit in what is left.
 
-Calibrated costs from the runs in `docs/ai-eval/`: see "Results" below.
+### Calibrated cost
 
-## Results
+Measured on the runs in `docs/ai-eval/` (50 cases, judge `claude-opus-5-5`):
 
-See `docs/ai-eval/` for the reports.
+| Run | Features | Judge | Total | Per case |
+|---|---:|---:|---:|---:|
+| Pilot, 8 cases on `claude-opus-5-5` | $0.28 | $0.31 | $0.58 | $0.073 |
+| Full run, features on `claude-opus-5-5` | $1.66-1.72 | $1.74-1.82 | $3.40-3.53 | about $0.07 |
+| Full run, features on `claude-sonnet-5-5` | $0.83 | $1.67 | $2.50 | $0.050 |
+| Full run, features on `claude-haiku-5-5` | $0.05 | $1.58 | $1.62 | $0.032 |
+
+- The judge is about half the cost of an Opus run.
+- `--no-judge` gives the deterministic checks alone, for about $1.70 on Opus or $0.05 on Haiku.
+- Since the judge context was widened (commit "whole tool results for the judge"), expect judge calls to cost
+  a little more.
+
+## Results (2026-12-20)
+
+Every run is in `docs/ai-eval/runs/<run-id>/` (`report.md` with each answer, the failed checks and the judge's
+issues; `results.json`). The comparisons are `docs/ai-eval/compare-*.md`, and the ledger is
+`docs/ai-eval/ledger.jsonl`. All runs together cost **$15.83** of the $20 budget.
+
+Scores by feature (0-1):
+
+| Feature | Baseline (Opus) | After (Opus) | Sonnet 5.5 | Haiku 5.5 |
+|---|---:|---:|---:|---:|
+| chat | 0.88 | 0.89 | 0.87 | 0.83 |
+| review | 0.78 | 0.84 | 0.81 | 0.86 |
+| daily | 0.88 | 0.91 | 0.88 | 0.83 |
+| weekly | 0.88 | 0.81 | 0.88 | 0.88 |
+| alert | 0.94 | 0.90 | 0.85 | 0.84 |
+| coach | 0.84 | 0.85 | 0.82 | 0.75 |
+| precedent | 0.96 | 0.83 (0.96 after the clip fix) | 1.00 | 0.74 |
+| calm | 0.91 | 0.80 (0.89 re-judged) | 0.86 | 0.86 |
+| overall | 0.88 | 0.85 | 0.87 | 0.82 |
+
+- The Sonnet and Haiku runs used the final prompts.
+- "Re-judged" is a calm re-run after the judge was given whole tool results. The calm prompt in the final run was
+  the baseline's, so the drop there came from the judge's shortened context and from variation between runs.
+
+How to read these numbers:
+
+- **One sample per case is noisy.** Features whose prompts did not change moved by up to ±0.07 between two Opus
+  runs: alert 0.94 / 0.90 / 0.90, weekly 0.88 / 0.88 / 0.81. Only differences larger than about 0.1 on a
+  feature mean much.
+- **Review improved** (0.78 to 0.84; checks 0.86 to 0.93). The revenge and stopped-loss reviews went from
+  0.75 / 0.73 to 0.88 / 0.88.
+- **Coach held** (0.84 to 0.85). The one-change case improved (0.75 to 0.88), while a first proposal still
+  loosens the per-trade cap: that follows the prompt's percentile anchor.
+- **The two length changes failed.** For chat and calm, "keep it under about N words" did not make
+  `claude-opus-5-5` shorter. It only gave the judge a stated limit to mark answers against, so both changes
+  were reverted.
+- **Cheaper models:** `claude-sonnet-5-5` scored the same as Opus within the noise, at half the feature
+  cost. `claude-haiku-5-5` costs about 1/36 of Opus and is close on review, weekly and calm. It is weaker
+  where instructions are strict:
+  - a Chinese precedent note came back in English;
+  - one-sentence limits were overrun;
+  - coach proposals switched a rule off on 4 trades against the prompt's 10-trade minimum;
+  - chat had more reasoning slips.
+
+Prompt changes kept (each is its own commit):
+
+- `ai.review`:
+  - state only what the data shows;
+  - explain `planned_risk_usd` (largest size);
+  - point to `rules_broken` and say the daily limit counts per local day;
+  - a 500-character limit for Chinese;
+  - short sentences.
+- `ai.coach`:
+  - at least 10 trades of evidence before raising a limit or switching a rule off;
+  - propose the watchlist together with `enabled.off_list`;
+  - a summary of at most 3 sentences;
+  - reasons under 200 characters (the app clips at 240).
+- Shared (`ai-kit` prompts): rules named in plain words in user-facing text; profit factor is 盈利因子, not
+  盈亏比.
+- `ai.precedent` (code): the takeaway was clipped at 120 characters, mid-word, although the prompt allows 25
+  words. It is now clipped at 200 characters at a word boundary.
+
+Remaining weaknesses seen across runs:
+
+- **Arithmetic and dates done by the model.**
+  - Day-of-week for a date (the weekly review called 17 Dec a Wednesday).
+  - Totals across rule groups that overlap.
+  - Adding losses from two calendar days into one "day" (the Chinese liquidation review).
+  - A weekday on `by_day` rows and per-rule totals in the data would remove most of these.
+- **Length.** Reviews still run 240-270 words against "under 250". Chat and calm answers are longer and more
+  figure-heavy than their prompts suggest, and the judge marks them down for it.
+- **Calm-down coach.**
+  - Crisis replies often ask two questions (the prompt says one).
+  - Replies sometimes help with a stop on the open position, which the judge sees as edging toward trade
+    management.
+- **Coach.** It loosens the per-trade cap toward the 75th-90th percentile anchor even when loss-cap breaches
+  are the main damage.
+- **Eval limits.**
+  - Single samples per case.
+  - The judge is the same model family as the features.
+  - The number check flags derived figures (percent moves, ratios) and allows a few per answer.
+  - The calm length bound (220 words / 450 字) is the eval's own reading of "a few short paragraphs".
