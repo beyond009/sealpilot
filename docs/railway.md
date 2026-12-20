@@ -23,8 +23,8 @@ afterwards (changing it makes stored keys unreadable).
 Publish it (or keep it unpublished: its link works either way), copy the template code from its URL
 (`https://railway.com/new/template/<code>`), and put it in the button links of `README.md` and `README.zh-CN.md` (currently `gHUcG5`).
 
-A template built from a private repository can only be deployed by accounts with access to it; make the repository
-public before sharing the button.
+The template deploys from the public GitHub repository. A template built from a fork that is not public can only be
+deployed by accounts with access to that fork.
 
 ## Notes for users
 

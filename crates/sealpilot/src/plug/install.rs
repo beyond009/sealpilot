@@ -42,7 +42,7 @@
 //! `index.json` and `revoked.json` (each with a `.minisig`) are fetched from the index URL only when the owner
 //! opens the Market tab or checks for updates; nothing else is sent. The index URL is [`DEFAULT_INDEX_URL`] (the
 //! official marketplace) until the owner sets another one or turns the market off ([`INDEX_URL_OFF`]). While the
-//! official marketplace is not reachable (its repository is private for now), the Market tab says it is not
+//! official marketplace is not reachable (it is not published yet), the Market tab says it is not
 //! public yet instead of showing a fetch error. A revocation signed by the
 //! marketplace key applies to every package; one signed by an owner-added key only to packages that key signed.
 //! A revoked installed plugin is stopped, blocked from starting, marked in `plugins.lock`, and the owner is told
@@ -1414,7 +1414,7 @@ pub async fn check_market(s: &AppState) -> Result<Value, InstallError> {
 }
 
 /// The index could not be fetched (unreachable, 404, …). For the official marketplace that means it is not public
-/// yet (its repository is private): a calm state for the Market tab rather than a network error.
+/// yet: a calm state for the Market tab rather than a network error.
 fn index_unreachable(base: &str, e: anyhow::Error) -> InstallError {
     if base == DEFAULT_INDEX_URL {
         tracing::info!("official plugin marketplace not reachable: {e:#}");

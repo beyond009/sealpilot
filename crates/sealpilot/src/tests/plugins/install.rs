@@ -853,7 +853,7 @@ async fn market_index_install_update_and_revocation() {
 }
 
 /// The index the marketplace's release workflow published (`beyond009/sealpilot-plugins`, root of `main`),
-/// fetched with an authenticated download while the repository is private, verifies against the compiled-in
+/// downloaded with an authenticated API call before it was public, verifies against the compiled-in
 /// marketplace key when served from [`DEFAULT_INDEX_URL`].
 #[tokio::test]
 async fn official_marketplace_index_verifies() {

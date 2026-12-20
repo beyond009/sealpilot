@@ -133,8 +133,8 @@ jobs:
         run: sp-plugin test "$SPX" --suite all
 
       # Artifact attestations need a public repository (or GitHub Enterprise
-      # Cloud for a private one): set the MARKETPLACE_ATTEST variable to 'true'
-      # once the repository is public.
+      # Cloud): set the MARKETPLACE_ATTEST variable to 'true' once the
+      # repository is public.
       - name: Build provenance
         id: attest
         if: vars.MARKETPLACE_ATTEST == 'true'
@@ -357,8 +357,8 @@ jobs:
         run: .github/scripts/publish-site.sh "$RUNNER_TEMP/site" index.json index.json.minisig revoked.json revoked.json.minisig
 
   # Optional mirror on GitHub Pages: only when MARKETPLACE_PAGES_URL is set.
-  # Pages of a private repository are public on every plan but Enterprise, so
-  # leave it unset until the marketplace is public.
+  # A Pages site is public on every plan but Enterprise, so leave it unset
+  # until the marketplace is public.
   pages:
     needs: [sign, release]
     if: always() && needs.sign.result == 'success' && needs.release.result == 'success' && vars.MARKETPLACE_PAGES_URL != ''

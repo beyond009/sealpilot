@@ -1,6 +1,6 @@
 name: codeql
 # CodeQL code scanning of the web app (JavaScript/TypeScript) and of these workflows.
-# Free for public repositories; skipped while the repository is private.
+# Free for public repositories; skipped for a repository that is not public.
 on:
   push:
     branches: [main]

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # read-site.sh <dir> <file>...: copy the published marketplace files from the
 # root of main (the source of truth: index.json, revoked.json and their
-# .minisig) into <dir>, through the API with the job's token (works while the
-# repository is private). Exit 2 if any of them is not published yet.
+# .minisig) into <dir>, through the API with the job's token (works whether or
+# not the repository is public). Exit 2 if any of them is not published yet.
 set -euo pipefail
 dir=$1; shift
 mkdir -p "$dir"
