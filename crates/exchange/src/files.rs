@@ -26,10 +26,13 @@ pub fn parse_binance_file(name: &str, bytes: &[u8]) -> Result<Parsed, FileError>
             .map_err(|e| FileError::Read(e.to_string()))?;
         for i in 0..z.len() {
             let mut f = z.by_index(i).map_err(|e| FileError::Read(e.to_string()))?;
-            if !f.name().to_lowercase().ends_with(".csv") {
+            let fname = f
+                .name()
+                .map_err(|e| FileError::Read(e.to_string()))?
+                .to_string();
+            if !fname.to_lowercase().ends_with(".csv") {
                 continue;
             }
-            let fname = f.name().to_string();
             let mut buf = Vec::new();
             f.read_to_end(&mut buf)
                 .map_err(|e| FileError::Read(e.to_string()))?;
