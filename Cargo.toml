@@ -37,3 +37,12 @@ lto = "fat"
 codegen-units = 1
 # panic stays "unwind": the authorizer and plugin isolation rely on
 # catch_unwind. Do not set panic = "abort".
+
+# The container image (Dockerfile, the Railway template, the GHCR image). No
+# cross-crate LTO and 16 codegen units: the last step builds in parallel and
+# peaks near 2 GB instead of 10 GB, about 4x faster, for a larger binary
+# (measured in docs/binary-size.md). Same panic = "unwind" as release.
+[profile.release-docker]
+inherits = "release"
+lto = false
+codegen-units = 16

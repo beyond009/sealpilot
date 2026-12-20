@@ -279,6 +279,8 @@ pub struct Kernel {
     pub(crate) trade_writer: Option<Arc<dyn crate::trade_write::TradeWriter>>,
     pub(crate) clock: fn() -> i64,
     reconcile: Arc<Notify>,
+    /// Set by [`Kernel::shutdown`]: nothing starts again once the kernel is stopping.
+    stopping: std::sync::atomic::AtomicBool,
     tap: tokio::sync::broadcast::Sender<TappedEvent>,
     background: Mutex<Vec<AbortHandle>>,
 }
@@ -326,6 +328,7 @@ impl Kernel {
             trade_writer: cfg.trade_writer,
             clock: cfg.clock,
             reconcile: Arc::new(Notify::new()),
+            stopping: std::sync::atomic::AtomicBool::new(false),
             tap: tokio::sync::broadcast::channel(1024).0,
             background: Mutex::new(vec![audit_task]),
         });
@@ -632,8 +635,12 @@ impl Kernel {
     }
 
     /// Stops every plugin without recording them as disabled, and flushes the audit log.
+    /// Stops every plugin for good (a stopped plugin is not started again when the services it waited for come
+    /// and go), flushes the audit trail and closes the plugins' database pool.
     pub async fn shutdown(&self) {
         let _g = self.ops.lock().await;
+        self.stopping
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let scopes: Vec<Scope> = self
             .slots()
             .values_mut()
@@ -648,6 +655,7 @@ impl Kernel {
             s.dispose();
         }
         self.audit.flush().await;
+        self.plugin_pool.close().await;
     }
 
     async fn persist(&self, id: &str) -> Result<()> {
@@ -665,6 +673,9 @@ impl Kernel {
     /// Brings enabled plugins in line with the services present: start those whose required services are all
     /// there, send back to `Waiting` (effects disposed) those that lost one. Runs to a fixed point.
     async fn reconcile_locked(&self) {
+        if self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let rounds = self.slots().len() * 2 + 4;
         for _ in 0..rounds {
             let mut changed = false;

@@ -329,11 +329,88 @@ async fn main() -> anyhow::Result<()> {
     }
     let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
     tracing::info!("listening on http://{}", cfg.bind);
-    axum::serve(listener, router(state.clone()))
-        .with_graceful_shutdown(shutdown())
-        .await?;
-    state.kernel.shutdown().await;
+    serve_until_stopped(
+        listener,
+        router(state.clone()),
+        shutdown_signal(),
+        HTTP_GRACE,
+    )
+    .await?;
+    stop(&state).await;
     Ok(())
+}
+
+/// How long requests in flight get to finish after SIGTERM, before their connections are dropped.
+const HTTP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long the plugins and then the database each get to stop.
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Serves until `signal` resolves, then lets requests in flight finish for at most `grace` ([`HTTP_GRACE`]): open
+/// streams (a chat answer, a long poll) must not hold the process past the platform's SIGKILL.
+async fn serve_until_stopped(
+    listener: tokio::net::TcpListener,
+    app: Router,
+    signal: impl std::future::Future<Output = ()> + Send + 'static,
+    grace: std::time::Duration,
+) -> std::io::Result<()> {
+    use std::future::IntoFuture;
+    let (tx, mut rx) = tokio::sync::watch::channel(false);
+    let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
+        signal.await;
+        tracing::info!("shutting down: finishing requests in flight");
+        let _ = tx.send(true);
+    });
+    tokio::select! {
+        r = serve.into_future() => r,
+        _ = async {
+            let _ = rx.wait_for(|stopping| *stopping).await;
+            tokio::time::sleep(grace).await;
+        } => {
+            tracing::warn!("shutting down: requests still open after {} ms were dropped", grace.as_millis());
+            Ok(())
+        }
+    }
+}
+
+/// Stops the plugins (the audit trail is flushed), checkpoints the WAL and closes the database. Each step is
+/// bounded so a stuck task cannot outlast the platform's drain window; anything cut off is a whole SQLite
+/// transaction, rolled back on the next start.
+async fn stop(state: &AppState) {
+    let started = Instant::now();
+    if tokio::time::timeout(STOP_GRACE, state.kernel.shutdown())
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            "shutting down: plugins did not stop within {}s",
+            STOP_GRACE.as_secs()
+        );
+    }
+    // Fold the WAL into sealpilot.db, so the file on the volume is complete by itself. The kernel's plugin pool
+    // keeps its own connections open, so closing ours alone would not checkpoint.
+    match tokio::time::timeout(
+        STOP_GRACE,
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&state.db),
+    )
+    .await
+    {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::warn!("shutting down: WAL checkpoint failed: {e}"),
+        Err(_) => tracing::warn!(
+            "shutting down: WAL checkpoint still busy after {}s",
+            STOP_GRACE.as_secs()
+        ),
+    }
+    if tokio::time::timeout(STOP_GRACE, state.db.close())
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            "shutting down: the database was still busy after {}s",
+            STOP_GRACE.as_secs()
+        );
+    }
+    tracing::info!("stopped in {} ms", started.elapsed().as_millis());
 }
 
 async fn new_state(cfg: &config::Config, db: SqlitePool) -> anyhow::Result<Arc<AppState>> {
@@ -438,8 +515,28 @@ async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Resul
     Ok(())
 }
 
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
+/// SIGTERM (what Docker, Railway and systemd send to stop the server) or Ctrl-C.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            }
+            Err(e) => {
+                tracing::warn!("cannot listen for SIGTERM: {e}");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 #[cfg(test)]
@@ -2174,5 +2271,114 @@ mod tests {
             .unwrap();
         let (_, v, _) = call(&app, "GET", "/api/trade/notes", json!({}), Some(&c)).await;
         assert_eq!(v.as_array().unwrap().len(), 0);
+    }
+
+    /// Sends `GET path` on a fresh connection; returns the status line, or None if the connection was dropped.
+    async fn raw_get(addr: std::net::SocketAddr, path: &str) -> Option<String> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut c = tokio::net::TcpStream::connect(addr).await.ok()?;
+        c.write_all(
+            format!("GET {path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n").as_bytes(),
+        )
+        .await
+        .ok()?;
+        let mut buf = Vec::new();
+        c.read_to_end(&mut buf).await.ok()?;
+        let text = String::from_utf8_lossy(&buf).to_string();
+        text.lines()
+            .next()
+            .map(str::to_string)
+            .filter(|l| !l.is_empty())
+    }
+
+    async fn serve_test(
+        grace: std::time::Duration,
+    ) -> (
+        std::net::SocketAddr,
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<std::io::Result<()>>,
+    ) {
+        let app = Router::new()
+            .route(
+                "/slow",
+                get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    "done"
+                }),
+            )
+            .route(
+                "/stuck",
+                get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+                    "never"
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(serve_until_stopped(
+            listener,
+            app,
+            async move {
+                let _ = rx.await;
+            },
+            grace,
+        ));
+        (addr, tx, task)
+    }
+
+    #[tokio::test]
+    async fn a_request_in_flight_at_sigterm_finishes() {
+        let (addr, stop_tx, server) = serve_test(std::time::Duration::from_secs(5)).await;
+        let req = tokio::spawn(raw_get(addr, "/slow"));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let t = Instant::now();
+        stop_tx.send(()).unwrap();
+        let status = req.await.unwrap();
+        assert_eq!(status.as_deref(), Some("HTTP/1.1 200 OK"));
+        server.await.unwrap().unwrap();
+        // It returned when the request was done, not at the end of the grace.
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(3),
+            "{:?}",
+            t.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stuck_request_does_not_hold_the_shutdown_past_the_grace() {
+        let grace = std::time::Duration::from_millis(300);
+        let (addr, stop_tx, server) = serve_test(grace).await;
+        let req = tokio::spawn(raw_get(addr, "/stuck"));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let t = Instant::now();
+        stop_tx.send(()).unwrap();
+        server.await.unwrap().unwrap();
+        let took = t.elapsed();
+        assert!(
+            took >= grace && took < std::time::Duration::from_secs(3),
+            "{took:?}"
+        );
+        req.abort();
+    }
+
+    #[tokio::test]
+    async fn stop_checkpoints_and_closes_the_database() {
+        let (_app, state, dir) = app().await;
+        sqlx::query("INSERT INTO settings (key, value) VALUES ('stop_test', '1')")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        stop(&state).await;
+        assert!(state.db.is_closed());
+        // Everything is in t.db itself: the WAL is empty (the kernel's pool may still hold it open).
+        let wal = std::fs::metadata(dir.path().join("t.db-wal")).map_or(0, |m| m.len());
+        assert_eq!(wal, 0);
+        let db = open_db(&dir.path().join("t.db")).await.unwrap();
+        let v: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'stop_test'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(v, "1");
     }
 }

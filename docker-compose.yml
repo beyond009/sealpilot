@@ -2,6 +2,8 @@ services:
   sealpilot:
     build: .
     restart: unless-stopped
+    # On SIGTERM the server finishes requests (up to 5 s), stops its plugins and closes the database.
+    stop_grace_period: 20s
     # Reachable only from this machine. Put a reverse proxy with HTTPS (Caddy, nginx) or a tunnel in front,
     # and set SEALPILOT_SECURE_COOKIE=true when it serves HTTPS.
     ports:
@@ -9,6 +11,8 @@ services:
     environment:
       TZ: Asia/Shanghai
       SEALPILOT_SECURE_COOKIE: "false"
+    # The container starts as root only to give these folders to its sealpilot user (uid 10001), then runs the
+    # server as that user (scripts/docker-entrypoint.sh).
     volumes:
       - ./data:/app/data          # the SQLite database
       - ./secrets:/app/secrets    # the master key: back it up separately from data/

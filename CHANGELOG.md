@@ -186,9 +186,20 @@ rules you set, alerts you on the channels you choose and writes a daily report, 
   (React, `@sealpilot/ui`, `@sealpilot/plugin-client`) come from the sandbox runtime and JSX uses the automatic
   runtime. The previous `esbuild --external` script left bare imports that a sandboxed frame cannot load.
 - CI builds tests without debug info.
+- **Container image**: dependencies are a cached layer (cargo-chef), so a code change rebuilds in under 2 minutes
+  instead of 8; the image uses a `release-docker` profile (no cross-crate LTO, 16 codegen units, peak ~2 GB instead
+  of ~10 GB); the build context is an allowlist (`.dockerignore`). The container starts as root only to give the data
+  and secrets folders to its `sealpilot` user, then runs the server as that user (`RAILWAY_RUN_UID=0` is no longer
+  needed). `.github/workflows/image.yml` builds amd64 and arm64 images and pushes them to GHCR on tags and manual
+  runs. [docs/railway.md](docs/railway.md) covers regions, static IPs, backups, updates and the template settings.
 
 ### Fixed
 
+- The Docker image builds again (the custom-rules spec and the web manifest were missing from the build), and its
+  healthcheck passes (it needed bash, not sh).
+- The server shuts down cleanly on SIGTERM (Docker, Railway, systemd): requests in flight finish (at most 5 s), plugins
+  stop, the WAL is checkpointed and the database closed. Before, PID 1 in a container ignored SIGTERM until SIGKILL.
+  The kernel no longer starts plugins again while it shuts down.
 - A new install with no exchange account can open Rules, Channels, Plugins and the other pages; it no longer sends
   every page back to Accounts. Accounts still opens first on landing.
 - The trade and dashboard filters (account, search, rule) have accessible names.

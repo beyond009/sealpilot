@@ -52,7 +52,15 @@ impl AuditSink {
                 }
                 if !entries.is_empty() {
                     if let Err(e) = write(&pool, &entries).await {
-                        tracing::error!(error = %e, lost = entries.len(), "audit write failed");
+                        if pool.is_closed() {
+                            // The server is stopping: recorded after the last flush, by tasks still winding down.
+                            tracing::info!(
+                                lost = entries.len(),
+                                "audit entries after shutdown not written"
+                            );
+                        } else {
+                            tracing::error!(error = %e, lost = entries.len(), "audit write failed");
+                        }
                     }
                 }
                 for f in flushes {

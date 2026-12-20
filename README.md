@@ -129,6 +129,8 @@ Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the 
 - `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
   **Back up both, separately.**
 - `docker-compose.yml` sets `TZ`; change it to your own time zone.
+- The container starts as root only to give `data/` and `secrets/` to its `sealpilot` user, then runs the server as
+  that user. Run commands in it as that user too: `docker compose exec -u sealpilot sealpilot sealpilot backup`.
 
 ### Railway
 
@@ -137,16 +139,21 @@ Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the 
    - a generated `SEALPILOT_MASTER_KEY` variable that encrypts your stored keys,
    - HTTPS on a `*.up.railway.app` domain.
 2. Before the first deploy, set the service's region to **EU West (Amsterdam)** or **Southeast Asia (Singapore)**
-   if you use Binance (Settings → Deploy → Regions).
+   if you use Binance (Settings → Deploy → Regions): Binance refuses US addresses.
 3. When the deploy is up, open **Deploy Logs**, find the line with `setup token`, open the service's domain and
    enter the token to choose the admin password.
 
-**Back up `SEALPILOT_MASTER_KEY`** (Variables tab) somewhere safe. Without it, the stored API keys and channel tokens
-cannot be read, even with the database.
+- **Back up `SEALPILOT_MASTER_KEY`** (Variables tab) in your password manager and never change it. Without it, the
+  stored API keys and channel tokens cannot be read, even with the database.
+- **Backups:** turn on Railway's volume backups (Backups tab) and SealPilot's encrypted backups to a private GitHub
+  repository (**Plugins → Backups**).
+- **Exchange IP binding** needs a static outbound IP, which Railway offers on the Pro plan (Settings → Networking →
+  Enable Static IPs; add every address it lists). Otherwise the address changes between deploys: leave the key's IP
+  list empty (the key stays read-only either way).
+- **Updates:** Railway offers new versions of the template when you open the project; applying one rebuilds and
+  restarts the service, with a few seconds offline.
 
-Railway's outbound address can change between deploys, so an exchange key bound to one IP may stop working. Bind keys
-only if your Railway plan gives the service a static outbound IP; otherwise leave the IP list empty (the key stays
-read-only either way).
+Details, including restoring a backup on Railway: [docs/railway.md](docs/railway.md).
 
 ### From source
 

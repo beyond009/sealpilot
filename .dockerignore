@@ -1,6 +1,25 @@
-target
-web/node_modules
+# The build context is an allowlist: only what the Dockerfile builds from. Anything else (docs, .git, data,
+# secrets, build output) never reaches the builder, and editing it does not invalidate the cached layers.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!plugins
+!wit
+!web
+# Compiled into the custom-rules plugin (include_str!).
+!docs/custom-rules.md
+!scripts/docker-entrypoint.sh
+
+# Build output and local state inside the allowed folders.
+**/target
+**/node_modules
+**/*.db
+**/*.db-*
+**/.env
+**/.env.*
 web/dist
-data
-secrets
-.git
+web/dist-demo
+web/test-results
+web/playwright-report
+crates/wasm-host/fuzz

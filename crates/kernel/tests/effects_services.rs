@@ -274,3 +274,42 @@ async fn app_services_and_notify_channels() {
         "names are unique per type"
     );
 }
+
+#[tokio::test]
+async fn nothing_restarts_after_shutdown() {
+    let starts = Arc::new(AtomicUsize::new(0));
+    let provider = FnPlugin::new(
+        &manifest_toml("acme.p", "[provides]\nservices = [\"greeter\"]"),
+        |ctx, _| Box::pin(async move { ctx.provide::<dyn Greeter>("p", Arc::new(G("x"))) }),
+    );
+    let s = starts.clone();
+    let consumer = FnPlugin::new(
+        &manifest_toml("acme.c", "[inject]\nrequired = [\"greeter\"]"),
+        move |_, _| {
+            s.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        },
+    );
+    let tk = test_kernel()
+        .plugin(provider)
+        .plugin(consumer)
+        .start()
+        .await
+        .unwrap();
+    tk.enable("acme.p").await.unwrap();
+    tk.enable("acme.c").await.unwrap();
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    // Stopping the provider takes its service away, which signals a reconcile: it must not start anything again.
+    tk.shutdown().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        tk.state_of("acme.p"),
+        Some(sealpilot_kernel::PluginState::Stopped)
+    );
+    assert_eq!(
+        tk.state_of("acme.c"),
+        Some(sealpilot_kernel::PluginState::Stopped)
+    );
+    assert_eq!(tk.live_effects("acme.p"), 0);
+}
