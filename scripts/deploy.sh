@@ -1,25 +1,38 @@
 #!/usr/bin/env bash
-# One-command deploy of SealPilot to production. See docs/deploy.md.
+# One-command deploy of SealPilot to your own server over ssh. See docs/deploy.md.
 #
-#   scripts/deploy.sh [--dry-run] [<git-ref>]          deploy <git-ref> (default: main)
-#   scripts/deploy.sh [--dry-run] --rollback [<backup>] switch back to sealpilot.prev,
-#                                                       optionally restoring a DB backup
+#   DEPLOY_HOST=your-server scripts/deploy.sh [--dry-run] --release <tag>   deploy a published GitHub Release
+#   DEPLOY_HOST=your-server scripts/deploy.sh [--dry-run] [<git-ref>]       deploy a release.yml artifact
+#   DEPLOY_HOST=your-server scripts/deploy.sh [--dry-run] --rollback [<backup>]
+#                                    switch back to sealpilot.prev, optionally restoring a DB backup
 #
-# The server downloads the release artifact itself (signed, short-lived URL), so nothing
-# large is copied from this machine and no token is ever stored on, or sent to, the server.
+# The server downloads the binary itself (the public release asset, or a signed, short-lived
+# artifact URL), so nothing large is copied from this machine and no token is ever stored
+# on, or sent to, the server.
 #
-# Environment (all optional):
-#   DEPLOY_HOST          ssh host (default: trademon)
+# Environment:
+#   DEPLOY_HOST          ssh host: anything ssh accepts (user@host or a ~/.ssh/config alias). Required.
 #   DEPLOY_SSH           ssh command (default: ssh); tests point it at a local stub
-#   DEPLOY_REPO          GitHub repo (default: beyond009/sealpilot)
+#   DEPLOY_REPO          GitHub repo owner/name (default: beyond009/sealpilot; or your fork)
+#   DEPLOY_SERVICE       systemd unit on the server (default: sealpilot)
+#   DEPLOY_BIN_DIR       binary directory on the server (default: /opt/sealpilot)
+#   DEPLOY_DATA_DIR      data directory on the server (default: /var/lib/sealpilot/data)
+#   DEPLOY_HEALTH_URL    URL checked from the server (default: http://127.0.0.1:8080/api/session)
+#   DEPLOY_KEEP          pre-deploy DB backups to keep (default: 5)
 #   DEPLOY_REMOTE_ROOT   path prefix for every server path; tests only (default: empty)
 #   DEPLOY_POLL          seconds between workflow polls (default: 15)
 #   DEPLOY_HEALTH_SECS   health-check window in seconds (default: 60)
+#   DEPLOY_RUN_TIMEOUT   seconds to wait for a release.yml run (default: 2700)
 set -euo pipefail
 
 REPO=${DEPLOY_REPO:-beyond009/sealpilot}
-HOST=${DEPLOY_HOST:-trademon}
+HOST=${DEPLOY_HOST:-}
 SSH=${DEPLOY_SSH:-ssh}
+SERVICE=${DEPLOY_SERVICE:-sealpilot}
+BIN_DIR=${DEPLOY_BIN_DIR:-/opt/sealpilot}
+DATA_DIR=${DEPLOY_DATA_DIR:-/var/lib/sealpilot/data}
+HEALTH_URL=${DEPLOY_HEALTH_URL:-http://127.0.0.1:8080/api/session}
+KEEP=${DEPLOY_KEEP:-5}
 WORKFLOW=release.yml
 ARTIFACT=sealpilot-linux-x86_64
 POLL=${DEPLOY_POLL:-15}
@@ -31,7 +44,7 @@ MODE=deploy
 REF=main
 BACKUP_NAME=
 
-usage() { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while (($#)); do
   case $1 in
@@ -39,6 +52,12 @@ while (($#)); do
     --rollback)
       MODE=rollback
       if [[ $# -gt 1 && $2 != -* ]]; then BACKUP_NAME=$2; shift; fi
+      ;;
+    --release)
+      MODE=release
+      [[ $# -gt 1 && $2 != -* ]] || { echo "--release needs a tag (e.g. v0.1.0)" >&2; usage 2; }
+      REF=$2
+      shift
       ;;
     -h | --help) usage 0 ;;
     -*) echo "unknown option: $1" >&2; usage 2 ;;
@@ -50,6 +69,10 @@ done
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;33mwarn:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[[ -n $HOST ]] || die "set DEPLOY_HOST to your server's ssh host (user@host or an ~/.ssh/config alias); there is no default"
+[[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "DEPLOY_REPO must be owner/name, not $REPO"
+[[ $KEEP =~ ^[1-9][0-9]*$ ]] || die "DEPLOY_KEEP must be a positive number"
 
 # retry <attempts> <cmd...>: the GitHub API sometimes times out; back off and try again.
 retry() {
@@ -79,15 +102,16 @@ remote_body() {
   cat <<'REMOTE'
 set -euo pipefail
 R=${REMOTE_ROOT:-}
-SVC=sealpilot
-BIN_DIR=$R/opt/sealpilot
+SVC=${SERVICE:-sealpilot}
+BIN_DIR=$R${BIN_DIR:-/opt/sealpilot}
 BIN=$BIN_DIR/sealpilot
 PREV=$BIN_DIR/sealpilot.prev
 MARK=$BIN_DIR/DEPLOYED
-DATA=$R/var/lib/sealpilot/data
+DATA=$R${DATA_DIR:-/var/lib/sealpilot/data}
 DB=$DATA/sealpilot.db
-HEALTH_URL=http://127.0.0.1:8080/api/session
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/api/session}
 HEALTH_SECS=${HEALTH_SECS:-60}
+KEEP=${KEEP:-5}
 
 say() { printf '    [server] %s\n' "$*" >&2; }
 fail() { printf '    [server] FAILED: %s\n' "$*" >&2; exit 1; }
@@ -184,18 +208,28 @@ do_deploy() {
   WORK=$(mktemp -d "$BIN_DIR/.incoming.XXXXXX")
   trap 'rm -rf "$WORK"' EXIT
   local work=$WORK
-  say "downloading artifact"
-  curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$work/a.zip" "$URL" || fail "download failed"
-  python3 -I - "$work/a.zip" "$work" <<'PY' || fail "artifact check failed"
+  local zpath=-
+  if [[ ${KIND:-artifact} == release ]]; then
+    [[ -n ${SUM_URL:-} ]] || fail "missing SUM_URL"
+    say "downloading release asset"
+    curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$work/sealpilot" "$URL" || fail "download failed"
+    curl -fsSL --retry 3 --retry-delay 2 --max-time 60 -o "$work/sealpilot.sha256" "$SUM_URL" || fail "checksum download failed"
+  else
+    say "downloading artifact"
+    zpath=$work/a.zip
+    curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$zpath" "$URL" || fail "download failed"
+  fi
+  python3 -I - "$zpath" "$work" <<'PY' || fail "artifact check failed"
 import hashlib, sys, zipfile
 zpath, dest = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(zpath) as z:
-    names = set(z.namelist())
-    for need in ("sealpilot", "sealpilot.sha256"):
-        if need not in names:
-            sys.exit(f"artifact has no {need} (has: {sorted(names)})")
-    z.extract("sealpilot", dest); z.extract("sealpilot.sha256", dest)
-    if "COMMIT" in names: z.extract("COMMIT", dest)
+if zpath != "-":  # a release.yml artifact: a zip with the binary, its sha256 and COMMIT
+    with zipfile.ZipFile(zpath) as z:
+        names = set(z.namelist())
+        for need in ("sealpilot", "sealpilot.sha256"):
+            if need not in names:
+                sys.exit(f"artifact has no {need} (has: {sorted(names)})")
+        z.extract("sealpilot", dest); z.extract("sealpilot.sha256", dest)
+        if "COMMIT" in names: z.extract("COMMIT", dest)
 want = open(f"{dest}/sealpilot.sha256").read().split()[0].lower()
 h = hashlib.sha256()
 with open(f"{dest}/sealpilot", "rb") as f:
@@ -214,14 +248,14 @@ PY
   fi
   chmod 755 "$work/sealpilot"
 
-  # 2. back up DB (online backup API), keep newest 5
+  # 2. back up DB (online backup API), keep newest $KEEP
   schema_before=$(db_schema "$DB")
   if [[ -f $DB ]]; then
     backup=$DATA/backup-pre-$sha7.db
     say "backing up DB -> $backup"
     rm -f "$backup"
     db_backup "$DB" "$backup" || fail "DB backup failed"
-    { ls -1t "$DATA"/backup-pre-*.db || true; } | tail -n +6 | while read -r f; do rm -f -- "$f"; say "pruned $f"; done
+    { ls -1t "$DATA"/backup-pre-*.db || true; } | tail -n +$((KEEP + 1)) | while read -r f; do rm -f -- "$f"; say "pruned $f"; done
   else
     say "no DB at $DB yet; skipping backup"
   fi
@@ -279,7 +313,7 @@ do_rollback() {
     local safety
     safety=$DATA/backup-rollback-$(date -u +%Y%m%dT%H%M%SZ).db
     [[ -f $DB ]] && { db_backup "$DB" "$safety"; say "saved current DB -> $safety"; out backup "$safety"; }
-    { ls -1t "$DATA"/backup-rollback-*.db 2>/dev/null || true; } | tail -n +6 | while read -r f; do rm -f -- "$f"; done
+    { ls -1t "$DATA"/backup-rollback-*.db 2>/dev/null || true; } | tail -n +$((KEEP + 1)) | while read -r f; do rm -f -- "$f"; done
     db_restore "$DATA/$BACKUP_NAME" "$DB"
     say "restored $BACKUP_NAME"
     out db_restored "$DATA/$BACKUP_NAME"
@@ -315,7 +349,9 @@ REMOTE
 # ---------------------------------------------------------------------------------------
 
 common_vars() {
-  printf 'REMOTE_ROOT=%s\nHEALTH_SECS=%s\n' "$(q "${DEPLOY_REMOTE_ROOT:-}")" "$(q "$HEALTH_SECS")"
+  printf 'REMOTE_ROOT=%s\nHEALTH_SECS=%s\nSERVICE=%s\nBIN_DIR=%s\nDATA_DIR=%s\nHEALTH_URL=%s\nKEEP=%s\n' \
+    "$(q "${DEPLOY_REMOTE_ROOT:-}")" "$(q "$HEALTH_SECS")" "$(q "$SERVICE")" "$(q "$BIN_DIR")" \
+    "$(q "$DATA_DIR")" "$(q "$HEALTH_URL")" "$(q "$KEEP")"
 }
 
 summary() { # reads RESULT lines from the remote output file (bash 3.2 safe: macOS)
@@ -343,12 +379,45 @@ run_remote() { # run_remote <vars>: tee output, print summary, propagate status
 # ---------------------------------------------------------------------------------------
 if [[ $MODE == rollback ]]; then
   if ((DRY_RUN)); then
-    log "dry run: would, on $HOST: stop sealpilot, swap sealpilot <-> sealpilot.prev${BACKUP_NAME:+, restore $BACKUP_NAME (after saving the current DB)}, start, health-check ${HEALTH_SECS}s"
+    log "dry run: would, on $HOST: stop $SERVICE, swap sealpilot <-> sealpilot.prev${BACKUP_NAME:+, restore $BACKUP_NAME (after saving the current DB)}, start, health-check ${HEALTH_SECS}s"
     remote "$(common_vars)"$'\nACTION=probe' | grep -v '^RESULT ' || true
     exit 0
   fi
   log "rolling back on $HOST${BACKUP_NAME:+ (restoring $BACKUP_NAME)}"
   run_remote "$(common_vars)"$'\n'"ACTION=rollback"$'\n'"BACKUP_NAME=$(q "$BACKUP_NAME")"
+  exit
+fi
+
+if [[ $MODE == release ]]; then
+  # A published GitHub Release: public URLs, no token or gh needed.
+  [[ $REF =~ ^[A-Za-z0-9._-]+$ ]] || die "bad tag: $REF"
+  log "resolving tag $REF"
+  refs=$(retry 5 git ls-remote "https://github.com/$REPO" "refs/tags/$REF" "refs/tags/$REF^{}") || die "cannot list tags of $REPO"
+  SHA=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$REF^{}" '$2==t{print $1}')
+  [[ -n $SHA ]] || SHA=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$REF" '$2==t{print $1}')
+  [[ $SHA =~ ^[0-9a-f]{40}$ ]] || die "no tag $REF in $REPO"
+  base="https://github.com/$REPO/releases/download/$REF"
+  if ((DRY_RUN)); then
+    log "dry run: would deploy release $REF (commit $SHA) to $HOST:"
+    cat >&2 <<EOF
+    1. server: curl $base/$ARTIFACT and its .sha256, verify the sha256 and that it is an x86_64 ELF
+    2. server: online-backup the DB to $DATA_DIR/backup-pre-${SHA:0:7}.db, keep newest $KEEP
+    3. server: sealpilot -> sealpilot.prev, new -> sealpilot, systemctl restart $SERVICE
+    4. server: health check ${HEALTH_SECS}s ($SERVICE active, $HEALTH_URL 200, no ERROR in journal);
+       on failure roll back the binary (and the DB if the schema changed) and print the logs
+EOF
+    log "current server state:"
+    remote "$(common_vars)"$'\nACTION=probe' | grep -v '^RESULT ' || true
+    exit 0
+  fi
+  log "deploying release $REF (${SHA:0:7}) to $HOST"
+  run_remote "$(common_vars)
+ACTION=deploy
+KIND=release
+SHA=$(q "$SHA")
+RUN_ID=$(q "$REF")
+URL=$(q "$base/$ARTIFACT")
+SUM_URL=$(q "$base/$ARTIFACT.sha256")"
   exit
 fi
 
@@ -435,9 +504,9 @@ if ((DRY_RUN)); then
   cat >&2 <<EOF
     1. ask GitHub for a short-lived signed download URL for the artifact (token stays here)
     2. server: curl the zip, unzip with python3, verify sha256 against sealpilot.sha256
-    3. server: online-backup the DB to /var/lib/sealpilot/data/backup-pre-${SHA:0:7}.db, keep newest 5
-    4. server: sealpilot -> sealpilot.prev, new -> sealpilot, systemctl restart sealpilot
-    5. server: health check ${HEALTH_SECS}s (unit active, /api/session 200, no ERROR in journal);
+    3. server: online-backup the DB to $DATA_DIR/backup-pre-${SHA:0:7}.db, keep newest $KEEP
+    4. server: sealpilot -> sealpilot.prev, new -> sealpilot, systemctl restart $SERVICE
+    5. server: health check ${HEALTH_SECS}s ($SERVICE active, $HEALTH_URL 200, no ERROR in journal);
        on failure roll back the binary (and the DB if the schema changed) and print the logs
 EOF
   log "current server state:"
