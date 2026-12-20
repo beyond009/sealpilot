@@ -1,8 +1,9 @@
 # Self-hosting and deploying SealPilot
 
 SealPilot is one Linux x86_64 binary with the web UI embedded. This guide runs it on a server of your own under
-systemd, upgrades it with one command, and keeps backups you can restore. Docker and Railway are covered in the
-[README](../README.md#quick-start); the backup, restore and heartbeat sections below apply to them too.
+systemd, upgrades it with one command, and keeps backups you can restore. [Docker](#docker) has its own section
+below and Railway its own page ([railway.md](railway.md)); the backup, restore and heartbeat sections apply to them
+too. The short version of each is in the [README](../README.md#quick-start).
 
 Throughout, `your-server` stands for anything `ssh` accepts (`user@host` or an alias in `~/.ssh/config`) and
 `sealpilot.example.com` for your own domain.
@@ -234,6 +235,34 @@ Point `DEPLOY_SSH` at a wrapper that runs the remote script locally (`shift; exe
 `PATH`. Cases worth covering: the happy path (a release, reusing a run, triggering a new one through flaky API
 calls), a sha256 mismatch, a failed health check with and without a migration, `--rollback` with and without a
 backup, and `--dry-run` leaving every server file unchanged.
+
+## Docker
+
+The repository's `docker-compose.yml` builds the image from source and runs it:
+
+```sh
+git clone https://github.com/beyond009/sealpilot.git && cd sealpilot
+docker compose up -d --build
+docker compose logs sealpilot | grep "setup token"
+```
+
+Open `http://127.0.0.1:8080`, enter the setup token from the log and choose the admin password.
+
+- The port is published on `127.0.0.1` only; reach it any of the ways in
+  [Reaching the UI](#reaching-the-ui-do-you-need-a-domain) (no domain needed), and set
+  `SEALPILOT_SECURE_COOKIE=true` when it is served over HTTPS.
+- `data/` holds the database; `secrets/master.key` encrypts the stored API keys and channel tokens.
+  **Back up both, separately.**
+- `docker-compose.yml` sets `TZ`; change it to your own time zone.
+- The container starts as root only to give `data/` and `secrets/` to its `sealpilot` user (uid 10001), then runs
+  the server as that user. Run commands in it as that user too:
+  `docker compose exec -u sealpilot sealpilot sealpilot backup`.
+- Upgrade: `git pull && docker compose up -d --build`. On SIGTERM the server finishes requests in flight, stops its
+  plugins and closes the database.
+
+**Prebuilt image.** Each release tag also publishes a multi-arch image (linux/amd64 and linux/arm64) to
+`ghcr.io/beyond009/sealpilot`, tagged `X.Y.Z`, `X.Y` and `latest` ([details](railway.md#prebuilt-image)). To use
+it instead of building, replace `build: .` in `docker-compose.yml` with `image: ghcr.io/beyond009/sealpilot:<version>`.
 
 ## Encrypted backups
 
