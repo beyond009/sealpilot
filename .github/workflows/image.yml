@@ -11,6 +11,8 @@ on:
     paths:
       - Dockerfile
       - .dockerignore
+      # A new workspace member outside the allowlist breaks the build (it did once: tools/ai-eval).
+      - Cargo.toml
       - scripts/docker-entrypoint.sh
       - .github/workflows/image.yml
 

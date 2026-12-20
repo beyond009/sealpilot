@@ -7,6 +7,8 @@
 !plugins
 !wit
 !web
+# Every workspace member must be present for cargo metadata, even ones not in the image (tools/ai-eval).
+!tools
 # Compiled into the custom-rules plugin (include_str!).
 !docs/custom-rules.md
 !scripts/docker-entrypoint.sh
