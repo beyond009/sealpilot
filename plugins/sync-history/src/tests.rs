@@ -326,3 +326,24 @@ async fn spawn_sync_does_not_start_twice() {
 fn manifest_is_valid() {
     sealpilot_kernel::Manifest::parse(include_str!("../plugin.toml")).unwrap();
 }
+
+#[test]
+fn bitget_and_deribit_sources() {
+    use crate::{source_of, SYNCED_KINDS};
+    for k in ["bitget", "bitget_uta", "deribit"] {
+        assert!(SYNCED_KINDS.contains(&k), "{k}");
+    }
+    // Classic Bitget accounts merge the closed positions Bitget reports; the others rebuild from fills.
+    assert_eq!(source_of("bitget"), "bitget");
+    assert_eq!(source_of("bitget_uta"), "fills");
+    assert_eq!(source_of("deribit"), "fills");
+}
+
+#[test]
+fn coinbase_and_kraken_rebuild_from_fills() {
+    use crate::{source_of, SYNCED_KINDS};
+    for k in ["coinbase", "kraken"] {
+        assert!(SYNCED_KINDS.contains(&k), "{k}");
+        assert_eq!(source_of(k), "fills");
+    }
+}

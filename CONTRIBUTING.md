@@ -53,6 +53,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test --all
 (cd web && npm run build && npm test)
 (cd plugins-examples && cargo test)
+(cd web && npm run e2e:demo)              # browser tests on the demo build; see docs/testing.md
 ```
 
 If you change the WIT package, the guest SDK or the example plugins, rebuild the WASM fixtures with

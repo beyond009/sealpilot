@@ -7,7 +7,7 @@ still parse (new fields are optional and omitted when empty).
 
 | Kind | Trait | Provided by | Notes |
 |---|---|---|---|
-| `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid`, `exchange.coinbase`, `exchange.kraken` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
+| `exchange` | `exchange::ExchangeAdapter` | `exchange.okx`, `exchange.binance`, `exchange.bybit`, `exchange.gate`, `exchange.hyperliquid`, `exchange.bitget`, `exchange.deribit`, `exchange.coinbase`, `exchange.kraken` (service name = exchange) | Read-only: check key, view, realized since, close result, equity, private streams, history (incremental, cursor-based), Binance history files. No order API exists. |
 | `history.sync` | `exchange::HistorySync` | `sync.history` | `sync_now(account)` (the monitor awaits it before `trade.closed`), `spawn_sync`, `running`, and (default methods, added after 716a1a9) `spawn_full_history`, `jobs`, `import`. |
 | `rules` | `rules::RuleEngine` | `rules.core`, `rules.custom` | `rules()` lists what an engine checks; `check(&RuleSet, &LivePass)` is a dry run. Engines emit `rule.broken@1` themselves. `rules::active_engines(&Kernel)` backs the "risk control off" guard. |
 
@@ -83,6 +83,17 @@ Additive fields:
   close judge `seen` (what the owner saw); `trip` is what the exchange booked.
 - `rule.broken@1`: `alert_key` (engine's de-duplication key, also the alert store key), `ts`, `detail` (the
   engine's structured message, labels masked).
+- `trade.closed@1` and `rule.broken@1`: `test` (omitted when false), for the owner's pipeline self-test.
+
+## Test events
+
+`Event::is_test` (default false; `TradeClosed` and `RuleBroken` return their `test` field; a JSON payload counts
+when it has `"test": true`). The kernel never logs a test event, whatever `DURABLE` says, and hands it only to
+listeners of plugins matching `TEST_HEARS` (`["rules."]`, a reserved prefix) — `hears_tests(id)`. The tap still
+carries it, with `TappedEvent::test` set (not serialized), so the app's self-test can read the engines' answers;
+the app's rule sink, the monitor's collector and the browser event stream drop tapped test events. An engine
+that hears a test trade must not remember it (`rules.core` judges it on a copy of its state and marks its answers
+`test`).
 
 ## Clock
 

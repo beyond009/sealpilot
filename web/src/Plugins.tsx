@@ -10,6 +10,7 @@ import { MarketTab, PackageCard, ProcessPlugins, type PackageInfo } from "./Plug
 import "./plugins.css";
 import { BusyLabel, Skeleton, Spinner, useAction, useStaggerOnce, useToast } from "@sealpilot/ui";
 import { LoadError, PluginsSkeleton } from "./loading";
+import { BackupsCard } from "./Backups";
 
 type Risk = "low" | "medium" | "high";
 type Localized = Record<string, string>;
@@ -210,6 +211,8 @@ export function Plugins() {
           ))}
         </ul>
       )}
+      {/* Encrypted backups: an app feature, configured here with the rest of the server's settings. */}
+      {tab === "installed" && <BackupsCard />}
       {list && tab === "installed" && <DevMode on={list.dev_mode} onChange={setDev} />}
       {list && tab === "installed" && list.dev_mode && <ProcessPlugins onChanged={load} />}
     </section>

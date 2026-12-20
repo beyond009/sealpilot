@@ -1,0 +1,64 @@
+# External heartbeat: notices when SealPilot is down or its monitoring has stalled, even if the process is gone.
+#
+# Every 15 minutes it fetches the public health endpoint at the URL in the repository variable HEARTBEAT_URL
+# (Settings → Secrets and variables → Actions → Variables), e.g. https://sealpilot.example.com/api/health.
+# The run fails when the endpoint is unreachable, answers with an error, says "ok": false, or reports
+# monitor_age_s above 600. GitHub emails the owner when a scheduled run fails; no secret is needed.
+# With HEARTBEAT_URL unset the job is skipped. The URL lives only in that variable, never in the repository.
+#
+# GitHub pauses scheduled workflows in a repository with no activity for 60 days; re-enable it from the
+# Actions tab (or push a commit). See docs/deploy.md.
+name: heartbeat
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: heartbeat
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: ${{ vars.HEARTBEAT_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the health endpoint
+        env:
+          URL: ${{ vars.HEARTBEAT_URL }}
+          MAX_AGE_S: "600"
+        run: |
+          set -u
+          body=""
+          for attempt in 1 2 3; do
+            if body=$(curl -fsS --max-time 20 --retry 0 -H 'Accept: application/json' "$URL"); then
+              break
+            fi
+            body=""
+            echo "attempt $attempt: unreachable or HTTP error"
+            sleep 20
+          done
+          if [ -z "$body" ]; then
+            echo "::error::SealPilot is unreachable (3 attempts)"
+            exit 1
+          fi
+          ok=$(printf '%s' "$body" | jq -r '.ok' 2>/dev/null || true)
+          age=$(printf '%s' "$body" | jq -r '.monitor_age_s // empty' 2>/dev/null || true)
+          version=$(printf '%s' "$body" | jq -r '.version // "?"' 2>/dev/null || true)
+          echo "ok=$ok monitor_age_s=$age version=$version"
+          if [ "$ok" != "true" ]; then
+            echo "::error::SealPilot answered but monitoring is not ok (ok=$ok, monitor_age_s=$age)"
+            exit 1
+          fi
+          case "$age" in
+            ''|*[!0-9]*) echo "::error::the answer has no monitor_age_s"; exit 1 ;;
+          esac
+          if [ "$age" -gt "$MAX_AGE_S" ]; then
+            echo "::error::the last monitor pass was ${age}s ago (more than ${MAX_AGE_S}s)"
+            exit 1
+          fi
+          echo "SealPilot is up and monitoring (last pass ${age}s ago)"

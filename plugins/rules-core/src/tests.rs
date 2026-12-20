@@ -159,6 +159,7 @@ fn live_pass_path_matches_the_monitor() {
                     liquidated: false,
                 }),
                 seen: None,
+                test: false,
             };
             let (t, pnl, liq) = closed_trip(&ev);
             let got = on_close(&mut st, &t, pnl, liq, &r, MASK);
@@ -286,6 +287,7 @@ fn stub() -> Box<dyn Plugin> {
                 detail: None,
                 msg_key: None,
                 params: None,
+                test: false,
             }])
         }
     }
@@ -493,4 +495,96 @@ async fn settings_rpc_validates() {
     let (_, v) = call("engines", Value::Null).await;
     assert_eq!(v["active"][0]["name"], "core");
     assert_eq!(v["rules"].as_array().unwrap().len(), RULE_IDS.len());
+}
+
+fn closed_event(pnl: f64, test: bool) -> TradeClosed {
+    let key = format!("0|TEST-USDT-SWAP|long|{}", T0);
+    TradeClosed {
+        account: 0,
+        key: key.clone(),
+        trip: Trip {
+            key,
+            inst: "TEST-USDT-SWAP".into(),
+            base: "TEST".into(),
+            dir: sealpilot_kernel::events::Dir::Long,
+            opened_ms: T0,
+            closed_ms: T0 + 30 * MIN,
+            entry_px: 100.0,
+            exit_px: 90.0,
+            max_qty: 10.0,
+            notional: 1000.0,
+            gross: pnl,
+            fee: 0.0,
+            funding: 0.0,
+            net: pnl,
+            liquidated: false,
+            carried: false,
+            leverage: None,
+        },
+        history_key: None,
+        reported: Some(CloseResult {
+            pnl,
+            liquidated: false,
+        }),
+        seen: None,
+        test,
+    }
+}
+
+async fn closed_and_collect(tk: &TestKernel, ev: TradeClosed) -> Vec<Value> {
+    let mut rx = tk.subscribe();
+    tk.parallel(ev).await.unwrap();
+    let mut out = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        if e.event == "rule.broken" {
+            assert!(e.test, "answers to a test are marked test");
+            out.push(e.payload);
+        }
+    }
+    out
+}
+
+/// A self-test trade is judged on a copy of the rules' memory: the same loss twice gives the alert twice, a win
+/// leaves no "last win" behind, nothing is saved, and every answer is marked `test`. With the close rules off,
+/// the engine still answers (`self_test`).
+#[tokio::test]
+async fn a_test_trade_is_judged_but_never_remembered() {
+    let j = Arc::new(Journal::default());
+    *j.rules.lock().unwrap() = serde_json::to_value(RuleSettings::default()).unwrap();
+    let tk = kernel(j.clone()).await;
+    tk.enable(ID).await.unwrap();
+    tk.settle().await;
+    let saved = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT value FROM kernel_kv WHERE plugin = 'rules.core' AND key = 'state'",
+        )
+        .fetch_optional(tk.pool())
+        .await
+        .unwrap()
+    };
+    // A real close first, so the rules have a memory on disk (its sent key would hide a repeat).
+    tk.parallel(closed_event(-1000.0, false)).await.unwrap();
+    let before = saved().await;
+    assert!(
+        before.as_deref().is_some_and(|s| s.contains("loss_cap|")),
+        "{before:?}"
+    );
+    for _ in 0..2 {
+        let got = closed_and_collect(&tk, closed_event(-1000.0, true)).await;
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["rule_id"], "loss_cap");
+        assert_eq!(got[0]["test"], true);
+    }
+    let got = closed_and_collect(&tk, closed_event(500.0, true)).await;
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0]["rule_id"], "self_test");
+    assert_eq!(saved().await, before, "the rules' memory is not saved");
+    // The close rules off: still an answer.
+    let mut r = RuleSettings::default();
+    r.enabled.loss_cap = false;
+    r.enabled.liquidation = false;
+    *j.rules.lock().unwrap() = serde_json::to_value(r).unwrap();
+    let got = closed_and_collect(&tk, closed_event(-1000.0, true)).await;
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0]["rule_id"], "self_test");
 }

@@ -3,6 +3,7 @@
 mod alert_sink;
 mod api;
 mod auth;
+mod backup;
 mod config;
 mod crypto;
 mod custom_rules;
@@ -10,6 +11,7 @@ mod history_api;
 mod journal;
 mod keycheck;
 mod monitor;
+mod ops;
 mod plug;
 mod push;
 mod sync;
@@ -44,11 +46,15 @@ pub struct AppState {
     pub setup_token: Mutex<Option<String>>,
     pub login_failures: Mutex<Vec<Instant>>,
     pub monitor: monitor::Monitor,
+    /// The watchdog's memory and the pipeline self-test.
+    pub ops: ops::Ops,
     /// Key re-checks: one at a time, spaced out.
     pub keycheck: keycheck::Checker,
     /// The plugin kernel (RFC 0001), on the same database.
     pub kernel: Arc<sealpilot_kernel::Kernel>,
     pub plug: plug::Plug,
+    /// Encrypted backups: the local folder, one run at a time, the GitHub transport.
+    pub backup: backup::Backups,
 }
 
 pub fn now_ms() -> i64 {
@@ -119,6 +125,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/accounts/{id}", delete(api::delete_account))
         .route("/settings/rules", get(api::get_rules).put(api::put_rules))
         .route("/settings/tz", axum::routing::put(api::put_browser_zone))
+        .route("/backup", get(backup::get).put(backup::put_settings))
+        .route("/backup/run", post(backup::run_now))
         .route(
             "/custom-rules",
             get(custom_rules::rules_alias).post(custom_rules::rules_alias),
@@ -184,7 +192,15 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(journal::tags_alias).put(journal::tags_alias),
         )
         .route("/journal/tags/rename", post(journal::rename_alias))
-        .route("/health", get(plug::health::get))
+        // Public heartbeat for an outside checker: `{ok, monitor_age_s, version}` only (ops::health).
+        .route("/health", get(ops::health))
+        // iPhone Health days (the session's view; it was `GET /api/health` before the heartbeat took that path).
+        .route("/health/days", get(plug::health::get))
+        .route("/ops/status", get(ops::status))
+        .route(
+            "/ops/selftest",
+            post(ops::run_selftest).put(ops::put_selftest),
+        )
         .route(
             "/health/token",
             post(plug::health::new_token).delete(plug::health::delete_token),
@@ -265,9 +281,26 @@ async fn main() -> anyhow::Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Before the config and the database: restore may replace the database, and needs no master key (nor makes one).
+    if args.first().map(String::as_str) == Some("restore") {
+        return backup::cli_restore(
+            &args[1..],
+            &config::data_dir_from_env().join("sealpilot.db"),
+        )
+        .await;
+    }
     let cfg = config::Config::from_env()?;
     let db = open_db(&cfg.data_dir.join("sealpilot.db")).await?;
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("backup") {
+        return backup::cli_backup(
+            &args[1..],
+            db,
+            crypto::Sealer::new(&cfg.master_key),
+            backup::dir_from_env(&cfg.data_dir),
+        )
+        .await;
+    }
     if args.first().map(String::as_str) == Some("add-account") {
         let state = new_state(&cfg, db).await?;
         plug::ready(&state).await;
@@ -278,8 +311,12 @@ async fn main() -> anyhow::Result<()> {
     // Stores and delivers the rules engines' `rule.broken@1`.
     plug::rules_sink::spawn(state.clone());
     tokio::spawn(monitor::run(state.clone()));
+    // Watches the monitor and the streams; runs the weekly self-test when the owner turned it on.
+    tokio::spawn(ops::run(state.clone()));
     // Re-checks every key's permissions once the kernel settles, then every 24 h.
     tokio::spawn(keycheck::run(state.clone()));
+    // The daily encrypted backup, when the owner has turned it on.
+    tokio::spawn(backup::run_scheduler(state.clone()));
     if !auth::user_exists(&state)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?
@@ -316,6 +353,7 @@ async fn build_state(
     setup_token: Option<String>,
     data_dir: std::path::PathBuf,
 ) -> anyhow::Result<Arc<AppState>> {
+    let backup = backup::Backups::new(backup::dir_from_env(&data_dir));
     let (kernel, plug) = plug::start(&db, data_dir).await?;
     Ok(Arc::new(AppState {
         db,
@@ -324,22 +362,24 @@ async fn build_state(
         setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
         monitor: Default::default(),
+        ops: Default::default(),
         keycheck: Default::default(),
         kernel,
         plug,
+        backup,
     }))
 }
 
-/// `sealpilot add-account okx|binance <label>`: reads KEY=, SECRET= and (OKX) PASSPHRASE= lines from stdin,
+/// `sealpilot add-account <exchange> <label>`: reads KEY=, SECRET= and (OKX, Bitget) PASSPHRASE= lines from stdin,
 /// so the key never appears in the command line or the shell history. Runs the first sync before returning.
 async fn cli_add_account(args: &[String], state: Arc<AppState>) -> anyhow::Result<()> {
     use std::io::Read;
     let (Some(exchange), Some(label)) = (args.first(), args.get(1)) else {
-        anyhow::bail!("usage: sealpilot add-account okx|binance <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
+        anyhow::bail!("usage: sealpilot add-account okx|binance|bybit|gate|bitget|deribit <label>   (key lines on stdin: KEY=, SECRET=, PASSPHRASE=)");
     };
     let ex = sealpilot_exchange::Exchange::parse(exchange).ok_or_else(|| {
         anyhow::anyhow!(
-            "exchange must be okx, binance, bybit, gate, hyperliquid, coinbase or kraken"
+            "exchange must be okx, binance, bybit, gate, hyperliquid, bitget, deribit, coinbase or kraken"
         )
     })?;
     let exists: Option<i64> =
@@ -1129,7 +1169,7 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
-        let (_, v, _) = call(&app, "GET", "/api/health", json!({}), Some(&c)).await;
+        let (_, v, _) = call(&app, "GET", "/api/health/days", json!({}), Some(&c)).await;
         assert_eq!(v["days"].as_array().unwrap().len(), 1, "{v}");
         assert_eq!(v["days"][0]["sleep_min"], 370.0);
         assert_eq!(v["days"][0]["resting_hr"], 61.0);
@@ -1603,6 +1643,7 @@ mod tests {
                 detail: None,
                 msg_key: None,
                 params: None,
+                test: false,
             })
             .await
             .unwrap();

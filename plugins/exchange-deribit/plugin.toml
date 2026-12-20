@@ -1,0 +1,20 @@
+id = "exchange.deribit"
+name = { zh = "Deribit", en = "Deribit" }
+description = { zh = "读取 Deribit BTC、ETH 永续与交割合约（币本位与 USDC 结算）以及期权持仓，只读。", en = "Reads Deribit BTC and ETH perpetuals and futures (inverse and USDC-settled), and options positions. Read-only." }
+version = "0.1.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "MIT"
+
+[permissions]
+net = ["www.deribit.com"]
+secrets = ["sign:exchange"]
+# The key fields of the accounts page's add form.
+ui = ["accounts.exchange"]
+
+[provides]
+services = ["exchange:deribit"]
+
+[client]
+entry = "client/index.tsx"

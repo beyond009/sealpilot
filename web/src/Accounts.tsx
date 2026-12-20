@@ -8,7 +8,7 @@ import { BusyLabel, useToast } from "@sealpilot/ui";
 import { AccountsSkeleton } from "./loading";
 import { HistoryProgress } from "./HistoryProgress";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
-import { api, errorText, type Account } from "./api";
+import { api, errorText, knownAccountCount, rememberAccountCount, type Account } from "./api";
 import { dateTime } from "./format";
 import { useT } from "./i18n";
 import { usePlugins } from "./plugins/host";
@@ -29,29 +29,44 @@ const LOGO: Record<string, string> = {
 // Inner margin around each mark, as a share of the tile (Bybit's icon brings its own tile).
 const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14 };
 
-/** The exchange's logo on a small tile; a letter for an exchange without one (Coinbase and Kraken: a letter in the
- * exchange's colour, see styles.css). */
+/** The exchange's logo on a small tile; a monogram (its first letter, on its own colour) for one without a logo. */
 export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
   const src = LOGO[ex];
+  if (!src)
+    return (
+      <span className="ex-logo ex-mono" data-ex={ex} style={{ width: size, height: size, fontSize: Math.round(size * 0.5) }}>
+        {ex.slice(0, 1).toUpperCase()}
+      </span>
+    );
   return (
     <span className="ex-logo" data-ex={ex} style={{ width: size, height: size, padding: Math.round(size * (PAD[ex] ?? 0)) }}>
-      {src ? <img src={src} alt="" /> : ex.slice(0, 1).toUpperCase()}
+      <img src={src} alt="" />
     </span>
   );
 }
 
-export function Accounts() {
+/** `initial`: the list the shell already has, shown at once (the page reads it again). */
+export function Accounts({ initial = null }: { initial?: Account[] | null } = {}) {
   const t = useT();
-  const [list, setList] = useState<Account[]>([]);
+  const [list, setList] = useState<Account[]>(initial ?? []);
   const [form, setForm] = useState({ exchange: "okx", label: "", key: "", secret: "", passphrase: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [listLoaded, setListLoaded] = useState(false);
+  const [listLoaded, setListLoaded] = useState(initial !== null);
   const toast = useToast();
   const host = usePluginHost();
   const { loaded } = usePlugins();
   const exchanges = useSlotList(SLOT).filter((c) => c.key === "fields");
-  const load = useCallback(() => api<Account[]>("GET", "/accounts").then(setList, (e) => setError(errorText(e))).finally(() => setListLoaded(true)), []);
+  const load = useCallback(
+    () =>
+      api<Account[]>("GET", "/accounts")
+        .then((l) => {
+          setList(l);
+          rememberAccountCount(l.length);
+        }, (e) => setError(errorText(e)))
+        .finally(() => setListLoaded(true)),
+    [],
+  );
   useEffect(() => void load(), [load]);
   // The picked exchange's plugin is off: pick the first one that is on (once every plugin has registered).
   useEffect(() => {
@@ -97,7 +112,7 @@ export function Accounts() {
       <p className="muted">{t("accountsIntro")}</p>
       <UnsafeKeyBanners accounts={list} />
       {!listLoaded ? (
-        <AccountsSkeleton />
+        <AccountsSkeleton n={knownAccountCount()} />
       ) : list.length === 0 ? (
         <div className="empty">{t("noAccounts")}</div>
       ) : (
@@ -166,7 +181,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   };
   const key = keyState(a);
   const kc = a.key_check;
-  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "coinbase", "kraken"].includes(a.account_kind);
+  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit", "coinbase", "kraken"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
     <li className={`acct-card key-${key}`}>

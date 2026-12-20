@@ -7,6 +7,28 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Encrypted backups**: `sealpilot backup` and an opt-in daily run take an online snapshot of the database, compress
+  it with zstd and encrypt it with age to the owner's public keys (the server never holds a key that opens one), with
+  a manifest (version, schema, sha256, row counts). Kept locally (7 daily, 4 weekly, 6 monthly), optionally uploaded
+  to a release in a private GitHub repository (fine-grained token, sealed, pruned by the same rule), or pulled over
+  ssh with `scripts/pull-backup.sh`. `sealpilot restore --from <file> --identity <key>` checks the sha256, integrity
+  and row counts (`--verify-only` changes nothing), refuses to replace a database without `--force`, and runs the
+  migrations. A Backups card on the Plugins page; a failing run alerts once.
+- **Monitoring health**: a pipeline self-test on the Channels page ("Send a test alert", optionally weekly) that
+  sends a synthetic `[TEST]` trade through the rules engines, alert sink and every channel and shows each stage
+  ticked or crossed, without storing anything; a watchdog that alerts once when no monitor pass completes for
+  5 minutes or a stream is down for more than 10 (and once on recovery), with a status pill in the sidebar; and a
+  public `GET /api/health` (`ok`, `monitor_age_s`, `version`) with a GitHub Actions heartbeat workflow
+  (`HEARTBEAT_URL`). iPhone Health's session view moved from `GET /api/health` to `GET /api/health/days`.
+- **Browser end-to-end tests** (Playwright, `web/e2e`, [docs/testing.md](docs/testing.md)): every page in both
+  languages and themes at desktop and phone width, the main flows, layout shift and visual baselines on the demo
+  build; first-run setup, settings, plugins and Market against the real server binary. CI runs them.
+- **Bitget and Deribit** (`exchange.bitget`, `exchange.deribit`), read-only like the others. Bitget: USDT-M
+  perpetuals on classic and unified trading accounts (key, secret and passphrase; keys with trade or withdraw
+  permission are refused). Deribit: BTC/ETH perpetuals and futures, coin-margined and USDC-settled, with inverse
+  results converted to USD; options positions show in Live, read-only, and stay out of the trade history (the trade
+  model has no option type yet) while counting in the day's realized result. Keys whose scope holds any `read_write` are refused. Both have positions, stops, orders,
+  equity, history sync with real fees and funding, candles and private streams.
 - **Coinbase and Kraken accounts** (`exchange.coinbase`, `exchange.kraken`): Coinbase Advanced Trade (US futures,
   perpetual-style included, and USD spot fills) and Kraken Futures (perpetual and fixed-maturity), read-only like
   the other exchanges: key check that refuses keys able to trade or move funds, positions, stops, orders, equity,
@@ -91,6 +113,14 @@ All notable changes to SealPilot are listed here. The format follows
   (React, `@sealpilot/ui`, `@sealpilot/plugin-client`) come from the sandbox runtime and JSX uses the automatic
   runtime. The previous `esbuild --external` script left bare imports that a sandboxed frame cannot load.
 - CI builds tests without debug info.
+
+### Fixed
+
+- A new install with no exchange account can open Rules, Channels, Plugins and the other pages; it no longer sends
+  every page back to Accounts. Accounts still opens first on landing.
+- The trade and dashboard filters (account, search, rule) have accessible names.
+- The Market tab shows "the marketplace is not open yet" as a calm note, not a red load error; its folded cards lost
+  an empty band under their title.
 
 ### Before the plugin architecture
 

@@ -1,0 +1,40 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1767685381615,
+  "data": [
+    {
+      "marginCoin": "USDT",
+      "symbol": "BTCUSDT",
+      "holdSide": "short",
+      "openDelegateSize": "0",
+      "marginSize": "103.1894785714285715",
+      "available": "0.0155",
+      "locked": "0",
+      "total": "0.0155",
+      "leverage": "14",
+      "achievedProfits": "8.605233333333333",
+      "openPriceAvg": "88505.233333333333",
+      "marginMode": "crossed",
+      "posMode": "hedge_mode",
+      "unrealizedPL": "-72.8215833333333385",
+      "liquidationPrice": "5737867.8639926850760812",
+      "keepMarginRate": "0.004",
+      "markPrice": "93203.4",
+      "marginRatio": "0.0028541392311979",
+      "breakEvenPrice": "85283.0669339944416898",
+      "totalFee": "-56.8315381906",
+      "deductedFee": "0.92414181",
+      "cashDividend": "0",
+      "grant": "",
+      "assetMode": "union",
+      "autoMargin": "off",
+      "takeProfit": "",
+      "stopLoss": "",
+      "takeProfitId": "",
+      "stopLossId": "",
+      "cTime": "1766103799183",
+      "uTime": "1767682800537"
+    }
+  ]
+}

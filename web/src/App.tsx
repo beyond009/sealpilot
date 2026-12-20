@@ -1,5 +1,5 @@
-import { useCallback, useContext, useEffect, useState } from "react";
-import { api, errorText, type Account, type Session } from "./api";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { api, errorText, rememberAccountCount, type Account, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
 import { Live } from "./Live";
@@ -11,6 +11,7 @@ import "./customrules.css";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
 import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 import { Plugins } from "./Plugins";
+import { MonitorPill } from "./Ops";
 import { useEngineState } from "./ruleEngines";
 import { PluginsProvider, usePlugins } from "./plugins/host";
 import { Slot, usePluginHost, useSlotList, type Contribution } from "@sealpilot/plugin-client/host";
@@ -24,8 +25,19 @@ export function App() {
     setLangState(l);
   };
   const [session, setSession] = useState<Session | null>(null);
+  // The account list is read behind the splash too, so the shell's first paint has it: the sidebar's accounts and
+  // the Accounts page lay out once instead of growing from a skeleton (layout shift).
+  const [firstAccounts, setFirstAccounts] = useState<Account[] | null>(null);
   const refresh = useCallback(() => {
-    api<Session>("GET", "/session").then(setSession, () => setSession({ setup_needed: false, logged_in: false }));
+    api<Session>("GET", "/session").then(
+      async (s) => {
+        const list = s.logged_in ? await api<Account[]>("GET", "/accounts").catch(() => null) : null;
+        if (list) rememberAccountCount(list.length);
+        setFirstAccounts(list);
+        setSession(s);
+      },
+      () => setSession({ setup_needed: false, logged_in: false }),
+    );
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -38,7 +50,7 @@ export function App() {
         <Gate mode="login" onDone={refresh} />
       ) : (
         <PluginsProvider>
-          <Shell onLogout={refresh} />
+          <Shell onLogout={refresh} initialAccounts={firstAccounts} />
         </PluginsProvider>
       )}
       </ToastProvider>
@@ -190,7 +202,7 @@ function PluginNav({ current, collapsed, onOpen }: { current: { plugin: string; 
   );
 }
 
-function Shell({ onLogout }: { onLogout: () => void }) {
+function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAccounts: Account[] | null }) {
   const t = useT();
   const [page, setPageState] = useState<Page>(pageFromHash);
   const [plugPage, setPlugPage] = useState(pluginPageFromHash);
@@ -222,11 +234,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [accounts, setAccounts] = useState<Account[] | null>(initialAccounts);
+  // A new install opens on Accounts, once: only when it would open on Live (no page in the address). Every other
+  // page stays reachable without an account (plugins, rules and channels are set up before the first key).
+  const landed = useRef(false);
   useEffect(() => {
     api<Account[]>("GET", "/accounts").then((l) => {
       setAccounts(l);
-      if (l.length === 0) setPageState("accounts");
+      if (!landed.current && l.length === 0 && pageFromHash() === "live" && !window.location.hash.startsWith("#live")) {
+        window.history.replaceState(null, "", "#accounts");
+        setPageState("accounts");
+      }
+      landed.current = true;
     }, () => setAccounts([]));
   }, [page]);
   const logout = async () => {
@@ -281,6 +300,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <PluginNav current={page === "plugin" ? plugPage : null} collapsed={collapsed} onOpen={openPluginPage} />
         </nav>
         <div className="side-foot">
+          <MonitorPill collapsed={collapsed} onOpen={() => setPage("channels")} />
           {accounts && accounts.length > 0 && (
             <button className="side-accounts" onClick={() => setPage("accounts")} title={accounts.map((a) => a.label).join(", ")}>
               <span className="logo-stack">
@@ -332,7 +352,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         ) : page === "ai" ? (
           <AiPage />
         ) : page === "accounts" ? (
-          <Accounts />
+          <Accounts initial={accounts} />
         ) : page === "rules" ? (
           <Rules />
         ) : page === "plugins" ? (

@@ -23,8 +23,9 @@ This file describes the system as it is. The plugin architecture is specified in
   turn on an AI feature) receive trade data with account labels replaced, never a key. The plugin marketplace index
   is fetched only when you open the Market tab or check for updates.
 - **One binary, one database.** A single Rust executable serves the API and the web UI; all state is one SQLite
-  file in `data/`. `docker compose up` is the whole install. Backup = copy `data/` **and** the master key (kept
-  outside `data/`, see [Key storage](#key-storage)).
+  file in `data/`. `docker compose up` is the whole install. Backups are encrypted to the owner's age key and kept
+  locally, on GitHub or pulled over ssh ([Backups](#backups)); the master key (kept outside `data/`, see
+  [Key storage](#key-storage)) is backed up by the owner, separately.
 - **Read-only by construction.** A key is checked for read-only permissions when it is added, and refused if it can
   trade, transfer or withdraw; it is checked again on every start and once a day ([Key re-check](#key-re-check)). The exchange clients implement read endpoints only (plus Binance's listen key, which
   grants no trading), and the kernel has no order API and no permission that could grant one.
@@ -96,14 +97,14 @@ page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">`
 | --- | --- |
 | `sealpilot-core` | Domain types, round trips, live tracking, history statistics, trial and benchmark scoring, report text. Pure, no I/O. Re-exports the rule engine. |
 | `sealpilot-rules` (`plugins/rules-core/engine`) | The rule checks, rule costs, rule settings and alert texts. Pure. |
-| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate, Hyperliquid, Coinbase Advanced Trade and Kraken Futures: REST, private streams, history files. Requests are signed through a `Keys` trait (HMACs, ES256), so a client never holds the secret. |
+| `sealpilot-exchange` | Read-only clients for OKX, Binance (Portfolio Margin and USDⓈ-M), Bybit, Gate, Bitget, Deribit, Hyperliquid, Coinbase Advanced Trade and Kraken Futures: REST, private streams, history files. Requests are signed through a `Keys` trait (HMACs, ES256), so a client never holds the secret. |
 | `sealpilot-notify` | Message formatting and the channel clients the app uses today. |
 | `sealpilot-ai`, `sealpilot-ai-kit` | Model wire protocols (OpenAI-compatible, Anthropic, Gemini) and shared parts of the `ai.*` and `llm.*` plugins. |
 | `sealpilot-kernel` | The plugin kernel (above). |
 | `sealpilot-wasm-host` | wasmtime host for the WIT package `sealpilot:plugin@0.1.0` (`wit/`). |
 | `sealpilot-plugin` (`crates/plugin-guest`) | Guest SDK for WASM plugin authors. |
 | `sp-plugin` | CLI: scaffold, build, lint, inspect, test, pack, sign, verify, marketplace index and revocation. |
-| `sealpilot` (bin) | Config, SQLite, key sealing, auth, HTTP API, exchange sync, live monitor, scheduler, plugin installer, embedded web UI. |
+| `sealpilot` (bin) | Config, SQLite, key sealing, auth, HTTP API, exchange sync, live monitor, scheduler, encrypted backups, plugin installer, embedded web UI. |
 
 `web/` holds the React + Vite UI, built into `web/dist` and embedded in the binary, plus the packages
 `@sealpilot/plugin-client` and `@sealpilot/ui`.
@@ -113,7 +114,9 @@ page; third-party UI runs in an opaque-origin `<iframe sandbox="allow-scripts">`
 App tables (`crates/sealpilot/migrations`; 0001–0016 are frozen as the kernel's baseline, later ones are additive):
 
 - `settings` – key/value: rule settings, timezone, report time, the live monitor's state (`live_state`), the VAPID
-  key, plugin installer settings.
+  key, plugin installer settings, backup settings and status (`backup`, `backup_status`), the sealed GitHub token
+  for backups (`backup_github_token`), the watchdog's record (`watchdog_alerted`) and the self-test's schedule
+  (`selftest`).
 - `users` – one admin account (argon2 password hash); sessions in `sessions`.
 - `accounts` – exchange, label, account kind, sealed key material, IP restriction seen at the check, sync status,
   and (0017) the last key re-check: `key_state`, `key_checked_at`, `key_problems`, `key_error`/`key_error_at`,
@@ -166,6 +169,75 @@ runs the adapter's `check_key` (the same check as when the account was added) on
   run (absent before, so the golden snapshots are unchanged). No key material is stored, logged or returned:
   errors are kept as their kind, and `problems` are the exchange's words about permissions.
 
+### Backups
+
+`crates/sealpilot/src/backup/` makes encrypted offsite backups that can be restored without trusting the server
+(operator steps in [docs/deploy.md](docs/deploy.md#encrypted-backups)).
+
+- **What:** an online snapshot (`VACUUM INTO`) of the database, with `manifest.json` (format, app version, app and
+  kernel schema, time, sha256 and size of the database, rows per table, `master_key_included: false`), in a tar,
+  compressed with zstd, encrypted with age to one or more public keys: X25519 (`age1…`) or post-quantum
+  (`age1pq1…`), one kind per list. Secrets inside the database stay sealed by the master key; the master key is
+  never in a backup. A sidecar `<file>.json` holds the encrypted file's size and sha256 and nothing secret.
+- **When:** `sealpilot backup` (CLI), the card's "Back up now" (`POST /api/backup/run`), and a daily run at the
+  owner's hour in the rules' time zone, off by default (`PUT /api/backup` turns it on; a run missed while the
+  server was down runs when it is back). One run at a time.
+- **Where:** always the local folder (`SEALPILOT_BACKUP_DIR`, default `<data dir>/backups`; folder 700, files 600);
+  optionally the assets of one release in a private GitHub repository (`api.github.com` and `uploads.github.com`
+  only, through a `Transport` trait that tests replace); and pull mode, `scripts/pull-backup.sh` on the owner's
+  machine over ssh. Retention, local and GitHub alike: the newest backup of each of the last 7 days, 4 ISO weeks
+  and 6 months (UTC) that have one, plus the newest.
+- **Secrets:** the server holds public keys only; a pasted private key is refused without being echoed. The GitHub
+  token (fine-grained, one repository, Contents read/write) is sealed in `settings` (`backup:github` context), is
+  write-only in the API, goes only into the Authorization header, and is scrubbed from every error. Runs are audited
+  as `app.backup` / `backup:<daily|manual|cli|github>` with no payload.
+- **Failures** are recorded in `backup_status`, shown on the card, and alerted once through the alert sink in the
+  alert language ("SealPilot backup failed: …" / "SealPilot 备份失败：…"); the next success re-arms the alert.
+- **Restore:** `sealpilot restore --from <file> --identity <age key file> [--verify-only] [--force]` checks the
+  sidecar, age's authentication, the database's sha256, `PRAGMA integrity_check` and every table's row count, in a
+  temporary folder, before touching the data folder. It refuses to replace a database without `--force` (the old
+  one is kept as `sealpilot.db.pre-restore-<time>`), refuses a schema newer than the binary, and runs the app and
+  kernel migrations afterwards. It needs no master key and runs before the server's config loads.
+
+### Monitoring health
+
+Three checks, from the inside out, so the owner learns when the monitoring itself is broken
+(`crates/sealpilot/src/ops/`).
+
+- **Pipeline self-test** (opt-in). The Channels page's "Send a test alert" button (`POST /api/ops/selftest`), and
+  an optional weekly run (off by default; `PUT /api/ops/selftest {"weekly": true}`, the first run a week after it
+  is turned on). It sends one synthetic closed trade (`TEST-USDT-SWAP`, account 0, a loss of 1.5 × the per-trade
+  limit) through the real path, timing each stage:
+  1. `trade.closed@1` with `test: true` on the kernel bus;
+  2. the rules engines' answers, `rule.broken@1` marked `test`, read from the kernel tap (`rules.core` judges the
+     trade on a copy of its memory and drops it; with the close rules off it still answers `self_test`);
+  3. the alert sink's rendering in the alert language, every line prefixed `[TEST]` / `[测试]`;
+  4. delivery to every enabled channel through the `notify.*` plugins, with each channel's answer;
+  5. the daily report's lines for the trade, as a preview (never sent).
+
+  The result panel ticks or crosses each stage, shows the time taken and which channels accepted. **Test events
+  are a kernel rule**: an event whose payload says `"test": true` (`Event::is_test`) is never written to
+  `kernel_event_log`, and reaches only listeners of plugins in `TEST_HEARS` (`rules.`, a reserved prefix: the
+  official engines). `sync.history`, the trial, the benchmark, AI features and third-party plugins never hear it;
+  the app's rule sink, the monitor and the browser event stream skip tapped test events. Nothing is stored: no
+  trade, fill, stat, alert row, scorecard, trial or benchmark change (the tests compare every table before and
+  after). Only the channels' own delivery status moves, because a message really went out.
+- **Watchdog.** The monitor records each completed pass and which accounts it read; the stream tasks record
+  whether each private stream is connected (open for 20 s, or an event, counts as up; down from the first drop).
+  Every 30 s, apart from the monitor's loop, the watchdog checks: no account read for **5 minutes** while accounts
+  exist is a stall; a stream down for more than **10 minutes** is an outage. Each change is sent once through the
+  alert sink in the alert language ("SealPilot monitoring stalled …" / "SealPilot 监控已停滞 …", "the exchange
+  stream (WebSocket) has been down …" / "交易所实时推送（WebSocket）已断开 …"), and the recovery once.
+  `settings.watchdog_alerted` keeps what was told, so an unchanged state or a restart never repeats it. The
+  sidebar footer shows a pill: "Monitoring ok" / "Monitoring stalled" / "stream down" (`GET /api/ops/status`).
+- **External heartbeat.** `GET /api/health` is public and returns only
+  `{"ok": bool, "monitor_age_s": n, "version": "…"}` (no account data, no counts); `ok` is false while stalled.
+  `.github/workflows/heartbeat.yml` fetches the URL in the repository variable `HEARTBEAT_URL` every 15 minutes
+  and fails (GitHub then emails the owner) when it is unreachable, not ok, or `monitor_age_s` > 600; it skips
+  when the variable is unset ([deploy.md](docs/deploy.md#external-heartbeat-github-actions)). iPhone Health's
+  session view, which used `GET /api/health` before, is at `GET /api/health/days`. `GET /health` (no `/api`)
+  stays the container's liveness check.
+
 ### Rules
 
 | Rule | Live | History |
@@ -193,6 +265,23 @@ trial period adds its own equity-floor alert.
   orders, user stream.
 - Binance USDⓈ-M futures (fapi): the same for non-PM accounts.
 - Bybit unified accounts, Gate USDT futures.
+- Bitget USDT-M perpetuals, classic accounts (`/api/v2/mix`, kind `bitget`) and unified trading accounts (`/api/v3`,
+  kind `bitget_uta`); the key check finds which one a key belongs to (`/api/v3/account/settings`). Classic keys must
+  hold only the read-only authorities of `/api/v2/spot/account/info` (`cpor`, `coor`, ...); unified keys must report
+  `permType: read-only` and no withdrawal. The passphrase is placed by the kernel, as OKX's. Classic history merges
+  Bitget's closed positions (fees and funding included, liquidations marked from `burst_*` fills); unified history is
+  rebuilt from fills and financial records. Sizes are in the base coin. 90 days of history.
+- Deribit: BTC/ETH perpetuals and dated futures, coin-margined (sizes in USD, results and fees in the coin, converted
+  at the trade's index price) and USDC-settled (`BTC_USDC-PERPETUAL`, already in coins and USDC). Each REST request
+  is signed with `deri-hmac-sha256` through the vault; no access token is kept. The key check asks `public/auth`
+  (`client_signature`) for every write scope with a 60 s expiry: Deribit narrows the grant to the key's own scopes,
+  so a `read_write` scope in the answer means the key can write, and it is refused; `account:read` and `trade:read`
+  are required. History is fill-based: trades (`kind=future`), deliveries and perpetual funding (`interest_pl`) from
+  the transaction log, a year back on first sync. The stream logs in with `account:read trade:read` only.
+- Options (Deribit) are a known gap: the trade model (`Fill`, `Trip`, `Position`) has no instrument kind, strike,
+  expiry or premium. Options positions are shown in Live (USD at the index, no leverage or liquidation price; the
+  stop rules can flag them), and their trades are kept out of fills and trips; they still count in the day's
+  realized result (`realized_since`), which the daily loss limit reads.
 - Hyperliquid: a wallet address only, no key.
 - Coinbase Advanced Trade (`exchange.coinbase`): US futures through the FCM (`/cfm/positions`; fixed-expiry and
   perpetual-style `-CDE` contracts, sized by the product's `contract_size`), open orders, and fills of futures and
@@ -234,11 +323,13 @@ only.
 - First run: enter the setup token printed in the server log and create the admin password; with no account yet,
   the app opens the Accounts page.
 - Live: open positions with stop coverage and risk, open orders, today's result, alerts and the day's closes.
-- Rules (from `rules.core`) and custom rules (from `rules.custom`), Channels (add, test, enable).
+- Rules (from `rules.core`) and custom rules (from `rules.custom`), Channels (add, test, enable, and the pipeline
+  self-test). The sidebar footer shows whether monitoring is running.
 - Dashboard: KPI tiles, equity curve, monthly bars, biggest losses, hold-time and instrument breakdowns, rule cost
   table. Trades: filterable list; each trade shows its fills, chart, rule tags, notes and plan.
 - Trial, AI, Accounts.
-- Plugins: installed plugins (enable, configure, permissions, rollback, uninstall) and the Market tab.
+- Plugins: installed plugins (enable, configure, permissions, rollback, uninstall), the Backups card (last success,
+  size, destination, next run, "Back up now", settings) and the Market tab.
 
 ### Security
 
@@ -255,7 +346,7 @@ only.
 ## Roadmap
 
 Done: skeleton, history and dashboard, live monitor and alerts, browser push, daily report, journal, trial periods,
-AI features; the plugin kernel, WASM host, `sp-plugin`, signed packages and the browser sandbox (RFC 0001 P1–P3,
+AI features, encrypted backups; the plugin kernel, WASM host, `sp-plugin`, signed packages and the browser sandbox (RFC 0001 P1–P3,
 P5–P7 and most of P4).
 
 Next:

@@ -29,7 +29,7 @@ const DAY: i64 = 86_400_000;
 const YEAR: i64 = 365 * DAY;
 /// Binance USDⓈ-M futures launched in September 2019.
 const BINANCE_FUTURES_START: i64 = 1_567_296_000_000;
-/// Account kinds that have futures history (Coinbase: futures and USD spot fills).
+/// Account kinds that have history (Coinbase: futures and USD spot fills). The live monitor watches the same kinds.
 pub const SYNCED_KINDS: &[&str] = &[
     "okx",
     "binance_pm",
@@ -39,6 +39,9 @@ pub const SYNCED_KINDS: &[&str] = &[
     "hyperliquid",
     "coinbase",
     "kraken",
+    "bitget",
+    "bitget_uta",
+    "deribit",
 ];
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -54,6 +57,8 @@ fn source_of(kind: &str) -> &'static str {
     match kind {
         "okx" => "okx",
         "gate" => "gate",
+        // Classic Bitget accounts report closed positions with fees and funding; unified ones are fill-based.
+        "bitget" => "bitget",
         _ => "fills",
     }
 }

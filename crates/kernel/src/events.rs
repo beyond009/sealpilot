@@ -124,6 +124,14 @@ pub struct TradeClosed {
     /// win) judge what the owner saw, while `trip` is what the exchange booked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<SeenClose>,
+    /// A synthetic trade from the owner's pipeline self-test (additive): never logged, heard only by the
+    /// official rules engines ([`crate::TEST_HEARS`]), which must not remember it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub test: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// The live monitor's view of a closed position: its first and last sighting and its largest size.
@@ -140,6 +148,9 @@ impl Event for TradeClosed {
     const NAME: &'static str = "trade.closed";
     const VERSION: u32 = 1;
     const DURABLE: bool = true;
+    fn is_test(&self) -> bool {
+        self.test
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,11 +187,18 @@ pub struct RuleBroken {
     /// The key's parameters (labels masked) (additive).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<serde_json::Value>,
+    /// The engine's answer to a self-test trade (additive): never logged and heard by no plugin, only by the
+    /// app's tap, where the self-test collects it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub test: bool,
 }
 impl Event for RuleBroken {
     const NAME: &'static str = "rule.broken";
     const VERSION: u32 = 1;
     const DURABLE: bool = true;
+    fn is_test(&self) -> bool {
+        self.test
+    }
 }
 
 /// `day.closed@1` (durable): the owner's local day ended.

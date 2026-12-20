@@ -6,6 +6,7 @@ import manifests from "virtual:sealpilot/plugin-manifests";
 import type { PluginManifestInfo } from "../../packages/plugin-client/vite/manifests";
 import type { AiView, RuleSettings } from "../api";
 import { initialLang } from "../i18n";
+import { demoMarketNotPublic } from "./knobs";
 
 /** A built-in plugin's demo backend; everything the Plugins page shows of it comes from its plugin.toml. */
 export interface PluginDemo {
@@ -389,6 +390,12 @@ const semverGt = (a: string, b: string) => {
 
 function market() {
   if (!indexUrl) return { configured: false };
+  // The server's answer while the official index cannot be fetched (its repository is private for now).
+  if (demoMarketNotPublic())
+    throw Object.assign(new DemoRefused("The SealPilot plugin marketplace is not public yet."), {
+      status: 502,
+      details: { code: "fetch", details: { reason: "not_public", index_url: indexUrl } },
+    });
   return {
     configured: true,
     index_url: indexUrl,

@@ -1,8 +1,12 @@
 //! Read-only exchange clients. Only GET endpoints (plus Binance's listen-key, which grants no trading) exist here.
 
+pub mod bitget;
 pub mod bybit;
 pub mod candles;
 pub mod coinbase;
+pub mod deribit;
+#[cfg(test)]
+pub(crate) mod fake;
 pub mod files;
 pub mod gate;
 pub mod history;
@@ -35,6 +39,8 @@ pub enum Exchange {
     Hyperliquid,
     Coinbase,
     Kraken,
+    Bitget,
+    Deribit,
 }
 
 impl Exchange {
@@ -47,6 +53,8 @@ impl Exchange {
             "hyperliquid" => Some(Self::Hyperliquid),
             "coinbase" => Some(Self::Coinbase),
             "kraken" => Some(Self::Kraken),
+            "bitget" => Some(Self::Bitget),
+            "deribit" => Some(Self::Deribit),
             _ => None,
         }
     }
@@ -59,7 +67,23 @@ impl Exchange {
             Self::Hyperliquid => "hyperliquid",
             Self::Coinbase => "coinbase",
             Self::Kraken => "kraken",
+            Self::Bitget => "bitget",
+            Self::Deribit => "deribit",
         }
+    }
+    /// Every exchange, in the picker's order.
+    pub const ALL: [Exchange; 7] = [
+        Self::Okx,
+        Self::Binance,
+        Self::Bybit,
+        Self::Gate,
+        Self::Hyperliquid,
+        Self::Bitget,
+        Self::Deribit,
+    ];
+    /// OKX and Bitget keys come with a passphrase.
+    pub fn needs_passphrase(self) -> bool {
+        matches!(self, Self::Okx | Self::Bitget)
     }
     /// Hyperliquid reads by wallet address: no secret.
     pub fn needs_secret(self) -> bool {
@@ -101,8 +125,9 @@ pub struct KeyCheck {
     pub read_only: bool,
     /// Human-readable reasons the key is not acceptable (empty when read_only).
     pub problems: Vec<String>,
-    /// "okx", "binance_pm" (Portfolio Margin) or "binance_um" (classic USDⓈ-M futures) or "binance_spot", or the
-    /// exchange's name.
+    /// "okx", "binance_pm" (Portfolio Margin), "binance_um" (classic USDⓈ-M futures), "binance_spot", "bybit",
+    /// "gate", "hyperliquid", "bitget" (classic account), "bitget_uta" (unified account), "deribit", "coinbase" or
+    /// "kraken".
     pub account_kind: String,
     /// The key is bound to IP addresses on the exchange side; None when unknown.
     pub ip_restricted: Option<bool>,
@@ -121,6 +146,8 @@ pub struct Client {
     pub coinbase_base: String,
     /// Kraken Futures (`https://futures.kraken.com`).
     pub kraken_base: String,
+    pub bitget_base: String,
+    pub deribit_base: String,
     pub(crate) gate_mult: std::sync::Arc<std::sync::Mutex<Option<(i64, gate::Multipliers)>>>,
     pub(crate) cb_products: std::sync::Arc<std::sync::Mutex<coinbase::Products>>,
 }
@@ -149,6 +176,8 @@ impl Client {
             hyperliquid_base: "https://api.hyperliquid.xyz".into(),
             coinbase_base: "https://api.coinbase.com".into(),
             kraken_base: "https://futures.kraken.com".into(),
+            bitget_base: "https://api.bitget.com".into(),
+            deribit_base: "https://www.deribit.com".into(),
             gate_mult: Default::default(),
             cb_products: Default::default(),
         }
@@ -274,6 +303,8 @@ impl Client {
             Exchange::Hyperliquid => self.hl_check(c.key()).await,
             Exchange::Coinbase => self.coinbase_check(c).await,
             Exchange::Kraken => self.kraken_check(c).await,
+            Exchange::Bitget => self.bitget_check(c).await,
+            Exchange::Deribit => self.deribit_check(c).await,
         }
     }
 }

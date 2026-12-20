@@ -8,3 +8,5 @@ secrets/
 .env
 web/dist-demo/
 web/dist-plugin-dev/
+web/test-results/
+web/e2e-report/

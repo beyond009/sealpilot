@@ -54,10 +54,18 @@ struct Acc {
 }
 
 async fn accounts(state: &AppState) -> Result<Vec<Acc>> {
-    let rows: Vec<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ('okx', 'binance_pm', 'binance_um', 'bybit', 'gate', 'hyperliquid', 'coinbase', 'kraken') ORDER BY id")
-            .fetch_all(&state.db)
-            .await?;
+    // The kinds the monitor watches are the kinds that have history (one list, in sync.history). They are
+    // constants, so they go into the query as literals.
+    let kinds = sealpilot_plugin_sync_history::SYNCED_KINDS
+        .iter()
+        .map(|k| format!("'{k}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(&format!(
+        "SELECT id, label, account_kind, exchange FROM accounts WHERE account_kind IN ({kinds}) ORDER BY id"
+    ))
+    .fetch_all(&state.db)
+    .await?;
     Ok(rows
         .into_iter()
         .map(|(id, label, kind, exchange)| Acc {
@@ -276,6 +284,14 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
         }
     }
     save_state(state, &ls).await?;
+    // The watchdog's record: the pass completed, and these accounts were read in it.
+    let all: Vec<i64> = accs.iter().map(|a| a.id).collect();
+    let read: Vec<i64> = all
+        .iter()
+        .copied()
+        .filter(|id| !failed.contains_key(id))
+        .collect();
+    state.ops.pass_done(now, &all, &read);
     let streams = {
         let s = state.monitor.streams.lock().expect("streams lock");
         accs.iter()
@@ -599,6 +615,13 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
         }
         keep
     });
+    // The watchdog follows the streams of accounts whose exchange plugin is on.
+    let streaming: Vec<i64> = accs
+        .iter()
+        .filter(|a| adapter(state, a).is_ok_and(|ad| ad.streams(&a.ex) > 0))
+        .map(|a| a.id)
+        .collect();
+    state.ops.keep_streams(&streaming);
     for a in accs {
         if streams.get(&a.id).is_some_and(|h| !h.is_finished()) {
             continue;
@@ -629,11 +652,14 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
                     async move {
                         let mut backoff = 1u64;
                         loop {
+                            st.ops.stream_connecting(id, index, now_ms());
                             let (etx, mut erx) = mpsc::channel::<StreamEvent>(64);
                             let fwd = {
-                                let (tx, label) = (tx.clone(), label.clone());
+                                let (tx, label, st) = (tx.clone(), label.clone(), st.clone());
                                 tokio::spawn(async move {
                                     while let Some(e) = erx.recv().await {
+                                        // An event proves the connection.
+                                        st.ops.stream_up(id, index, now_ms());
                                         let e = crate::plug::emit::library_event(e);
                                         if tx.send((id, label.clone(), e)).await.is_err() {
                                             break;
@@ -642,7 +668,19 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
                                 })
                             };
                             let started = std::time::Instant::now();
-                            let r = ad.stream(&ex, index, etx).await;
+                            // A stream that stays open counts as connected after a short while.
+                            let r = {
+                                let run = ad.stream(&ex, index, etx);
+                                tokio::pin!(run);
+                                tokio::select! {
+                                    r = &mut run => r,
+                                    _ = tokio::time::sleep(crate::ops::STREAM_UP_AFTER) => {
+                                        st.ops.stream_up(id, index, now_ms());
+                                        run.await
+                                    }
+                                }
+                            };
+                            st.ops.stream_down(id, index, now_ms());
                             let _ = fwd.await;
                             if started.elapsed() > Duration::from_secs(120) {
                                 backoff = 1;
