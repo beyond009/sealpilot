@@ -7,6 +7,22 @@ All notable changes to SealPilot are listed here. The format follows
 
 Nothing yet.
 
+## [0.1.1] - 2026-12-20
+
+### Fixed
+
+- The Docker image builds again: `tools/ai-eval` had joined the workspace but was missing from the build context, so
+  the 0.1.0 image (and Railway builds from `main`) failed. The image workflow now also runs on pull requests that
+  change `Cargo.toml`. The container image `ghcr.io/beyond009/sealpilot` is published from this release on, for
+  linux/amd64 and linux/arm64.
+
+### Changed
+
+- API-key check problems carry stable codes and are shown in the app's language (English or Chinese), with each
+  exchange's own advice; alerts use the alert language. Old stored problems still show as they were.
+- README rewritten for the public launch, in English and Chinese, with screenshots; Docker details moved to
+  [docs/deploy.md](docs/deploy.md).
+
 ## [0.1.0] - 2026-12-20
 
 The first public release. SealPilot is a self-hosted trading journal and risk monitor for crypto futures traders: it
