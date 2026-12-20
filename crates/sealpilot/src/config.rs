@@ -44,6 +44,30 @@ impl Config {
     }
 }
 
+/// The upstream repository: the default answer to "where is the source?" (AGPL-3.0 §13).
+pub const DEFAULT_SOURCE_URL: &str = "https://github.com/beyond009/sealpilot";
+
+/// `SEALPILOT_SOURCE_URL`: where network users get the source of the running version. Someone running a modified
+/// SealPilot points it at their own source; unset or not a plain http(s) address, it is the upstream repository.
+/// The UI links to it from the sign-in page and the app (GET /api/session `source_url`).
+pub fn source_url() -> String {
+    valid_source_url(std::env::var("SEALPILOT_SOURCE_URL").ok().as_deref())
+}
+
+fn valid_source_url(v: Option<&str>) -> String {
+    match v.map(str::trim) {
+        Some(u)
+            if u.len() <= 512
+                && (u.starts_with("https://") || u.starts_with("http://"))
+                && u.len() > "https://".len()
+                && !u.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>".contains(c)) =>
+        {
+            u.to_string()
+        }
+        _ => DEFAULT_SOURCE_URL.to_string(),
+    }
+}
+
 /// `SEALPILOT_DATA_DIR`, default `data`.
 pub fn data_dir_from_env() -> PathBuf {
     PathBuf::from(std::env::var("SEALPILOT_DATA_DIR").unwrap_or_else(|_| "data".into()))
@@ -140,5 +164,20 @@ mod tests {
         let hex = "00ff".repeat(16);
         let b64 = base64::engine::general_purpose::STANDARD.encode([0u8, 0xff].repeat(16));
         assert_eq!(decode_key(&hex).unwrap(), decode_key(&b64).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod source_url_tests {
+    use super::{valid_source_url, DEFAULT_SOURCE_URL};
+
+    #[test]
+    fn source_url_is_a_plain_http_address_or_the_default() {
+        assert_eq!(valid_source_url(Some("https://git.example.com/me/sealpilot")), "https://git.example.com/me/sealpilot");
+        assert_eq!(valid_source_url(Some(" http://10.0.0.2/src.tar.gz ")), "http://10.0.0.2/src.tar.gz");
+        for bad in [None, Some(""), Some("javascript:alert(1)"), Some("ftp://x"), Some("https://a b"), Some("https://"), Some("https://x\"y")] {
+            assert_eq!(valid_source_url(bad), DEFAULT_SOURCE_URL, "{bad:?}");
+        }
+        assert_eq!(valid_source_url(Some(&format!("https://{}", "a".repeat(600)))), DEFAULT_SOURCE_URL);
     }
 }
