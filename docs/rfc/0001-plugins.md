@@ -180,7 +180,7 @@ entry = "client/index.tsx"     # optional browser part
 | `write:rules` | propose → owner confirms → applied; every change notified and revertible | high |
 | `write:notes` `write:plans` | write journal data | medium |
 | `write:health` | with `read:health`: set up and cut off a health source's link (`health.link`), optionally deleting its days | medium |
-| `secrets:sign:exchange` | kernel signs with the account key (HMAC-SHA256, Ed25519, EIP-712) | high |
+| `secrets:sign:exchange` | kernel signs with the account key (HMAC-SHA256, Ed25519, EIP-712), or attaches it (a header; an OAuth access token it mints from the stored refresh token) | high |
 | `secrets:llm` | provider plugins only: the gateway attaches the key | high |
 | `llm:use` | requests through the gateway (privacy filter always on) | medium |
 | `notify:send` | push to the owner, rate-limited | low |
@@ -196,6 +196,15 @@ A filtered `read:trades{accounts=[..]}` narrows events the same way as reads: a 
 Secrets the kernel places into a request (header, URL, path segment, JSON field) live in zeroized buffers: the
 built JSON body and the header value are wiped when the request is dropped, and the transport frees the body
 through the same owner.
+
+`SecretPlacement::OAuth2Bearer(grant)`: the request's secret is an OAuth 2.0 refresh token (RFC 6749 §6). The kernel
+posts it, with the grant's client secret (also a vault reference), to the grant's token URL (a manifest host),
+caches the access token in memory per plugin, grant and secret value until shortly before it expires, and attaches
+it as `Authorization: Bearer`. A 401 drops the cached token and a GET is tried once more. The plugin never holds
+the refresh token, the client secret or the access token; answers that echo any of them are scrubbed. For
+read-only checks, `VaultHandle::oauth2_scopes` reports the scopes of a fresh token (the answer's `scope`, else the
+JWT's `scope`/`scp` claim) and `VaultHandle::oauth2_probe` asks for a token with a narrower scope and reports
+only whether it was issued, refused (with the OAuth error code) or neither.
 
 ## 6. Events v1
 

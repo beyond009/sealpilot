@@ -310,6 +310,55 @@ impl VaultHandle {
         Ok(sig)
     }
 
+    /// The scopes a fresh access token of an OAuth refresh-token grant carries (`refresh` is the refresh token).
+    /// Asks the token endpoint for a new token (not the cached one, so a narrowed grant shows at once), reads
+    /// its scopes (see [`crate::OAuth2Scopes`]) and drops it. Needs the secrets' permission; audited. Only scope
+    /// names and the lifetime come back.
+    pub async fn oauth2_scopes(
+        &self,
+        refresh: &SecretRef,
+        grant: &crate::oauth::OAuth2Grant,
+    ) -> Result<crate::oauth::OAuth2Scopes> {
+        let l = crate::oauth::load(&self.ctx, refresh, grant).await?;
+        let a = crate::oauth::request(&self.ctx, grant, &l, grant.scope.as_deref()).await?;
+        let Some(token) = a.token.as_ref() else {
+            return Err(KernelError::Unavailable(match &a.error {
+                Some(e) => format!(
+                    "the token endpoint refused the grant: HTTP {} {e}",
+                    a.status
+                ),
+                None => format!("the token endpoint gave no access token: HTTP {}", a.status),
+            })
+            .into());
+        };
+        Ok(crate::oauth::OAuth2Scopes {
+            scopes: crate::oauth::scopes_of(a.scope.as_deref(), Some(token)),
+            expires_in: a.expires_in,
+        })
+    }
+
+    /// Asks the token endpoint for an access token with exactly `scope` (RFC 6749 §6: a refresh may ask for a
+    /// subset of the grant's scopes) and says whether the server gave one. A read-only check asks for a write
+    /// scope and expects [`crate::ScopeProbe::Refused`]. The token, if any, is dropped unused and never cached.
+    /// Needs the secrets' permission; audited.
+    pub async fn oauth2_probe(
+        &self,
+        refresh: &SecretRef,
+        grant: &crate::oauth::OAuth2Grant,
+        scope: &str,
+    ) -> Result<crate::oauth::ScopeProbe> {
+        use crate::oauth::ScopeProbe;
+        let l = crate::oauth::load(&self.ctx, refresh, grant).await?;
+        let a = crate::oauth::request(&self.ctx, grant, &l, Some(scope)).await?;
+        Ok(match (a.token, a.error) {
+            (Some(t), _) => ScopeProbe::Granted {
+                scopes: crate::oauth::scopes_of(a.scope.as_deref(), Some(&t)),
+            },
+            (None, Some(error)) if (400..500).contains(&a.status) => ScopeProbe::Refused { error },
+            _ => ScopeProbe::Unclear { status: a.status },
+        })
+    }
+
     /// Hands a secret the plugin received (a token typed into a setup form) to the kernel. Attach it with
     /// [`HeldSecret::secret_ref`]; only this plugin can, and only until the guard is dropped.
     pub fn hold(&self, secret: impl Into<Vec<u8>>) -> HeldSecret {

@@ -24,6 +24,7 @@ mod llm;
 pub mod llm_route;
 mod manifest;
 mod notify;
+mod oauth;
 mod permissions;
 pub mod review;
 pub mod rules;
@@ -75,6 +76,7 @@ pub use manifest::{
     RESERVED_PREFIXES, WASM_WORLDS,
 };
 pub use notify::{Notifier, NotifyReport};
+pub use oauth::{OAuth2Grant, OAuth2Scopes, ScopeProbe, TokenBody};
 pub use permissions::{Grants, Permission, Risk, RouteKind, READ_OBJECTS, UI_SLOTS, WRITE_OBJECTS};
 pub use review::{BenchResult, ReportSection, TradeBench};
 pub use rules::{RuleEngine, RuleInfo, RuleSet, RULESET_VERSION};

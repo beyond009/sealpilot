@@ -99,6 +99,11 @@ pub enum SecretPlacement {
     /// plaintext payload and [`EgressRequest::url`] must be empty. The kernel encrypts the payload, signs the
     /// VAPID token and posts to the subscription's endpoint, which must be a manifest host.
     WebPush { vapid: SecretRef, contact: String },
+    /// OAuth 2.0: the secret is a refresh token; the kernel trades it at the grant's token endpoint for an access
+    /// token (cached until shortly before it expires) and sends `Authorization: Bearer <access token>`. The plugin
+    /// sees none of the three. A 401 drops the cached token and a GET is sent once more with a new one. See
+    /// [`crate::oauth`].
+    OAuth2Bearer(Box<crate::oauth::OAuth2Grant>),
 }
 
 /// The placeholder [`SecretPlacement::PathSegment`] replaces.
@@ -215,7 +220,7 @@ impl EgressResponse {
 }
 
 /// Headers a plugin may not set: they would change where or how the request goes.
-const FORBIDDEN_HEADERS: &[&str] = &[
+pub(crate) const FORBIDDEN_HEADERS: &[&str] = &[
     "host",
     "content-length",
     "transfer-encoding",
@@ -295,12 +300,44 @@ impl EgressClient {
     /// Sends a request. Redirects are not followed (a redirect could leave the manifest's hosts); proxies are
     /// not used (the checked address must be the one connected to). An attached secret is placed first, so the
     /// URL that is checked is the URL that is sent; the response and any error are scrubbed of it.
-    pub async fn send(&self, mut req: EgressRequest) -> Result<EgressResponse> {
+    pub async fn send(&self, req: EgressRequest) -> Result<EgressResponse> {
+        let oauth_get = matches!(req.secret, Some((_, SecretPlacement::OAuth2Bearer(_))))
+            && (req.method == Method::GET || req.method == Method::HEAD);
+        if !oauth_get {
+            return self.send_once(req).await;
+        }
+        // An access token may be revoked or expire early: the 401 dropped it, so the retry gets a new one.
+        let resp = self.send_once(req.clone()).await?;
+        if resp.status != 401 {
+            return Ok(resp);
+        }
+        self.send_once(req).await
+    }
+
+    async fn send_once(&self, mut req: EgressRequest) -> Result<EgressResponse> {
         let k = self.ctx.kernel()?;
         let mut secret_headers: Vec<(HeaderName, HeaderValue)> = Vec::new();
         let mut used: Vec<String> = Vec::new();
         let mut secrets: Vec<crate::vault::SecretBytes> = Vec::new();
-        if let Some((r, at)) = req.secret.take() {
+        let mut oauth_key: Option<[u8; 32]> = None;
+        let mut attach = req.secret.take();
+        if let Some((r, SecretPlacement::OAuth2Bearer(grant))) = &attach {
+            let l = crate::oauth::load(&self.ctx, r, grant).await?;
+            let (token, key) = crate::oauth::access_token(&self.ctx, grant, &l).await?;
+            let value = Zeroizing::new(format!(
+                "Bearer {}",
+                std::str::from_utf8(token.expose())
+                    .map_err(|_| KernelError::Unavailable("the access token is not text".into()))?
+            ));
+            secret_headers.push(sensitive("authorization", value.as_bytes())?);
+            used.extend(l.used.iter().cloned());
+            oauth_key = Some(key);
+            secrets.push(token);
+            secrets.push(l.refresh);
+            secrets.extend(l.client_secret);
+            attach = None;
+        }
+        if let Some((r, at)) = attach {
             let (secret, label) = crate::secret_use::load_for(&self.ctx, &r).await?;
             used.push(label);
             let text = || {
@@ -349,6 +386,7 @@ impl EgressClient {
                         secret_headers.push(sensitive(&h, &v)?);
                     }
                 }
+                SecretPlacement::OAuth2Bearer(_) => unreachable!("placed above"),
             }
             secrets.push(secret);
         }
@@ -404,6 +442,64 @@ impl EgressClient {
             }
         };
         for s in &secrets {
+            resp.body = Bytes::from(crate::secret_use::scrub_bytes(&resp.body, s.expose()));
+            for (_, v) in resp.headers.iter_mut() {
+                *v = crate::secret_use::scrub(v, s.expose());
+            }
+        }
+        if let (Some(key), 401) = (oauth_key, resp.status) {
+            k.oauth.evict(&key);
+        }
+        Ok(resp)
+    }
+
+    /// A kernel-built request (an OAuth token request): checked like any other, audited (`net:<host>` and the
+    /// secrets' `used` labels), the answer and errors scrubbed of `secrets`.
+    pub(crate) async fn send_wire(
+        &self,
+        method: Method,
+        url: &str,
+        headers: reqwest::header::HeaderMap,
+        body: Option<Zeroizing<Vec<u8>>>,
+        used: &[String],
+        secrets: &[&crate::vault::SecretBytes],
+    ) -> Result<EgressResponse> {
+        let k = self.ctx.kernel()?;
+        let (url, addrs) = self.check(url).await?;
+        let host = url
+            .host_str()
+            .unwrap_or_default()
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let wire = WireRequest {
+            method,
+            url,
+            host: host.clone(),
+            addrs,
+            headers,
+            body,
+            timeout: k.limits.egress_timeout,
+            max_response: k.limits.egress_max_response,
+        };
+        self.ctx.allow(&format!("net:{host}"));
+        for u in used {
+            self.ctx.allow(u);
+        }
+        let mut resp = match k.transport.send(wire).await {
+            Ok(r) => r,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                let clean = secrets
+                    .iter()
+                    .fold(msg.clone(), |m, s| crate::secret_use::scrub(&m, s.expose()));
+                return Err(if clean == msg {
+                    e
+                } else {
+                    anyhow::anyhow!(clean)
+                });
+            }
+        };
+        for s in secrets {
             resp.body = Bytes::from(crate::secret_use::scrub_bytes(&resp.body, s.expose()));
             for (_, v) in resp.headers.iter_mut() {
                 *v = crate::secret_use::scrub(v, s.expose());
