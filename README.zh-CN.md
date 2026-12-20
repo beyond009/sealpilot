@@ -273,13 +273,10 @@ printf 'KEY=...\nSECRET=...\nPASSPHRASE=...\n' | sealpilot add-account okx "OKX"
 
 ```mermaid
 flowchart LR
-  ex["交易所<br/>（只读 Key）"] -->|"REST + 私有推送"| sp
-  subgraph server["你自己的服务器"]
-    sp["sealpilot<br/>一个 Rust 程序"] --- db[("SQLite<br/>一个文件")]
-  end
-  sp -->|提醒、日报| ch["Telegram · Discord · 邮件<br/>企业微信 · Web Push · …"]
-  sp <-->|"网页 / 手机应用"| you["你"]
-  sp -.->|"需手动开启，账户名已替换，<br/>不含任何 Key"| llm["你选的模型服务"]
+  ex["交易所<br/>只读 Key"] -->|"REST + 私有推送"| sp["<b>sealpilot</b>，跑在你自己的服务器上<br/>一个 Rust 程序 + 一个 SQLite 文件"]
+  sp -->|"提醒、日报"| ch["提醒渠道<br/>Telegram · Discord · 邮件 · 企业微信 · Web Push · …"]
+  sp <-->|"网页、手机应用"| you["你"]
+  sp -.->|"需手动开启 · 账户名已替换 · 不含 Key"| llm["你选的模型服务"]
 ```
 
 程序内部，一个小内核负责身份、加密的密钥、存储、交易数据、事件、权限和审计；其余一切都是插件。

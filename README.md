@@ -311,13 +311,10 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ```mermaid
 flowchart LR
-  ex["Exchanges<br/>(read-only keys)"] -->|"REST + private streams"| sp
-  subgraph server["Your server"]
-    sp["sealpilot<br/>one Rust binary"] --- db[("SQLite<br/>one file")]
-  end
-  sp -->|alerts, daily report| ch["Telegram · Discord · email<br/>WeCom · Web Push · …"]
-  sp <-->|"web UI / phone app"| you["You"]
-  sp -.->|"opt-in, labels replaced,<br/>no keys"| llm["Your model provider"]
+  ex["Exchanges<br/>read-only keys"] -->|"REST + private streams"| sp["<b>sealpilot</b> on your server<br/>one Rust binary + one SQLite file"]
+  sp -->|"alerts, daily report"| ch["Alert channels<br/>Telegram · Discord · email · WeCom · Web Push · …"]
+  sp <-->|"web UI, phone app"| you["You"]
+  sp -.->|"opt-in · labels replaced · no keys"| llm["Your model provider"]
 ```
 
 Inside the binary, a small kernel owns identity, sealed secrets, storage, the trade data, events, permissions and
