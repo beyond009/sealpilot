@@ -1,10 +1,12 @@
 import { createContext, useContext } from "react";
 import { loadingEn, loadingZh } from "./i18n-loading";
 import { backupEn, backupZh } from "./i18n-backup";
+import { pwaEn, pwaZh } from "./i18n-pwa";
 
 const en = {
   ...loadingEn,
   ...backupEn,
+  ...pwaEn,
   kind_bybit: "Bybit unified account",
   kind_gate: "Gate USDT futures",
   kind_hyperliquid: "Hyperliquid (address)",
@@ -14,6 +16,8 @@ const en = {
   optionReadOnly: "option · read-only",
   kind_coinbase: "Coinbase Advanced Trade",
   kind_kraken: "Kraken Futures",
+  kind_manual: "Imported from files",
+  manualNote: "Trades come from imported files. No key, nothing to sync: import a newer file to add trades.",
   cancel: "Cancel",
   chSubtitle: "Where SealPilot sends alerts and the daily report. Each place gets only the alert text, never keys or balances.",
   chConnected: "Connected",
@@ -786,6 +790,7 @@ type Dict = typeof en;
 const zh: Dict = {
   ...loadingZh,
   ...backupZh,
+  ...pwaZh,
   kind_bybit: "Bybit 统一账户",
   kind_gate: "Gate U 本位合约",
   kind_hyperliquid: "Hyperliquid（地址）",
@@ -795,6 +800,8 @@ const zh: Dict = {
   optionReadOnly: "期权 · 只读",
   kind_coinbase: "Coinbase Advanced Trade",
   kind_kraken: "Kraken 合约",
+  kind_manual: "从文件导入",
+  manualNote: "交易来自导入的文件。没有 key，也不需要同步：导入更新的文件即可补上新交易。",
   cancel: "取消",
   chSubtitle: "SealPilot 把提醒和日报发到这些地方。每个地方只收到提醒文字，不会有 key 或余额。",
   chConnected: "已连接",

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use sealpilot_kernel::events::{Dir, Side, Trip};
 use sealpilot_kernel::{
-    AccountInfo, AccountStore, AddCounts, FillQuery, FillRecord, LivePosition, Locale, Result,
-    TradeQuery, TradeStore, TripRecord,
+    AccountInfo, AccountStore, AddCounts, FillQuery, FillRecord, IncomeRecord, LivePosition,
+    Locale, Result, TradeQuery, TradeStore, TripRecord,
 };
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
@@ -195,6 +195,33 @@ impl TradeStore for AppTrades {
                 realized: r.9,
                 maker: r.10 != 0,
                 order_id: r.11,
+            })
+            .collect())
+    }
+
+    async fn income(&self, q: &TradeQuery) -> Result<Vec<IncomeRecord>> {
+        let s = self.cell.get()?;
+        let mut b =
+            QueryBuilder::new("SELECT account_id, ts, kind, inst, amount, tx_id FROM income");
+        filters(&mut b, q, "ts");
+        if let Some(i) = &q.inst {
+            b.push(" AND inst = ").push_bind(i.clone());
+        }
+        b.push(" ORDER BY ts DESC LIMIT ")
+            .push_bind(q.cap() as i64 * if q.base.is_some() { 4 } else { 1 });
+        let rows: Vec<(i64, i64, String, String, f64, Option<String>)> =
+            b.build_query_as().fetch_all(&s.db).await?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| q.matches(r.0, &r.3, &base_of(&r.3), None, r.1))
+            .take(q.cap())
+            .map(|r| IncomeRecord {
+                account: r.0,
+                ts: r.1,
+                kind: r.2,
+                inst: r.3,
+                amount: r.4,
+                tx_id: r.5.unwrap_or_default(),
             })
             .collect())
     }

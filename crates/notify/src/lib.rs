@@ -183,9 +183,29 @@ pub mod format {
         truncate(if title.is_empty() { APP } else { title }, 120)
     }
 
-    /// The Web Push payload the service worker shows.
+    /// The Web Push payload the service worker shows. `url`: the app page a tap opens (the route of the first link
+    /// to the app in the text: a trade to write notes on, a position to plan); without one the worker opens the
+    /// alert log.
     pub fn push_payload(title: &str, text: &str) -> String {
-        json!({"title": title, "body": truncate(text, 3000)}).to_string()
+        let mut v = json!({"title": title, "body": truncate(text, 3000)});
+        if let Some(route) = push_route(text) {
+            v["url"] = json!(format!("/{route}"));
+        }
+        v.to_string()
+    }
+
+    /// The app route (`#trades/t/...`) of the first http(s) link in the text that has one.
+    pub fn push_route(text: &str) -> Option<&str> {
+        text.split_whitespace()
+            .filter(|w| w.starts_with("https://") || w.starts_with("http://"))
+            .find_map(|w| {
+                let route = &w[w.find("/#")? + 1..];
+                let ok = route.len() > 1
+                    && route[1..]
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "/-_.:%".contains(c));
+                ok.then_some(route)
+            })
     }
 }
 
@@ -719,6 +739,24 @@ mod tests {
         let m = email_message("a@b.c", "d@e.f", "", "hi").unwrap();
         let f = String::from_utf8(m.formatted()).unwrap();
         assert!(f.contains("Subject: SealPilot"), "{f}");
+    }
+
+    #[test]
+    fn push_payload_carries_the_route_a_tap_opens() {
+        let text = "BTC short closed (main). Write two lines.\nhttps://x.org/#trades/t/3/BTC/short/1700000000000";
+        let v: serde_json::Value =
+            serde_json::from_str(&format::push_payload("SealPilot", text)).unwrap();
+        assert_eq!(v["url"], "/#trades/t/3/BTC/short/1700000000000");
+        assert_eq!(v["body"], text);
+        let v: serde_json::Value =
+            serde_json::from_str(&format::push_payload("Rule", "No stop on BTC long")).unwrap();
+        assert!(v.get("url").is_none());
+        assert_eq!(
+            format::push_route("see https://x.org/docs and https://x.org/#live/plan/1/ETH/long/5"),
+            Some("#live/plan/1/ETH/long/5")
+        );
+        assert_eq!(format::push_route("https://x.org/#<script>"), None);
+        assert_eq!(format::push_route("https://x.org/#"), None);
     }
 
     #[test]

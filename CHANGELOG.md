@@ -29,12 +29,33 @@ All notable changes to SealPilot are listed here. The format follows
   results converted to USD; options positions show in Live, read-only, and stay out of the trade history (the trade
   model has no option type yet) while counting in the day's realized result. Keys whose scope holds any `read_write` are refused. Both have positions, stops, orders,
   equity, history sync with real fees and funding, candles and private streams.
+- **Installable app (PWA)**: manifest with icons, maskable icon, light and dark theme colours, shortcuts (Live,
+  Trades, AI) and screenshots; iOS home-screen tags, launch images for every iPhone and iPad size (light and dark)
+  and safe-area insets. A service worker (built with the app, `/sw.js`) precaches the shell, serves the last Live,
+  Dashboard and Trades answers when offline (marked "offline, data from HH:MM", read-only, never sign-in, keys,
+  push or channels), and offers "new version available, reload" when a new build lands. The installed app has
+  bottom tabs and a More page (install steps per platform, notifications on this device with the iOS 16.4
+  home-screen hint and a test, version and offline data), pull-to-refresh on Live, and larger touch targets.
+  Push payloads carry the page a tap opens (a trade, a plan, or the alert log). The Rust server serves
+  `/site.webmanifest` as `application/manifest+json`.
+- **Import trades** (`import.csv`, [docs](docs/import-export.md)): CSV and XLSX files (up to 20 MB, 200,000 rows)
+  from OKX, Binance (futures, spot, funding), Bybit, Gate, Bitget, SealPilot's own export and generic trade
+  journals, and any other layout through a column mapping. A preview marks every row with a problem before
+  anything is stored. Rows go into a new account of kind `manual` (no key, never synced) or an existing one;
+  duplicates are recognised by trade id or content, so importing a file twice changes nothing. Round trips are
+  rebuilt like the history sync builds them, and each import can be undone exactly. `write:trades` is now open to
+  `import.csv` as well as `sync.history` (official plugins only).
+- **Exports & reports** (`export.reports`): trades and fills as CSV or XLSX with filters (the fills file imports
+  back to the same statistics), a yearly summary per coin (realized P&L, fees, funding; not tax advice) and a
+  printable yearly review page (equity curve, monthly P&L, rule costs, best and worst trades, journal highlights).
+  Everything is made on the server.
 - **Coinbase and Kraken accounts** (`exchange.coinbase`, `exchange.kraken`): Coinbase Advanced Trade (US futures,
   perpetual-style included, and USD spot fills) and Kraken Futures (perpetual and fixed-maturity), read-only like
   the other exchanges: key check that refuses keys able to trade or move funds, positions, stops, orders, equity,
   fills with real fees, Kraken funding and liquidation fees, candles, private streams and history sync. The vault
   gained ES256 (Coinbase CDP keys) and base64-keyed HMAC-SHA512 (Kraken) signing, so neither private key reaches the
   plugin.
+
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.

@@ -4268,7 +4268,9 @@ dependencies = [
  "sealpilot-plugin-ai-all",
  "sealpilot-plugin-bench",
  "sealpilot-plugin-exchange-all",
+ "sealpilot-plugin-export-reports",
  "sealpilot-plugin-health-ios-shortcut",
+ "sealpilot-plugin-import-csv",
  "sealpilot-plugin-journal-notes",
  "sealpilot-plugin-journal-plans",
  "sealpilot-plugin-notify-all",
@@ -4694,6 +4696,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sealpilot-plugin-export-reports"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "sealpilot-plugin-io-common",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
 name = "sealpilot-plugin-health-ios-shortcut"
 version = "1.0.0"
 dependencies = [
@@ -4713,6 +4732,35 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-import-csv"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "csv",
+ "hex",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "sealpilot-plugin-io-common",
+ "sealpilot-plugin-sync-history",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-io-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "zip",
 ]
 
 [[package]]

@@ -346,4 +346,6 @@ fn coinbase_and_kraken_rebuild_from_fills() {
         assert!(SYNCED_KINDS.contains(&k), "{k}");
         assert_eq!(source_of(k), "fills");
     }
+    // Accounts made by a file import are never synced (and so never watched by the monitor either).
+    assert!(!SYNCED_KINDS.contains(&"manual"));
 }

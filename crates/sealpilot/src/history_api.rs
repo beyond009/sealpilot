@@ -40,7 +40,12 @@ pub async fn sync_now(
     State(s): State<Arc<AppState>>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
-    account_exists(&s, id).await?;
+    if account_exists(&s, id).await? == sealpilot_kernel::MANUAL_KIND {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "this account holds imported history; it has no exchange to sync",
+        ));
+    }
     let started = history_sync(&s)?.spawn_sync(id);
     Ok(Json(json!({"started": started})))
 }
@@ -287,7 +292,10 @@ pub async fn candles(
     // perpetual.
     let now = crate::now_ms();
     let mut first_err = None;
-    if matches!(venue.as_str(), "binance" | "bitget" | "deribit" | "coinbase" | "kraken") {
+    if matches!(
+        venue.as_str(),
+        "binance" | "bitget" | "deribit" | "coinbase" | "kraken"
+    ) {
         if let Some(a) = crate::api::adapter(&s, &venue) {
             match a.candles(&venue, &q.inst, &q.base, q.from, q.to, now).await {
                 Ok(c) if !c.rows.is_empty() => return Ok(Json(c)),

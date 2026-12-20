@@ -14,7 +14,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "build:demo": "tsc -b && VITE_DEMO=1 vite build --outDir dist-demo --emptyOutDir && cp demo-sw.js dist-demo/sw.js && cp vercel.json dist-demo/vercel.json",
+    "build:demo": "tsc -b && VITE_DEMO=1 vite build --outDir dist-demo --emptyOutDir && cp vercel.json dist-demo/vercel.json",
     "test": "vitest run",
     "typecheck:node": "tsc -p tsconfig.node.json",
     "smoke:plugins": "vite build --config vite.plugin-dev.config.ts && node packages/plugin-client/smoke/run.mjs",

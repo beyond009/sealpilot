@@ -21,7 +21,7 @@ Requirements, all checked by CI:
 - `kind = "wasm"` and a `world`; only WASM plugins are listed.
 - An id outside the official prefixes (`sealpilot.` `exchange.` `llm.`
   `notify.` `rules.` `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.`
-  `trial.` `bench.`). Use your own namespace,
+  `trial.` `bench.` `import.` `export.`). Use your own namespace,
   e.g. `yourname.heatmap`.
 - An OSI-approved licence (SPDX id) and a public repository.
 - `rust-toolchain.toml` with an exact version (`channel = "1.100.1"`) and a
@@ -79,7 +79,7 @@ CI 会检查以下要求：
 
 - `kind = "wasm"` 并声明 `world`；市场只收录 WASM 插件。
 - id 不使用官方保留前缀（`sealpilot.` `exchange.` `llm.` `notify.` `rules.`
-  `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.`），请使用自己的命名空间，例如 `yourname.heatmap`。
+  `ai.` `journal.` `kernel.` `health.` `mcp.` `sync.` `trial.` `bench.` `import.` `export.`），请使用自己的命名空间，例如 `yourname.heatmap`。
 - OSI 认可的开源许可证（SPDX 标识）和公开仓库。
 - `rust-toolchain.toml` 固定到具体版本（`channel = "1.100.1"`），并提交
   `Cargo.lock`。有 `client/` 时需要 `package.json`、`package-lock.json`（第一次

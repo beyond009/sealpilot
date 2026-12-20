@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, errorText, rememberAccountCount, type Account, type Session } from "./api";
+import { api, errorText, OfflineError, rememberAccountCount, type Account, type Session } from "./api";
 import { Dashboard } from "./Dashboard";
 import { Channels } from "./Channels";
 import { Live } from "./Live";
@@ -9,7 +9,9 @@ import { AiPage } from "./Ai";
 import { browserZone } from "./format";
 import "./customrules.css";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
-import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
+import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPhone, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
+import { MorePage, OfflineBanner, TabBar, UpdateBanner, useStandalone, type MoreEntry, type TabPage } from "./Pwa";
+import { clearOfflineData } from "./pwa/register";
 import { Plugins } from "./Plugins";
 import { MonitorPill } from "./Ops";
 import { useEngineState } from "./ruleEngines";
@@ -36,10 +38,16 @@ export function App() {
         setFirstAccounts(list);
         setSession(s);
       },
-      () => setSession({ setup_needed: false, logged_in: false }),
+      (e) =>
+        // The installed app with no network: if this device kept data from a signed-in visit, show it (read-only,
+        // marked offline); signing out removed it. Otherwise the sign-in page, as before.
+        setSession(e instanceof OfflineError && e.cachedAt ? { setup_needed: false, logged_in: true } : { setup_needed: false, logged_in: false }),
     );
   }, []);
   useEffect(refresh, [refresh]);
+  useEffect(() => {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  }, [lang]);
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
@@ -61,7 +69,7 @@ export function App() {
 function LangSwitch({ className = "link" }: { className?: string }) {
   const { lang, setLang } = useLangCtx();
   return (
-    <button className={className} onClick={() => setLang(lang === "zh" ? "en" : "zh")}>
+    <button className={className} onClick={() => setLang(lang === "zh" ? "en" : "zh")} aria-label={lang === "zh" ? "English" : "中文"}>
       {className !== "link" && <IconLanguage />}
       <span>{lang === "zh" ? "English" : "中文"}</span>
     </button>
@@ -138,7 +146,7 @@ function Gate({ mode, onDone }: { mode: "setup" | "login"; onDone: () => void })
   );
 }
 
-type Page = "live" | "dashboard" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels" | "plugins" | "plugin";
+type Page = "live" | "dashboard" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels" | "plugins" | "plugin" | "more";
 // Grouped by what the trader is doing: keeping watch now, reviewing what happened, setting up.
 const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "watch" | "review" | "setup" }[] = [
   { id: "live", label: "navLive", icon: IconLive, group: "watch" },
@@ -164,6 +172,8 @@ const pageFromHash = (): Page => {
   const h = window.location.hash.slice(1).split("/")[0];
   // "#p/<plugin>/<key>": a page a plugin adds to the sidebar (slot nav.page).
   if (h === "p") return "plugin";
+  // "#more": the installed app's More tab (install, notifications, version; every page that is not a tab).
+  if (h === "more") return "more";
   return PAGES.some((p) => p.id === h) ? (h as Page) : "live";
 };
 const pluginPageFromHash = (): { plugin: string; key: string } | null => {
@@ -202,11 +212,23 @@ function PluginNav({ current, collapsed, onOpen }: { current: { plugin: string; 
   );
 }
 
+/** How long the shell waits for the plugins before it draws without them. */
+const PLUGIN_WAIT_MS = 1500;
+
 function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAccounts: Account[] | null }) {
   const t = useT();
   const [page, setPageState] = useState<Page>(pageFromHash);
   const [plugPage, setPlugPage] = useState(pluginPageFromHash);
-  const { devMode } = usePlugins();
+  const { devMode, loaded: pluginsLoaded } = usePlugins();
+  // The splash stays until the plugins have registered (pages in the nav, fields in the forms), at most
+  // PLUGIN_WAIT_MS: their nav entries arriving after the first paint would push the page down (on a phone the
+  // icon row gains a line).
+  const [waitedForPlugins, setWaitedForPlugins] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaitedForPlugins(true), PLUGIN_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const host = usePluginHost();
   const navPages = useSlotList("nav.page");
   const hasPlaced = (p: { plugin: string; key: string }) => navPages.some((c) => c.pluginId === p.plugin && c.key === p.key);
   const openPluginPage = (plugin: string, key: string) => {
@@ -254,6 +276,8 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
     localStorage.removeItem("sealpilot.chat");
     localStorage.removeItem("sealpilot.calm");
     sessionStorage.removeItem("sealpilot.chat");
+    // The API answers kept for the offline view go too (the worker also drops them when it sees the sign-out).
+    clearOfflineData();
     onLogout();
   };
   // Collapsed to an icon rail; remembered in this browser only.
@@ -276,8 +300,23 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
   };
   const current = PAGES.find((p) => p.id === page);
   const sub = PAGE_SUB[page];
+  const standalone = useStandalone();
+  const tab: TabPage = page === "live" || page === "trades" || page === "ai" ? page : "more";
+  // The More tab lists every page that is not a tab: built-in ones, then the plugins' pages.
+  const moreEntries: MoreEntry[] = [
+    ...PAGES.filter((p) => p.id !== "live" && p.id !== "trades" && p.id !== "ai" && (!PLACED[p.id] || hasPlaced(PLACED[p.id]!))).map((p) => ({
+      key: p.id,
+      label: t(p.label),
+      icon: p.icon,
+      onOpen: () => setPage(p.id),
+    })),
+    ...navPages
+      .filter((c) => !isRulesPage(c) && !placed(c))
+      .map((c) => ({ key: c.id, label: host.displayName(c.pluginId), icon: IconPlugins, onOpen: () => openPluginPage(c.pluginId, c.key) })),
+  ];
+  if (!pluginsLoaded && !waitedForPlugins) return <SessionSplash />;
   return (
-    <div className={collapsed ? "app collapsed" : "app"}>
+    <div className={`${collapsed ? "app collapsed" : "app"}${standalone ? " has-tabs" : ""}`}>
       <aside className="side">
         <div className="side-brand">
           <img src="/favicon.svg" alt="" width={30} height={30} />
@@ -311,9 +350,15 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
               <span>{t("sideAccounts", { n: accounts.length })}</span>
             </button>
           )}
+          {!standalone && (
+            <button className={page === "more" ? "nav-item side-install active" : "nav-item side-install"} aria-current={page === "more" ? "page" : undefined} aria-label={t("installTitle")} title={t("installTitle")} onClick={() => setPage("more")}>
+              <IconPhone />
+              <span>{t("installTitle")}</span>
+            </button>
+          )}
           <div className="side-row">
             <LangSwitch className="nav-item" />
-            <button className="nav-item" onClick={logout}>
+            <button className="nav-item" onClick={logout} aria-label={t("logout")}>
               <IconLogout />
               <span>{t("logout")}</span>
             </button>
@@ -323,6 +368,7 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
       <RouteProgress navKey={page === "plugin" ? `p/${plugPage?.plugin}/${plugPage?.key}` : page} />
       <main className={page === "trades" ? "page page-wide" : "page"}>
         {import.meta.env.VITE_DEMO === "1" && <p className="demo-bar">{t("demoBar")}</p>}
+        <OfflineBanner />
         {devMode && (
           <p className="dev-bar" role="alert">
             {t("plgDevOn")}
@@ -351,6 +397,19 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
           />
         ) : page === "ai" ? (
           <AiPage />
+        ) : page === "more" ? (
+          <MorePage
+            entries={moreEntries}
+            session={
+              <div className="side-row">
+                <LangSwitch className="nav-item" />
+                <button className="nav-item" onClick={logout} aria-label={t("logout")}>
+                  <IconLogout />
+                  <span>{t("logout")}</span>
+                </button>
+              </div>
+            }
+          />
         ) : page === "accounts" ? (
           <Accounts initial={accounts} />
         ) : page === "rules" ? (
@@ -375,6 +434,8 @@ function Shell({ onLogout, initialAccounts }: { onLogout: () => void; initialAcc
           </footer>
         )}
       </main>
+      <UpdateBanner />
+      {standalone && <TabBar current={tab} onOpen={(p) => setPage(p)} />}
     </div>
   );
 }

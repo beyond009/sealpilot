@@ -236,6 +236,8 @@ pub fn router(state: Arc<AppState>) -> Router {
                 plug::health::BODY_LIMIT,
             )),
         )
+        // The installable app's manifest, compiled in (web.rs); the service worker and the rest come from the build.
+        .route("/site.webmanifest", get(web::manifest))
         // Plugin browser bundles, for enabled plugins only.
         .route("/plugins/{id}/{*file}", get(plug::api::bundle))
         .fallback(web::serve)
@@ -443,6 +445,7 @@ async fn shutdown() {
 #[cfg(test)]
 mod tests {
     mod exchange;
+    mod io;
     mod keycheck;
     mod plugins;
 
@@ -499,6 +502,36 @@ mod tests {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
             set_cookie,
         )
+    }
+
+    #[tokio::test]
+    async fn manifest_is_served_with_its_content_type_without_a_session() {
+        let (app, _, _d) = app().await;
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/site.webmanifest")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "application/manifest+json");
+        assert_eq!(res.headers()["cache-control"], "no-cache");
+        assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+        // default-src 'self' covers manifest-src and worker-src.
+        assert!(res.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("default-src 'self'"));
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let m: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(m["name"], "SealPilot");
+        assert_eq!(m["display"], "standalone");
     }
 
     #[tokio::test]

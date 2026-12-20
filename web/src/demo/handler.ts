@@ -4,10 +4,12 @@
 import type { AiView, Channel, RuleSettings } from "../api";
 import type { BackupView } from "../Backups";
 import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
-import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
+import { DemoFile, DemoRefused, RAW_BODY, RAW_SIZE, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
-import { demoFailPrefix, demoSlowMs } from "./knobs";
+import { demoFailPrefix, demoOfflineSince, demoSlowMs } from "./knobs";
 import { opsStatus, selftest, setWeekly } from "./ops";
+import { OFFLINE_READS } from "../pwa/cacheRules";
+import { OFFLINE_HEADER, offlineErrorBody } from "../pwa/offline";
 
 // The page's language: the switch stores it, so the made-up answers follow it.
 const zh = () => initialLang() === "zh";
@@ -346,12 +348,25 @@ export function installDemo() {
       } catch {
         body = undefined;
       }
+    } else if (init?.body instanceof Blob) {
+      // An uploaded file (import.csv): its text and size, for the plugin's demo to read.
+      body = { [RAW_BODY]: await init.body.text(), [RAW_SIZE]: init.body.size };
     }
     // A short delay, so loading states show as they would against a server; calls that wait on a model take
     // longer. ?slow=1 adds 800 ms (?slow=<ms> any other amount) to see and screenshot loading states;
     // ?fail=<path prefix> fails those requests.
     const slow = /^\/api\/(ops\/selftest|kernel\/llm\/(test|models)|p\/ai\.coach\/(suggest|apply)|p\/ai\.precedent\/preview|p\/ai\.mind\/checkin)$/.test(url.pathname);
     await new Promise((r) => setTimeout(r, (slow ? 900 : 120) + demoSlowMs()));
+    const offlineSince = demoOfflineSince();
+    if (offlineSince !== null) {
+      const head = { "content-type": "application/json", [OFFLINE_HEADER]: String(offlineSince) };
+      // As the service worker answers with no network: kept reads come back marked, the rest fails.
+      if (method !== "GET" || !OFFLINE_READS.some((r) => r.test(url.pathname))) {
+        return new Response(JSON.stringify(offlineErrorBody(offlineSince)), { status: 503, headers: head });
+      }
+      const data = await route(method, url.pathname.slice(4), url.searchParams, body).catch(() => ({}));
+      return new Response(JSON.stringify(data ?? {}), { status: 200, headers: head });
+    }
     const fail = demoFailPrefix();
     if (fail && url.pathname.slice(4).startsWith(fail)) {
       return new Response(JSON.stringify({ error: "demo: failed on purpose (?fail=)" }), { status: 503, headers: { "content-type": "application/json" } });
@@ -362,6 +377,7 @@ export function installDemo() {
         if (data.gaps) return new Response(pacedBody(data.lines, data.gaps), { status: 200, headers: { "content-type": "application/x-ndjson" } });
         return new Response(data.lines.map((l) => JSON.stringify(l)).join("\n") + "\n", { status: 200, headers: { "content-type": "application/x-ndjson" } });
       }
+      if (data instanceof DemoFile) return new Response(data.body, { status: 200, headers: { "content-type": data.type } });
       const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
       return new Response(text, { status: 200, headers: { "content-type": typeof data === "string" ? "text/markdown" : "application/json" } });
     } catch (e) {

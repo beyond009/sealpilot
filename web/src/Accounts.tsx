@@ -179,8 +179,9 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
     });
     setChecking(false);
   };
-  const key = keyState(a);
-  const kc = a.key_check;
+  const manual = a.account_kind === "manual";
+  const key = manual ? "ok" : keyState(a);
+  const kc = manual ? undefined : a.key_check;
   const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit", "coinbase", "kraken"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
@@ -215,13 +216,19 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
         <span>
           <b>{a.trades}</b> {t("tradesCount", { n: "" }).trim()}
         </span>
-        <span>
-          · {t("lastSync")} {a.last_sync_at ? dateTime(a.last_sync_at) : t("never")}
-        </span>
+        {!manual && (
+          <span>
+            · {t("lastSync")} {a.last_sync_at ? dateTime(a.last_sync_at) : t("never")}
+          </span>
+        )}
         {a.ip_restricted === false && <span className="pill pill-warn">{t("ipNotBound")}</span>}
         {a.ip_restricted === true && <span className="pill pill-muted">{t("ipBound")}</span>}
       </div>
-      <p className="muted small key-checked">{kc?.checked_at ? t("keyCheckedAt", { t: dateTime(kc.checked_at) }) : t("keyCheckedAdded")}</p>
+      {manual ? (
+        <p className="muted small key-checked">{t("manualNote")}</p>
+      ) : (
+        <p className="muted small key-checked">{kc?.checked_at ? t("keyCheckedAt", { t: dateTime(kc.checked_at) }) : t("keyCheckedAdded")}</p>
+      )}
       {kc?.error && kc.error_at && <p className="muted small">{t("keyNoAnswer", { e: t(`keyErr_${kc.error}`), t: dateTime(kc.error_at) })}</p>}
       {a.sync_error && <p className="error small">{a.sync_error}</p>}
       {err && <p className="error small">{err}</p>}
@@ -233,10 +240,13 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
             <BusyLabel state={a.syncing ? "busy" : "idle"} busyText={t("syncing")}>{t("syncNow")}</BusyLabel>
           </button>
         )}
-        <button className="secondary" onClick={recheck} disabled={checking} aria-busy={checking}>
-          <BusyLabel state={checking ? "busy" : "idle"} busyText={t("keyRechecking")}>{t("keyRecheck")}</BusyLabel>
-        </button>
-        <Slot name={SLOT} props={{ account: a, run, setMsg }} filter={(c) => c.key === "actions" && exOf(c) === a.exchange} />
+        {!manual && (
+          <button className="secondary" onClick={recheck} disabled={checking} aria-busy={checking}>
+            <BusyLabel state={checking ? "busy" : "idle"} busyText={t("keyRechecking")}>{t("keyRecheck")}</BusyLabel>
+          </button>
+        )}
+        {/* An exchange's own buttons (history download, its file import) need its API: not on imported accounts. */}
+        {!manual && <Slot name={SLOT} props={{ account: a, run, setMsg }} filter={(c) => c.key === "actions" && exOf(c) === a.exchange} />}
         <span className="spacer" />
         <button className="link danger" onClick={remove}>
           {t("remove")}

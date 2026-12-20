@@ -1,0 +1,27 @@
+[package]
+name = "sealpilot-plugin-import-csv"
+description = "SealPilot built-in plugin import.csv: imports fills from exchange and trade-journal CSV / XLSX files, with de-duplication and undo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-core = { path = "../../crates/core" }
+sealpilot-plugin-sync-history = { path = "../sync-history" }
+sealpilot-plugin-io-common = { path = "../io-common" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+sha2.workspace = true
+hex.workspace = true
+csv = "1"
+axum = "0.8"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }
+tower = { version = "0.5", features = ["util"] }
+async-trait.workspace = true

@@ -525,7 +525,9 @@ impl ExchangeAdapter for Adapter {
         index: usize,
         tx: mpsc::Sender<StreamEvent>,
     ) -> Result<()> {
-        use sealpilot_exchange::{bitget, bybit, coinbase, deribit, gate, hyperliquid, kraken, stream};
+        use sealpilot_exchange::{
+            bitget, bybit, coinbase, deribit, gate, hyperliquid, kraken, stream,
+        };
         let url = *self
             .urls(a)
             .get(index)

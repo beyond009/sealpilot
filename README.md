@@ -182,6 +182,16 @@ printf 'KEY=...\nSECRET=...\nPASSPHRASE=...\n' | sealpilot add-account okx "OKX"
 
 Web Push needs the page served over HTTPS (or opened on localhost); on iPhone, add it to the home screen first.
 
+### Install on a phone
+
+SealPilot installs as an app (PWA). On iPhone or iPad: Safari → Share → Add to Home Screen. On Android, Chrome,
+Edge and desktop: the browser's install prompt, or **Install app** in the app (the sidebar, or More in the installed
+app), which also shows the steps for each platform. The installed app has bottom tabs (Live, Trades, AI, More),
+opens with no network and then shows the last Live, Dashboard and Trades data kept on the device, marked
+"offline, data from HH:MM" and read-only (kept up to 3 days, removed on sign-out; sign-in, keys, push devices and
+channels are never cached). A new build is offered as "new version available"; notifications on iPhone need iOS
+16.4 or later and the home-screen app.
+
 ## Configuration
 
 | Variable | Default | |
