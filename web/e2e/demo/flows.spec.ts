@@ -28,6 +28,24 @@ test.describe("Live", () => {
 });
 
 test.describe("Accounts", () => {
+  test("every account card is laid out the same, whatever its key state", async ({ page }) => {
+    // Regression: the card's key-state class once collided with an unrelated `.key-ok` style elsewhere, which
+    // centred every healthy card and turned its title green while the unsafe card looked right.
+    await open(page, "accounts", "?keycheck=unsafe");
+    const cards = page.locator("li.acct-card");
+    expect(await cards.count()).toBeGreaterThanOrEqual(2);
+    const looks = await cards.evaluateAll((els) =>
+      els.map((el) => {
+        const cs = getComputedStyle(el);
+        const title = el.querySelector("h3, strong, b, .acct-name") as HTMLElement | null;
+        return JSON.stringify([cs.display, cs.textAlign, cs.alignItems, title ? getComputedStyle(title).color : ""]);
+      }),
+    );
+    expect(new Set(looks).size, looks.join("\n")).toBe(1);
+    // Each venue shows its logo, not a letter.
+    await expect(page.locator("li.acct-card .ex-mono")).toHaveCount(0);
+  });
+
   test("the add form checks its fields before anything is sent", async ({ page }) => {
     await open(page, "accounts");
     const form = page.locator("form.add-account");

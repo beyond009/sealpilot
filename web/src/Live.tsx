@@ -278,8 +278,19 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                   <Fragment key={p.key}>
                   <tr id={`plan-${pid}`}>
                     <td className="nowrap reflow-head">
-                      {isOption(p.inst) ? p.inst : p.base} {isOption(p.inst) && <span className="pill pill-muted">{t("optionReadOnly")}</span>}{" "}
-                      <span className="muted small">{label(p.account)}</span>
+                      {isOption(p.inst) ? (
+                        // An option's name is long: its tag and account go on a second line so the table keeps its width.
+                        <>
+                          {p.inst}
+                          <span className="opt-sub">
+                            <span className="pill pill-muted">{t("optionReadOnly")}</span> <span className="muted small">{label(p.account)}</span>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          {p.base} <span className="muted small">{label(p.account)}</span>
+                        </>
+                      )}
                     </td>
                     <td className="reflow-head"><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
                     <td className="r" data-label={t("size")}>{money(p.notional).replace("+", "")}</td>

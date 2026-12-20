@@ -24,10 +24,14 @@ const LOGO: Record<string, string> = {
   bybit: "/exchanges/bybit.png",
   gate: "/exchanges/gate.png",
   hyperliquid: "/exchanges/hyperliquid.png",
+  bitget: "/exchanges/bitget.png",
+  deribit: "/exchanges/deribit.png",
+  coinbase: "/exchanges/coinbase.png",
+  kraken: "/exchanges/kraken.png",
 };
 
-// Inner margin around each mark, as a share of the tile (Bybit's icon brings its own tile).
-const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14 };
+// Inner margin around each mark, as a share of the tile (the Bybit, Bitget, Coinbase and Kraken icons bring their own tile).
+const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14, bitget: 0, deribit: 0.12, coinbase: 0, kraken: 0 };
 
 /** The exchange's logo on a small tile; a monogram (its first letter, on its own colour) for one without a logo. */
 export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
@@ -181,7 +185,7 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit", "coinbase", "kraken"].includes(a.account_kind);
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
-    <li className={`acct-card key-${key}`}>
+    <li className={`acct-card acct-key-${key}`}>
       <div className="acct-head">
         <ExLogo ex={a.exchange} />
         <div className="acct-title">

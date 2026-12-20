@@ -425,6 +425,8 @@ th .sub { font-size: 11.5px; font-weight: 500; }
 .ex-logo[data-ex="bybit"] { border: 0; }
 .ex-logo[data-ex="gate"] { background: #fff; }
 .ex-logo[data-ex="hyperliquid"] { background: #072723; border-color: #072723; }
+.ex-logo[data-ex="bitget"], .ex-logo[data-ex="coinbase"], .ex-logo[data-ex="kraken"] { border: 0; }
+.ex-logo[data-ex="deribit"] { background: #fff; }
 /* Monograms for exchanges without a logo file: a letter on a quiet tile of the exchange's colour. */
 .ex-mono { color: #fff; line-height: 1; letter-spacing: -0.02em; font-stretch: normal; }
 .ex-mono[data-ex="bitget"] { background: #2f7f8a; border-color: #2f7f8a; }
@@ -658,7 +660,7 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 .banner.key-unsafe b { color: var(--danger); }
 .banner.key-unsafe p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; }
 .banner.key-unsafe .link { display: inline-block; margin-top: 6px; font-size: 13.5px; }
-.acct-card.key-unsafe, .acct-card.key-invalid { border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+.acct-card.acct-key-unsafe, .acct-card.acct-key-invalid { border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
 .key-pill::before { display: none; }
 .key-pill svg { width: 12px; height: 12px; }
 .key-note { font-size: 13.5px; color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, transparent); border-radius: var(--radius-sm); padding: 8px 12px; }
@@ -678,3 +680,6 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
     border-right: 1px solid var(--line); transition: width 0.2s ease; }
 }
 @media (min-width: 901px) and (prefers-reduced-motion: reduce) { .app::before { transition: none; } }
+
+/* Live: an option's tag and account sit under its long name (Live.tsx). */
+.opt-sub { display: block; margin-top: 3px; white-space: nowrap; }
