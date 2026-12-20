@@ -1,0 +1,44 @@
+[package]
+name = "sealpilot-ai-eval"
+description = "Quality eval for SealPilot's AI features (a developer tool, not part of the release binary)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ai-eval"
+path = "src/main.rs"
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+sealpilot-core = { path = "../../crates/core" }
+sealpilot-ai-kit = { path = "../../crates/ai-kit" }
+sealpilot-plugin-ai-chat = { path = "../../plugins/ai-chat" }
+sealpilot-plugin-ai-review = { path = "../../plugins/ai-review" }
+sealpilot-plugin-ai-daily = { path = "../../plugins/ai-daily" }
+sealpilot-plugin-ai-weekly = { path = "../../plugins/ai-weekly" }
+sealpilot-plugin-ai-alert-advice = { path = "../../plugins/ai-alert-advice" }
+sealpilot-plugin-ai-coach = { path = "../../plugins/ai-coach" }
+sealpilot-plugin-ai-precedent = { path = "../../plugins/ai-precedent" }
+sealpilot-plugin-ai-mind = { path = "../../plugins/ai-mind" }
+sealpilot-plugin-llm-anthropic = { path = "../../plugins/llm-anthropic" }
+sealpilot-plugin-llm-openai-compat = { path = "../../plugins/llm-openai-compat" }
+sealpilot-plugin-llm-gemini = { path = "../../plugins/llm-gemini" }
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+bytes = "1"
+futures-util = "0.3"
+axum = "0.8"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+regex = "1"
+toml = "0.8"
+jsonschema = { version = "0.49", default-features = false }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+# The judge calls Claude through Anthropic's official Rust SDK.
+anthropic = "0.3"
