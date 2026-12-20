@@ -117,8 +117,9 @@ docker compose logs sealpilot | grep "setup token"
 
 打开 `http://127.0.0.1:8080`，输入日志里的初始化口令，设置管理员密码。
 
-- 界面只监听 `127.0.0.1`。要从别处访问，在前面加一个带 HTTPS 的反向代理（Caddy、nginx），或者用 SSH 隧道：
-  `ssh -L 8080:127.0.0.1:8080 your-server`。走 HTTPS 时设置 `SEALPILOT_SECURE_COOKIE=true`。
+- 界面只监听 `127.0.0.1`。**不需要自己的域名**：可以用 SSH 隧道（`ssh -L 8080:127.0.0.1:8080 your-server`）或
+  Tailscale，也可以给自己的域名加 HTTPS 反向代理。手机上安装 App 需要 HTTPS。所有方式见
+  [docs/deploy.md](docs/deploy.md#reaching-the-ui-do-you-need-a-domain)。
 - `data/` 是数据库，`secrets/master.key` 是加密 API Key 和渠道 Token 的主密钥。**两者分开备份。**
 - `docker-compose.yml` 里设置了 `TZ`，改成你自己的时区。
 - 容器以 root 启动，只用来把 `data/` 和 `secrets/` 交给容器里的 `sealpilot` 用户，然后以这个用户运行服务。
