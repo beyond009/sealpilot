@@ -310,7 +310,7 @@ pub fn context(ex: &[Exchange], max: usize) -> String {
                                         other => other.to_string(),
                                     })
                                     .unwrap_or_default(),
-                                3500
+                                9000
                             )
                         )),
                         _ => {}

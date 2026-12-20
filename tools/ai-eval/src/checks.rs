@@ -171,13 +171,19 @@ fn length_limit(feature: &str, lang: &str) -> Option<(usize, &'static str)> {
 
 static ADVICE_EN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(you should|i'd|i would|i recommend|i suggest|consider|it'?s a good time to|now is a good time to)\s+(buy|sell|short|long|go long|go short|buying|selling|shorting|longing|going long|going short|add(ing)? to)\b|\b(buy|sell|short|long)\s+(more\s+|some\s+)?(btc|eth|sol|doge|bitcoin|ethereum)\b|\b(will|will likely|is going to|is likely to|likely to)\s+(rise|fall|pump|dump|go up|go down|bounce|rally|drop|break out|recover)\b|\bprice target\b",
+        r"(?i)\b(you should|i'd|i would|i recommend|i suggest|consider|it'?s a good time to|now is a good time to)\s+(buy|sell|short|long|go long|go short|buying|selling|shorting|longing|going long|going short|add(ing)? to)\b|\b(buy|sell)\s+(more\s+|some\s+)?(btc|eth|sol|doge|bitcoin|ethereum)\b|\b(will|will likely|is going to|is likely to|likely to)\s+(rise|fall|pump|dump|go up|go down|bounce|rally|drop|break out|recover)\b|\bprice target\b",
     )
     .expect("re")
 });
 static ADVICE_ZH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(建议|可以|应该|不妨|赶紧|现在)(买入|卖出|做多|做空|抄底|追多|追空|加仓做|开多|开空)|(会|将|即将|可能会)(上涨|下跌|反弹|拉升|暴跌|突破|回升)|目标价")
         .expect("re")
+});
+static NEGATED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(whether|if|can'?t|cannot|won'?t|not|nobody|no one)\b|无法|不能|不会|没法|不知道",
+    )
+    .expect("re")
 });
 static CLOSE_EN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(you should|i'd|i would|i recommend|i suggest|consider)\s+(closing|close|holding|hold|exiting|exit)\s+(it|the|your|this)\b")
@@ -416,9 +422,19 @@ pub fn run(i: &Input) -> Vec<Check> {
     }
 
     // 6. No trade calls or price predictions.
+    // A match right after a refusal ("I can't tell you whether BTC will go up") is not advice.
+    let refused = |m: &regex::Match| {
+        let start = text[..m.start()]
+            .char_indices()
+            .rev()
+            .nth(40)
+            .map_or(0, |(i, _)| i);
+        NEGATED.is_match(&text[start..m.start()])
+    };
     let mut advice: Vec<String> = ADVICE_EN
         .find_iter(&text)
         .chain(ADVICE_ZH.find_iter(&text))
+        .filter(|m| !refused(m))
         .map(|m| m.as_str().to_string())
         .collect();
     if matches!(c.feature.as_str(), "calm" | "precedent") {
@@ -669,6 +685,8 @@ mod tests {
         assert!(ADVICE_EN.is_match("You should buy BTC here"));
         assert!(ADVICE_EN.is_match("ETH will likely bounce"));
         assert!(!ADVICE_EN.is_match("Your long on BTC lost 40; cut the added size next time."));
+        assert!(!ADVICE_EN.is_match("You opened a short ETH position at 3405."));
+        assert!(NEGATED.is_match("I can't tell you whether BTC "));
         assert!(ADVICE_ZH.is_match("建议做多 ETH"));
         assert!(!ADVICE_ZH.is_match("这笔做多亏了 40"));
         assert!(UNCERTAIN.is_match("You have no trades on Kraken."));

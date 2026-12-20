@@ -246,7 +246,7 @@ async fn one(p: &Plan, c: &Case) -> CaseResult {
                 case: c,
                 rubric: r,
                 input: input_of(c),
-                context: judge::context(&exchanges, 30_000),
+                context: judge::context(&exchanges, 50_000),
                 answer: answer.clone(),
             };
             Some(p.judge.judge(&m, &p.run_id).await)
