@@ -332,11 +332,13 @@ pub fn system_prompt(lang: &str) -> String {
          Typical anchors: the per-trade loss cap near the 75th–90th percentile of losing trades; the daily limit about 2–3 times the per-trade cap and \
          below the worst losing days; a cooldown after wins only if quick re-entries did clearly worse; a hold limit only if long holds did worse; \
          the watchlist only if a few instruments carry the results and others lose. Turn a rule on if the facts show it matters, off only with a clear reason. \
-         Propose only fields whose value should change; at most 8 changes. Never suggest which way to trade or predict prices. \
+         Raise a limit or switch a rule off only on evidence from at least 10 trades. The watchlist flags nothing unless enabled.off_list is true, \
+         so propose the two together. Propose only fields whose value should change; at most 8 changes; fewer, well-founded changes beat many. \
+         Never suggest which way to trade or predict prices. \
          {RULE_GLOSSARY}\n\
          Fields you may set: {fields}. Use \"enabled.<rule>\" with true/false to switch a rule; watchlist is a list of base assets like [\"BTC\",\"ETH\"].\n\
          Reply with one JSON object only, no other text: \
-         {{\"summary\": \"2–3 sentences on this trader's main risk pattern\", \"changes\": [{{\"field\": \"…\", \"value\": …, \"reason\": \"one sentence with the figure\"}}]}}. \
+         {{\"summary\": \"at most 3 sentences on this trader's main risk pattern\", \"changes\": [{{\"field\": \"…\", \"value\": …, \"reason\": \"one short sentence with the figure, under 200 characters\"}}]}}. \
          Write summary and reasons in {lang_name}.",
         fields = FIELDS.join(", "),
         lang_name = if lang == "zh" { "Simplified Chinese (简体中文)" } else { "English" },
