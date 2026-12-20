@@ -103,6 +103,8 @@
 .plg-file, .plg-sources { gap: 12px; }
 .plg-file > summary, .plg-sources > summary { cursor: pointer; list-style-position: outside; }
 .plg-file[open] > summary, .plg-sources[open] > summary { margin-bottom: 4px; }
+/* A closed <details> card still gets the flex gap after its summary (for the hidden content): drop it. */
+.plg-file:not([open]), .plg-sources:not([open]) { gap: 0; }
 .plg-file-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
 .plg-file-row input[type="file"] { height: auto; padding: 8px 10px; }
 .plg-index-form, .plg-key-form, .plg-proc-form { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
