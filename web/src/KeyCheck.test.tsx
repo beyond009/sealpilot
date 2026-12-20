@@ -28,8 +28,8 @@ describe("key check strings", () => {
   });
 });
 
-const CODES = ["cannot_read", "extra_permissions", "not_read_only", "can_trade", "can_transfer", "can_withdraw", "cannot_read_futures", "missing_scope", "unified_only", "key_not_listed", "permissions_hidden", "general_unknown", "withdrawal_unknown", "bad_address", "no_account", "api_wallet", "empty_account", "rejected"];
-const VENUES = ["okx", "binance", "bybit", "gate", "hyperliquid", "bitget", "deribit", "coinbase", "kraken"];
+const CODES = ["cannot_read", "extra_permissions", "not_read_only", "can_trade", "can_transfer", "can_withdraw", "cannot_read_futures", "missing_scope", "unified_only", "key_not_listed", "permissions_hidden", "general_unknown", "withdrawal_unknown", "bad_address", "no_account", "api_wallet", "empty_account", "rejected", "scope_unverified", "account_not_listed"];
+const VENUES = ["okx", "binance", "bybit", "gate", "hyperliquid", "bitget", "deribit", "coinbase", "kraken", "tastytrade"];
 const binance: KeyIssue = { code: "extra_permissions", venue: "binance", detail: "enableFutures", text: "the key has more than read permission (enableFutures); turn those off" };
 const cjk = /[\u4e00-\u9fff]/;
 
@@ -57,6 +57,8 @@ describe("key-check problems", () => {
     expect(issueText("zh", { code: "key_not_listed", venue: "gate", text: "" })).toBe("Gate 没有列出这个 Key，无法检查它的权限");
     expect(issueText("en", { code: "api_wallet", venue: "hyperliquid", text: "" })).toBe("this is an API wallet; enter the address of the account it trades for");
     expect(issueText("zh", { code: "rejected", detail: "OKX 50111 Invalid OK-ACCESS-KEY", text: "" })).toBe("交易所拒绝了这个 Key（OKX 50111 Invalid OK-ACCESS-KEY）");
+    expect(issueText("en", { code: "can_trade", venue: "tastytrade", detail: "read trade", text: "" })).toBe('the key can trade (read trade); create an OAuth application with only the "read" scope, then a new grant');
+    expect(issueText("zh", { code: "account_not_listed", venue: "tastytrade", detail: "5WT00001", text: "" })).toBe("tastytrade 没有为这个授权列出这个账户号码（5WT00001）；请填写这个授权能读取的账户号码");
   });
 
   it("every code reads as Chinese on every venue", () => {

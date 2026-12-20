@@ -28,10 +28,20 @@ const LOGO: Record<string, string> = {
   deribit: "/exchanges/deribit.png",
   coinbase: "/exchanges/coinbase.png",
   kraken: "/exchanges/kraken.png",
+  tastytrade: "/exchanges/tastytrade.png",
 };
 
-// Inner margin around each mark, as a share of the tile (the Bybit, Bitget, Coinbase and Kraken icons bring their own tile).
-const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14, bitget: 0, deribit: 0.12, coinbase: 0, kraken: 0 };
+/** Venues still in beta: a badge next to their name in the picker and on their accounts. */
+const BETA = new Set(["tastytrade"]);
+
+export function BetaBadge({ ex }: { ex: string }) {
+  const t = useT();
+  return BETA.has(ex) ? <span className="beta-badge">{t("beta")}</span> : null;
+}
+
+// Inner margin around each mark, as a share of the tile (the Bybit, Bitget, Coinbase, Kraken and tastytrade icons bring
+// their own tile).
+const PAD: Record<string, number> = { okx: 0.2, binance: 0.18, bybit: 0, gate: 0.1, hyperliquid: 0.14, bitget: 0, deribit: 0.12, coinbase: 0, kraken: 0, tastytrade: 0 };
 
 /** The exchange's logo on a small tile; a monogram (its first letter, on its own colour) for one without a logo. */
 export function ExLogo({ ex, size = 34 }: { ex: string; size?: number }) {
@@ -136,6 +146,7 @@ export function Accounts({ expected }: { expected?: number } = {}) {
                 onClick={() => setForm({ ...form, exchange: id })}>
                 <ExLogo ex={id} size={28} />
                 {host.slotLabel(c)}
+                <BetaBadge ex={id} />
               </button>
             );
           })}
@@ -163,7 +174,6 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [checking, setChecking] = useState(false);
-  const binance = a.account_kind === "binance_pm" || a.account_kind === "binance_um";
   const toast = useToast();
   const run = async (f: () => Promise<unknown>) => {
     setErr("");
@@ -187,7 +197,8 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
   const manual = a.account_kind === "manual";
   const key = manual ? "ok" : keyState(a);
   const kc = manual ? undefined : a.key_check;
-  const syncable = binance || ["okx", "bybit", "gate", "hyperliquid", "bitget", "bitget_uta", "deribit", "coinbase", "kraken"].includes(a.account_kind);
+  // The server marks the accounts that have no history to sync (imported ones, Binance spot).
+  const syncable = !manual && !a.no_sync;
   const status = a.syncing ? "syncing" : a.sync_error ? "failed" : a.last_sync_at ? "ok" : "never";
   return (
     <li className={`acct-card acct-key-${key}`}>
@@ -195,7 +206,9 @@ function AccountRow({ a, reload, remove }: { a: Account; reload: () => void; rem
         <ExLogo ex={a.exchange} />
         <div className="acct-title">
           <strong>{a.label}</strong>
-          <span className="muted small">{t(`kind_${a.account_kind}`)}</span>
+          <span className="muted small">
+            {t(`kind_${a.account_kind}`)} <BetaBadge ex={a.exchange} />
+          </span>
         </div>
         {key !== "ok" && (
           <span className="pill pill-failed key-pill">

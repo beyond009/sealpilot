@@ -38,6 +38,15 @@ test.describe("Live", () => {
     await expect(page.locator("main.page .finding .pulse")).toHaveCount(1);
   });
 
+  test("a broker without a private stream is read every minute, with its shares", async ({ page }) => {
+    await open(page, "live");
+    const tile = page.locator("main.page dl.facts .fact").filter({ hasText: "tastytrade stocks" });
+    await expect(tile.locator(".fact-sub")).toHaveText("read every minute");
+    await expect(tile.locator(".fact-sub")).toHaveClass(/stream-on/);
+    const row = page.locator("main.page table tbody tr").filter({ hasText: "AAPL" }).first();
+    await expect(row).toContainText("Long");
+  });
+
   test("the alerts log lists rule breaks", async ({ page }) => {
     await open(page, "live");
     await expect(page.locator("main.page")).toContainText(/No stop/i);
@@ -104,6 +113,22 @@ test.describe("Accounts", () => {
       await wallet.fill("0x" + "ab".repeat(20));
       expect(await wallet.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
     }
+  });
+
+  test("the stock broker (Beta) asks for its account number, client secret and refresh token", async ({ page }) => {
+    await open(page, "accounts");
+    const form = page.locator("form.add-account");
+    const tt = form.getByRole("radio", { name: /tastytrade/ });
+    await expect(tt.locator(".beta-badge")).toHaveText("Beta");
+    await tt.click();
+    await expect(form.getByLabel("Account number")).toBeVisible();
+    await expect(form.getByLabel("Client secret")).toHaveAttribute("type", "password");
+    await expect(form.getByLabel("Refresh token")).toHaveAttribute("type", "password");
+    await expect(form).toContainText(/tick only the "read" scope/);
+    // Its account card: the kind, the badge, its trades and a sync button.
+    const card = page.locator("li.acct-card").filter({ hasText: "tastytrade stocks" }).first();
+    await expect(card.locator(".beta-badge")).toHaveText("Beta");
+    await expect(card.getByRole("button", { name: "Sync now" })).toBeVisible();
   });
 
   test("?keycheck=unsafe shows the key-check banner on Accounts and Live", async ({ page }) => {
@@ -353,7 +378,7 @@ test.describe("Trades", () => {
 
   test("the period, account, rule and search filters narrow the list", async ({ page }) => {
     await open(page, "trades");
-    await expect(headline(page)).toContainText("546 trades");
+    await expect(headline(page)).toContainText("551 trades");
     const all = await count(page);
 
     await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "90 days" }).click();
@@ -377,7 +402,7 @@ test.describe("Trades", () => {
     await page.getByRole("combobox", { name: "Account" }).selectOption({ label: "All accounts" });
     await page.getByRole("combobox", { name: "Rule" }).selectOption({ index: 0 });
     await page.getByRole("searchbox", { name: "Search trades" }).fill("");
-    await expect(headline(page)).toContainText("546 trades");
+    await expect(headline(page)).toContainText("551 trades");
   });
 
   for (const width of [1300, 390])
@@ -431,12 +456,12 @@ test.describe("Dashboard", () => {
   test("headline, facts and charts, and the period filter", async ({ page }) => {
     await open(page, "dashboard");
     const h = page.locator("main.page header.finding h1");
-    await expect(h).toContainText("546 closed trades");
+    await expect(h).toContainText("551 closed trades");
     for (const fact of ["Win rate", "Profit factor", "Largest drawdown"]) await expect(page.locator("main.page dl.facts").first()).toContainText(fact);
     await expect(page.locator("main.page")).toContainText("Cumulative result");
     await expect(page.locator("main.page")).toContainText("What breaking each rule cost");
     await page.getByRole("group", { name: "Period" }).getByRole("button", { name: "30 days" }).click();
-    await expect(h).not.toContainText("546 closed trades");
+    await expect(h).not.toContainText("551 closed trades");
     await page.getByRole("button", { name: "Show as table" }).first().click();
     await expect(page.locator("main.page table").first()).toBeVisible();
   });

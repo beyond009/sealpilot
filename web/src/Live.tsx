@@ -244,16 +244,18 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
               <dt>{a.label}</dt>
               <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : <Flash value={v.day_pnl[a.id] ?? 0}>{money(v.day_pnl[a.id] ?? 0)}</Flash>}</dd>
               {/* From this device's offline copy, the server's stream state is as old as the data: say offline instead. */}
-              <dd className={`fact-sub ${v.failed[a.id] ? "error" : offline.offline ? "stream-offline" : v.streams[a.id] ? "stream-on" : "stream-off"}`}>
+              <dd className={`fact-sub ${v.failed[a.id] ? "error" : offline.offline ? "stream-offline" : v.streams[a.id] || v.polled?.includes(a.id) ? "stream-on" : "stream-off"}`}>
                 {v.failed[a.id]
                   ? `${t("readFailed")}: ${v.failed[a.id]}`
                   : offline.offline
                     ? offline.since
                       ? t("streamOfflineFrom", { t: offlineTime(offline.since) })
                       : t("streamOffline")
-                    : v.streams[a.id]
-                      ? t("streamOn")
-                      : t("streamOff")}
+                    : v.polled?.includes(a.id)
+                      ? t("streamPolled")
+                      : v.streams[a.id]
+                        ? t("streamOn")
+                        : t("streamOff")}
               </dd>
             </div>
           ))}

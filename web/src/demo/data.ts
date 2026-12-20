@@ -45,7 +45,13 @@ export const ACCOUNTS: Account[] = [
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
   { id: 6, exchange: "kraken", label: "Kraken Futures", account_kind: "kraken", ip_restricted: true, created_at: NOW - 6 * DAY, last_sync_at: NOW - 11 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
     key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
+  // A stock broker (Beta): shares, no leverage, no funding; trades in New York hours.
+  { id: 7, exchange: "tastytrade", label: "tastytrade stocks", account_kind: "tastytrade", ip_restricted: null, created_at: NOW - 16 * DAY, last_sync_at: NOW - 8 * 60_000, sync_error: null, trades: 0, syncing: false, history_running: false,
+    key_check: { state: "ok", checked_at: NOW - 5 * H, problems: [], error: null, error_at: null } },
 ];
+
+/** The demo's stock account. */
+export const STOCK_ACCOUNT = 7;
 
 // Daily price paths per coin (a random walk with drift), so entries and exits look plausible.
 const COINS: { base: string; start: number; vol: number; drift: number; weight: number }[] = [
@@ -158,6 +164,58 @@ export const TRIPS: TripRow[] = [];
       rules,
     });
     lastWin = net > 0;
+  }
+  // A few stock trades (their own random numbers, so the crypto trades above stay as they were): opened and closed
+  // between 14:30 and 21:00 UTC (the New York session), on weekdays, some held overnight.
+  const sr = mulberry32(20261219);
+  const STOCKS: [string, number][] = [["AAPL", 286], ["NVDA", 181], ["SPY", 681], ["TSLA", 452], ["MSFT", 474]];
+  let day = Date.UTC(2026, 11, 3);
+  let n = 0;
+  while (day < Date.UTC(2026, 11, 17) && n < 8) {
+    day += DAY;
+    const wd = new Date(day).getUTCDay();
+    if (wd === 0 || wd === 6 || sr() < 0.35) continue;
+    const [sym, ref] = STOCKS[Math.floor(sr() * STOCKS.length)];
+    const dir: "long" | "short" = sr() < 0.8 ? "long" : "short";
+    const opened = day + 14.5 * H + Math.floor(sr() * 300) * 60_000;
+    // Most close the same session; some the next one (the hold then includes the night).
+    const overnight = sr() < 0.3;
+    const closed = overnight ? day + DAY + 15 * H + Math.floor(sr() * 300) * 60_000 : Math.min(day + 20.9 * H, opened + (0.5 + sr() * 4) * H);
+    const shares = [10, 20, 25, 50, 100][Math.floor(sr() * 5)];
+    const entry = round(ref * (1 + 0.03 * (sr() - 0.5)), 2);
+    const move = 0.012 * Math.sqrt(-2 * Math.log(sr() + 1e-12)) * Math.cos(2 * Math.PI * sr()) + 0.002;
+    const exit = round(entry * (1 + (dir === "long" ? move : -move)), 2);
+    const gross = round((dir === "long" ? exit - entry : entry - exit) * shares, 2);
+    // Regulatory and clearing fees only: stock trades carry no commission at the broker.
+    const fee = round(-(0.08 + 0.000028 * exit * shares) - 0.08, 2);
+    const net = round(gross + fee, 2);
+    const rules: string[] = [];
+    if (net < -50) rules.push("loss_cap");
+    TRIPS.push({
+      account_id: STOCK_ACCOUNT,
+      key: `demo-stock-${++n}`,
+      inst: sym,
+      base: sym,
+      dir,
+      opened_ms: opened,
+      closed_ms: closed,
+      entry_px: entry,
+      exit_px: exit,
+      max_qty: shares,
+      notional: round(entry * shares, 0),
+      gross,
+      fee,
+      funding: 0,
+      net,
+      liquidated: false,
+      carried: false,
+      leverage: null,
+      adds: 0,
+      adds_loser: 0,
+      orders: 2,
+      taker_share: 1,
+      rules,
+    });
   }
   TRIPS.sort((a, b) => b.closed_ms - a.closed_ms);
   for (const a of ACCOUNTS) a.trades = TRIPS.filter((x) => x.account_id === a.id).length;
@@ -310,6 +368,7 @@ export function liveView(): LiveView {
       "4": round(-12.9 + 4 * Math.sin(ts / 9000 + 1)),
       "5": round(9.7 + 2 * Math.sin(ts / 9000 + 3)),
       "6": round(-4.1 + 2 * Math.sin(ts / 9000 + 5)),
+      "7": 0,
     },
     daily_limit: 150,
     max_loss: 50,
@@ -321,14 +380,19 @@ export function liveView(): LiveView {
       { key: "live-5", account: 4, inst: "BTC-26DEC26-100000-C", base: "BTC", dir: "long", opened_ms: ts - 30 * H, entry: round(call * 1.12, 1), mark: call, qty: 0.5, upl: round((call - call * 1.12) * 0.5), notional: round(btc * 0.5), stop_frac: 0, stop_loss: 0 },
       { key: "live-6", account: 5, inst: "ET-26DEC26-CDE", base: "ETH", dir: "long", opened_ms: ts - 9.4 * H, entry: eth * 0.992, mark: eth, qty: 0.5, upl: round(eth * 0.5 * 0.008), notional: round(eth * 0.5), stop_frac: 1, stop_loss: round(eth * 0.5 * 0.02) },
       { key: "live-7", account: 6, inst: "PF_SOLUSD", base: "SOL", dir: "long", opened_ms: ts - 2.4 * H, entry: sol * 1.004, mark: sol, qty: 12, upl: round(-sol * 12 * 0.004), notional: round(sol * 12), stop_frac: 1, stop_loss: round(sol * 12 * 0.025) },
+      // 100 shares held for a few sessions, with a stop under the entry.
+      { key: "live-8", account: STOCK_ACCOUNT, inst: "AAPL", base: "AAPL", dir: "long", opened_ms: ts - 70 * H, entry: 282.4, mark: 285.3, qty: 100, upl: 290, notional: 28530, stop_frac: 1, stop_loss: 740 },
     ],
     orders: [
       { account: 1, inst: "BTC-USDT-SWAP", side: "sell", dir: "long", px: round(btc * 0.988, 1), qty: 0.08, kind: "stop", reduce_only: true, id: "o1" },
       { account: 1, inst: "BTC-USDT-SWAP", side: "sell", dir: "long", px: round(btc * 1.02, 1), qty: 0.04, kind: "limit", reduce_only: true, id: "o2" },
       { account: 2, inst: "SOLUSDT", side: "sell", dir: "short", px: round(sol * 1.01, 2), qty: 15, kind: "limit", reduce_only: false, id: "o3" },
+      { account: STOCK_ACCOUNT, inst: "AAPL", side: "sell", dir: "long", px: 275, qty: 100, kind: "stop", reduce_only: true, id: "o4" },
     ],
     failed: {},
-    streams: { "1": true, "2": true, "3": true, "4": true, "5": true, "6": true },
+    streams: { "1": true, "2": true, "3": true, "4": true, "5": true, "6": true, "7": false },
+    // The stock account has no private stream: it is read every minute.
+    polled: [STOCK_ACCOUNT],
   };
 }
 
