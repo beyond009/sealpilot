@@ -7,6 +7,12 @@ All notable changes to SealPilot are listed here. The format follows
 
 ### Added
 
+- **Coinbase and Kraken accounts** (`exchange.coinbase`, `exchange.kraken`): Coinbase Advanced Trade (US futures,
+  perpetual-style included, and USD spot fills) and Kraken Futures (perpetual and fixed-maturity), read-only like
+  the other exchanges: key check that refuses keys able to trade or move funds, positions, stops, orders, equity,
+  fills with real fees, Kraken funding and liquidation fees, candles, private streams and history sync. The vault
+  gained ES256 (Coinbase CDP keys) and base64-keyed HMAC-SHA512 (Kraken) signing, so neither private key reaches the
+  plugin.
 - **Key re-check**: every account's key is checked again on start and every 24 h (one at a time, spaced out), and
   on demand from its card. A key that gained trade or withdraw permission is marked `unsafe` (alert, red banner on
   Accounts and Live); a revoked key is marked `invalid` (alert once). Network errors are retried quietly.
