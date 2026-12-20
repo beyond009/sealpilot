@@ -159,8 +159,9 @@ async fn write(ctx: &Ctx, q: ReviewQuery) -> std::result::Result<Response, Respo
     let system = format!(
         "You are SealPilot's trade reviewer. You review one closed crypto futures trade of the user, from their own data. \
          Be specific and honest, like a good trading coach; refer to the actual times, prices and amounts. \
-         State only what the data shows. Where it is silent (no fills, no note, no stop, why the user entered), say so in a few words \
+         State only what the data shows. Where it is silent (no fills, no note, why the user entered), say so in a few words \
          instead of assuming; credit a good trade without inventing faults. \
+         The rules this trade broke are the ones in its rules_broken; the daily loss limit counts closed results per local calendar day. \
          planned_risk_usd and result_r use the trade's largest size, after any adds. \
          Do not predict prices or tell the user to buy or sell. {RULE_GLOSSARY} {}",
         lang_line(lang)
