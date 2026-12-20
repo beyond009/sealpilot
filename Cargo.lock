@@ -4370,6 +4370,7 @@ dependencies = [
  "sealpilot-plugin-ai-all",
  "sealpilot-plugin-bench",
  "sealpilot-plugin-exchange-all",
+ "sealpilot-plugin-exchange-common",
  "sealpilot-plugin-export-reports",
  "sealpilot-plugin-health-ios-shortcut",
  "sealpilot-plugin-import-csv",

@@ -21,7 +21,7 @@
     "typecheck:e2e": "tsc -p e2e/tsconfig.json",
     "e2e": "npm run e2e:demo && npm run e2e:server",
     "e2e:demo": "npm run build:demo && playwright test -c e2e/demo.config.ts",
-    "e2e:server": "npm run build && cargo build -p sealpilot --manifest-path ../Cargo.toml && playwright test -c e2e/server.config.ts",
+    "e2e:server": "npm run build && cargo build -p sealpilot --features e2e-mock --manifest-path ../Cargo.toml && playwright test -c e2e/server.config.ts",
     "e2e:update": "npm run build:demo && playwright test -c e2e/demo.config.ts --update-snapshots"
   },
   "dependencies": {

@@ -434,6 +434,8 @@ pub struct Adapter {
     ctx: Ctx,
     exchange: Exchange,
     client: Client,
+    /// The e2e mock exchange answers this adapter (test builds only): no streams.
+    mocked: bool,
     /// One replay of an account's Coinbase fills at a time.
     book_lock: tokio::sync::Mutex<()>,
 }
@@ -441,10 +443,18 @@ pub struct Adapter {
 impl Adapter {
     pub fn new(ctx: Ctx, exchange: Exchange) -> Adapter {
         let client = Client::with_transport(Arc::new(KernelTransport::new(ctx.clone())));
+        #[cfg(feature = "e2e-mock")]
+        let (client, mocked) = match e2e_mock::client(exchange) {
+            Some(c) => (c, true),
+            None => (client, false),
+        };
+        #[cfg(not(feature = "e2e-mock"))]
+        let mocked = false;
         Adapter {
             ctx,
             exchange,
             client,
+            mocked,
             book_lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -659,6 +669,9 @@ impl ExchangeAdapter for Adapter {
     }
 
     fn streams(&self, a: &ExchangeAccount) -> usize {
+        if self.mocked {
+            return 0;
+        }
         match self.exchange {
             Exchange::Binance if BinanceFutures::from_kind(&a.kind).is_none() => 0,
             _ => self.urls(a).len(),
@@ -849,6 +862,8 @@ pub fn plugin(manifest: &'static Manifest, exchange: Exchange) -> Box<dyn Plugin
     Box::new(ExchangePlugin { manifest, exchange })
 }
 
+#[cfg(feature = "e2e-mock")]
+pub mod e2e_mock;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

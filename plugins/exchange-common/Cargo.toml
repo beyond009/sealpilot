@@ -18,6 +18,10 @@ tokio.workspace = true
 tracing.workspace = true
 base64.workspace = true
 
+[features]
+# Test-only: the server e2e suite's mock exchange (src/e2e_mock.rs). Never on in release builds.
+e2e-mock = []
+
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
 hex.workspace = true

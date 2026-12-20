@@ -1,10 +1,11 @@
 // The real server, logged in (the setup project ran first), with no exchange account: every page renders, and
 // the settings, plugins, Market and channel flows reach the server and come back.
 //
-// The server has no switch to point exchanges or message services at a test address: its egress guard refuses
-// loopback and private addresses on purpose (crates/kernel/src/egress.rs). So these tests stop where a real
+// The release server has no switch to point exchanges or message services at a test address: its egress guard
+// refuses loopback and private addresses on purpose (crates/kernel/src/egress.rs). So these tests stop where a real
 // exchange or message service would be needed; the one outside call they make goes to the mock on 127.0.0.1
-// through the plugin index address, which allows loopback for a local index. See docs/testing.md.
+// through the plugin index address, which allows loopback for a local index. The exchange flows run in
+// exchange.spec.ts, on a test-only build that sends Bybit to the mock. See docs/testing.md.
 import { expect, horizontalOverflow, open, PAGES, settle, test } from "../fixtures";
 import { mockRequests, mockUrl } from "./env";
 

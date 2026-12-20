@@ -10,7 +10,7 @@ function need(k: string): string {
   return v;
 }
 
-export type MockRequest = { method: string; url: string; body: string };
+export type MockRequest = { method: string; url: string; body: string; /** The Bybit API key it was signed with. */ key?: string };
 
 /** The requests the mock HTTP server has seen so far. */
 export async function mockRequests(): Promise<MockRequest[]> {

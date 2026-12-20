@@ -25,6 +25,16 @@ Two targets, each with its own config:
   data directory and a free port with a fresh master key, reads the first-run setup token from its log, and starts a
   mock HTTP server on another loopback port. The `setup` project goes through first-run setup, a wrong token and a
   short password, logout and login, in the UI, and leaves the session for the rest. Runs on pushes to `main`.
+  - The `exchange` project runs last, against a mock Bybit account the mock server plays
+    (`e2e/server/bybit-mock.ts`): a key that can trade is refused with the reason and Bybit's advice, a read-only key
+    is added and passes its key check, the first sync brings three fills and a closed trade, and an open position
+    without a stop shows on Live and raises the no-stop alert.
+  - For that the binary is built with the **test-only cargo feature `e2e-mock`**
+    (`cargo build -p sealpilot --features e2e-mock`). With it, and `SEALPILOT_E2E_EXCHANGE_URL=http://127.0.0.1:<port>`
+    (global-setup sets it), the Bybit adapter sends its requests to that address directly instead of through the
+    kernel's egress guard, which refuses loopback on purpose, and opens no stream. Keys are still sealed and signed by
+    the vault. Without the feature the variable does nothing. Release builds never turn the feature on: release.yml
+    and the Dockerfile fail if the binary contains the variable's name (`plugins/exchange-common/src/e2e_mock.rs`).
 
 ### Scripts (in `web/`)
 
@@ -71,17 +81,20 @@ the `e2e-demo-results` / `e2e-server-results` artifacts). Open a trace with
 
 ### What the server target cannot cover
 
-The server has no setting that points exchanges or message services at a test address, and its egress guard
+A release server has no setting that points exchanges or message services at a test address, and its egress guard
 (`crates/kernel/src/egress.rs`) refuses loopback and private addresses on purpose: a key or a message must never be
-sent to a local service by mistake. Adding a bypass to the binary only for tests would weaken that guard, so the server
-target stops where a real exchange or message service would be needed:
+sent to a local service by mistake. The one bypass is the test-only `e2e-mock` feature above: it covers Bybit only,
+accepts only `http://127.0.0.1:<port>`, and is never compiled into a release. Beyond it, the server target stops
+where a real exchange or message service would be needed:
 
-- accounts: only the add form's checks; no key is submitted (that would contact the exchange);
+- accounts: the add form's checks, and the Bybit flows on the mock (`exchange.spec.ts`); other exchanges are covered
+  by the Rust tests on recorded responses;
 - channels: saving tests the channel first; the test asserts that an SMTP server on 127.0.0.1 (the mock) is refused
   and nothing is saved or sent;
 - AI: a model address on 127.0.0.1 is refused before any key leaves;
 - Market: the plugin index address may be loopback (for a local index), so that one call does reach the mock; the
   test checks the request arrived and the tab reports the 404. With the official index the tab shows "not public yet".
   That one check contacts the official index URL (or fails offline, which the tab reports the same way);
-- with no exchange account there are no positions, trades or trial: Live, Dashboard, Trades and Trial are checked for
-  their empty states only. Those screens with data are covered on the demo target.
+- the `server` project runs with no exchange account: Live, Dashboard, Trades and Trial are checked for their empty
+  states there; the `exchange` project then checks Live and Trades with the mock account's data, and the demo target
+  covers the rest of those screens with data.

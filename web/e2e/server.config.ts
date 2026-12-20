@@ -18,8 +18,15 @@ export default defineConfig({
     { name: "setup", testMatch: /setup\.spec\.ts/, use: { ...devices["Desktop Chrome"], ...base.use, viewport: { width: 1300, height: 900 } } },
     {
       name: "server",
-      testIgnore: /setup\.spec\.ts/,
+      testIgnore: /(setup|exchange)\.spec\.ts/,
       dependencies: ["setup"],
+      use: { ...devices["Desktop Chrome"], ...base.use, viewport: { width: 1300, height: 900 }, storageState: STATE },
+    },
+    // Adds an exchange account (on the mock exchange), so it runs after every test that needs none.
+    {
+      name: "exchange",
+      testMatch: /exchange\.spec\.ts/,
+      dependencies: ["server"],
       use: { ...devices["Desktop Chrome"], ...base.use, viewport: { width: 1300, height: 900 }, storageState: STATE },
     },
   ],

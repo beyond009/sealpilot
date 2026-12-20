@@ -48,6 +48,13 @@ jobs:
       # codegen unit (docs/binary-size.md). The explicit strip below is a no-op
       # kept as a guard if the profile changes.
       - run: cargo build --release --locked -p sealpilot
+      # The test-only mock exchange (cargo feature `e2e-mock`, web/e2e/server) must never ship: its marker string
+      # is only in a binary built with it. Runs on every leg of the matrix (x86_64 and aarch64).
+      - name: No test-only code in the binary (${{ matrix.arch }})
+        run: |
+          if grep -q -a SEALPILOT_E2E_EXCHANGE_URL target/release/sealpilot; then
+            echo "::error::the ${{ matrix.arch }} release binary contains the e2e mock exchange (feature e2e-mock)"; exit 1
+          fi
       - env:
           ARCH: ${{ matrix.arch }}
           ELF_MACHINE: ${{ matrix.elf_machine }}

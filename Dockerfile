@@ -41,7 +41,9 @@ COPY --from=planner /src/recipe.json recipe.json
 RUN cargo chef cook --profile "$CARGO_PROFILE" --locked -p sealpilot --recipe-path recipe.json
 COPY . .
 COPY --from=web /src/web/dist web/dist
+# No --features: the test-only `e2e-mock` feature stays off, and the grep proves it (its marker is only in such a build).
 RUN cargo build --profile "$CARGO_PROFILE" --locked -p sealpilot \
+    && ! grep -q -a SEALPILOT_E2E_EXCHANGE_URL "target/$CARGO_PROFILE/sealpilot" \
     && cp "target/$CARGO_PROFILE/sealpilot" /usr/local/bin/sealpilot
 
 FROM debian:bookworm-slim

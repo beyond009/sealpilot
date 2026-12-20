@@ -1,5 +1,6 @@
-// Target (b): the real server. Starts the debug sealpilot binary (built with web/dist embedded) on a temporary data
-// directory and port, with a fresh master key, plus a mock HTTP server on another loopback port. The first-run
+// Target (b): the real server. Starts the debug sealpilot binary (built with web/dist embedded and the test-only
+// `e2e-mock` feature) on a temporary data directory and port, with a fresh master key, plus a mock HTTP server on
+// another loopback port that also plays a Bybit account (bybit-mock.ts). The first-run
 // setup token is read from the server's log. Nothing here touches real data or the network beyond 127.0.0.1.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -9,6 +10,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bybit } from "./bybit-mock";
 import type { MockRequest } from "./env";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,7 +27,8 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Answers anything with 404 and remembers what it was asked; GET /__requests lists it. */
+/** Answers Bybit's paths (bybit-mock.ts) and anything else with 404, and remembers what it was asked; GET /__requests
+ * lists it. */
 function startMock(port: number): Promise<Server> {
   const seen: MockRequest[] = [];
   const server = createServer((req, res) => {
@@ -37,7 +40,13 @@ function startMock(port: number): Promise<Server> {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      seen.push({ method: req.method ?? "", url: req.url ?? "", body: body.slice(0, 2000) });
+      seen.push({ method: req.method ?? "", url: req.url ?? "", body: body.slice(0, 2000), key: String(req.headers["x-bapi-api-key"] ?? "") || undefined });
+      const b = bybit(req);
+      if (b) {
+        res.writeHead(b.status, { "content-type": "application/json" });
+        res.end(JSON.stringify(b.body));
+        return;
+      }
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("not here (e2e mock)");
     });
@@ -47,7 +56,7 @@ function startMock(port: number): Promise<Server> {
 
 export default async function globalSetup() {
   const bin = process.env.E2E_SERVER_BIN ?? join(ROOT, "target/debug/sealpilot");
-  if (!existsSync(bin)) throw new Error(`no server binary at ${bin}: run \`cargo build -p sealpilot\` (after \`npm run build\`) or set E2E_SERVER_BIN`);
+  if (!existsSync(bin)) throw new Error(`no server binary at ${bin}: run \`cargo build -p sealpilot --features e2e-mock\` (after \`npm run build\`) or set E2E_SERVER_BIN`);
   const dir = mkdtempSync(join(tmpdir(), "sealpilot-e2e-"));
   const [port, mockPort] = [await freePort(), await freePort()];
   const mock = await startMock(mockPort);
@@ -61,6 +70,8 @@ export default async function globalSetup() {
       SEALPILOT_DATA_DIR: join(dir, "data"),
       SEALPILOT_MASTER_KEY: randomBytes(32).toString("base64"),
       RUST_LOG: "info",
+      // Read only by a binary built with the test-only `e2e-mock` feature: Bybit goes to the mock.
+      SEALPILOT_E2E_EXCHANGE_URL: `http://127.0.0.1:${mockPort}`,
       NO_COLOR: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
