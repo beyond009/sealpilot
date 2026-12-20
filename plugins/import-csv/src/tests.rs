@@ -1153,3 +1153,16 @@ async fn a_large_import_end_to_end() {
     .await;
     assert_eq!(v["duplicates"], n);
 }
+
+#[test]
+fn the_demo_sample_reads_with_one_marked_problem() {
+    let file = std::fs::read(format!("{}/client/sample.csv", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let p = parse::parse(&file, &Options::default(), Depth::Full).unwrap();
+    assert_eq!(p.format.map(|f| f.id), Some("binance_futures"));
+    assert_eq!(p.rows, 48);
+    assert_eq!(p.error_count, 1);
+    assert_eq!(
+        (p.errors[0].line, p.errors[0].field, p.errors[0].code),
+        (16, Some("qty"), "bad_number")
+    );
+}

@@ -205,7 +205,7 @@ const CSS: &str = r#"
 * { box-sizing: border-box; }
 body { margin: 0; background: #eceef0; color: var(--text); font: 14px/1.5 "Archivo", "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
 .page { max-width: 820px; margin: 24px auto; background: #fff; padding: 40px 48px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-.bar-top { max-width: 820px; margin: 16px auto 0; color: var(--muted); font-size: 13px; }
+.bar-top { max-width: 820px; margin: 16px auto 0; padding: 0 16px; color: var(--muted); font-size: 13px; }
 h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -.01em; }
 h2 { font-size: 16px; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .sub { color: var(--muted); margin: 0; }

@@ -188,6 +188,23 @@ let devMode = false;
 
 export class DemoRefused extends Error {}
 
+/** A refusal with an HTTP status and details, as a plugin's route answers it (a 422 with the rows at fault). */
+export function demoFail(status: number, message: string, details?: unknown): never {
+  throw Object.assign(new DemoRefused(message), { status, details });
+}
+
+/** An answer that is a file (a CSV, an HTML page), not JSON. */
+export class DemoFile {
+  constructor(
+    public body: string,
+    public type: string,
+  ) {}
+}
+
+/** Keys of an uploaded file's text and size in a demo route's body (the request body was a Blob). */
+export const RAW_BODY = "$raw";
+export const RAW_SIZE = "$size";
+
 const find = (id: string) => {
   const p = plugins.find((x) => x.id === id);
   if (!p) throw new DemoRefused("no such plugin");

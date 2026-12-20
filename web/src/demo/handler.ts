@@ -3,7 +3,7 @@
 // reloads; anything that would reach an exchange or a message service is answered with a short note.
 import type { AiView, Channel, RuleSettings } from "../api";
 import { ACCOUNTS, ALERTS, TRIPS, candles, dashboard, fillsOf, filterTrips, liveView } from "./data";
-import { DemoRefused, pluginRoute, type DemoEnv } from "./plugins";
+import { DemoFile, DemoRefused, RAW_BODY, RAW_SIZE, pluginRoute, type DemoEnv } from "./plugins";
 import { initialLang } from "../i18n";
 import { demoFailPrefix, demoSlowMs } from "./knobs";
 
@@ -271,6 +271,9 @@ export function installDemo() {
       } catch {
         body = undefined;
       }
+    } else if (init?.body instanceof Blob) {
+      // An uploaded file (import.csv): its text and size, for the plugin's demo to read.
+      body = { [RAW_BODY]: await init.body.text(), [RAW_SIZE]: init.body.size };
     }
     // A short delay, so loading states show as they would against a server; calls that wait on a model take
     // longer. ?slow=1 adds 800 ms (?slow=<ms> any other amount) to see and screenshot loading states;
@@ -287,6 +290,7 @@ export function installDemo() {
         if (data.gaps) return new Response(pacedBody(data.lines, data.gaps), { status: 200, headers: { "content-type": "application/x-ndjson" } });
         return new Response(data.lines.map((l) => JSON.stringify(l)).join("\n") + "\n", { status: 200, headers: { "content-type": "application/x-ndjson" } });
       }
+      if (data instanceof DemoFile) return new Response(data.body, { status: 200, headers: { "content-type": data.type } });
       const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
       return new Response(text, { status: 200, headers: { "content-type": typeof data === "string" ? "text/markdown" : "application/json" } });
     } catch (e) {

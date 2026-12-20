@@ -124,7 +124,7 @@ Durable events are appended to `kernel_event_log(seq, ts, type, version, payload
 ```toml
 id = "ai.mind"                 # [a-z0-9]+(\.[a-z0-9-]+)+ ; reserved prefixes for official only:
                                # sealpilot. exchange. llm. notify. rules. ai. journal. kernel.
-                               # health. mcp. sync. trial. bench.
+                               # health. mcp. sync. trial. bench. import. export.
 name = { zh = "心态", en = "State of mind" }
 description = { zh = "…", en = "…" }
 version = "1.3.0"
@@ -227,7 +227,7 @@ six-connections-per-host limit.
 
 ## 7. Services v1
 
-- `TradeStore` (kernel): trips, fills, live state, read-only, filtered by grants.
+- `TradeStore` (kernel): trips, fills, funding/income rows, live state, read-only, filtered by grants.
 - `AccountStore` (kernel).
 - `ExchangeAdapter` (`exchange.*`): connect, stream, history; signing through the vault.
 - `RuleEngine` (`rules.*`): evaluate, `RuleSet@1` schema.

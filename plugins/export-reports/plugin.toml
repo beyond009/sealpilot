@@ -1,5 +1,5 @@
 id = "export.reports"
-name = { zh = "导出与年度报告", en = "Exports and yearly review" }
+name = { zh = "导出与报表", en = "Exports & reports" }
 description = { zh = "把交易和成交导出为 CSV / XLSX（可筛选），按币种汇总全年已实现盈亏、手续费和资金费（按往返交易净额，仅供参考，不构成税务建议），并生成可打印的年度回顾：权益曲线、月度盈亏、违规代价、最好和最差的交易、日志要点。全部在本机生成，不发送任何数据。", en = "Exports trades and fills as CSV / XLSX with filters, sums a year's realised P&L, fees and funding per coin (round trips netted as the app computes them; not tax advice), and builds a printable yearly review: equity curve, monthly P&L, what broken rules cost, best and worst trades, journal highlights. Everything is generated on this server; nothing is sent anywhere." }
 version = "1.0.0"
 api = "1"

@@ -462,3 +462,74 @@ fn review_lists_journal_highlights_when_there_are_notes() {
     );
     assert!(html.contains("3 position plans"));
 }
+
+#[test]
+fn a_full_year_review_in_both_languages() {
+    // 140 trades over 2025 on four coins, some long holds and large losses (broken rules), funding on a few.
+    let coins = ["BTC", "ETH", "SOL", "DOGE"];
+    let trips: Vec<(i64, Trip)> = (0..140i64)
+        .map(|i| {
+            let opened = Y2025 + i * 2 * DAY + (i % 5) * 3_600_000;
+            let hours = if i % 17 == 0 { 40 } else { 2 + i % 9 };
+            let gross =
+                ((i * 37 % 23) as f64 - 9.5) * 12.0 + if i % 29 == 0 { -420.0 } else { 0.0 };
+            let mut t = trip(
+                &format!("t{i}"),
+                coins[(i % 4) as usize],
+                opened,
+                opened + hours * 3_600_000,
+                gross,
+                -1.8 - (i % 3) as f64,
+                if i % 6 == 0 { -0.7 } else { 0.0 },
+            );
+            t.dir = if i % 3 == 0 { Dir::Short } else { Dir::Long };
+            (1 + i % 2, t)
+        })
+        .collect();
+    let notes: Vec<sealpilot_kernel::NoteRecord> = (0..140)
+        .step_by(7)
+        .map(|i| sealpilot_kernel::NoteRecord {
+            account: 1 + (i as i64) % 2,
+            key: format!("t{i}"),
+            text: [
+                "Clean retest of the range high, stop under the wick.",
+                "Chased the breakout without a stop.",
+                "Held a loser into the close hoping it would come back.",
+            ][i % 3]
+                .into(),
+            tags: vec![["plan", "chase", "hope"][i % 3].into()],
+            plan: Some(i % 3 == 0),
+            stop: None,
+        })
+        .collect();
+    let summary = tax::summary(2025, 480, &trips, &[]);
+    let rules = RuleSettings::default();
+    for lang in ["en", "zh"] {
+        let html = review::render(&review::Input {
+            year: 2025,
+            tz: 480,
+            lang,
+            generated_ms: Y2025 + 360 * DAY,
+            scope: if lang == "zh" {
+                "全部账户".into()
+            } else {
+                "All accounts".into()
+            },
+            trips: &trips,
+            rules: &rules,
+            notes: Some(&notes),
+            plans: Some(12),
+            tax: &summary,
+        });
+        assert!(html.contains("<svg") && !html.contains("<script"));
+        assert!(html.contains(if lang == "zh" {
+            "不构成税务建议"
+        } else {
+            "not tax advice"
+        }));
+        // SP_REVIEW_OUT=<dir>: keep the page to look at (screenshots).
+        if let Ok(dir) = std::env::var("SP_REVIEW_OUT") {
+            std::fs::write(format!("{dir}/review-{lang}.html"), &html).unwrap();
+        }
+    }
+}
