@@ -1,0 +1,30 @@
+{
+  "data": {
+    "items": [
+      {
+        "account": {
+          "account-number": "5WT00001",
+          "nickname": "Individual",
+          "account-type-name": "Individual",
+          "margin-or-cash": "Margin",
+          "is-closed": false,
+          "is-futures-approved": false,
+          "opened-at": "2024-03-01T15:04:05.000+00:00"
+        },
+        "authority-level": "owner"
+      },
+      {
+        "account": {
+          "account-number": "5WT00009",
+          "nickname": "Old IRA",
+          "account-type-name": "Traditional IRA",
+          "margin-or-cash": "Cash",
+          "is-closed": true,
+          "is-futures-approved": false
+        },
+        "authority-level": "owner"
+      }
+    ]
+  },
+  "context": "/customers/me/accounts"
+}

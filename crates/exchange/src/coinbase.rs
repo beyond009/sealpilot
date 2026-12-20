@@ -15,17 +15,17 @@
 
 use crate::candles::{window, Candles};
 use crate::history::{int, num, text};
-use crate::live::{AccountView, CloseResult};
+use crate::live::AccountView;
 use crate::stream::{Event, OrderEvent, StreamError};
 use crate::{Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode, WsFrame};
 use base64::Engine;
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
-use sealpilot_core::{Dir, Fill, PosSide, Side};
+use sealpilot_core::{Dir, Fill, Side};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -37,9 +37,6 @@ const BROKERAGE: &str = "/api/v3/brokerage";
 const JWT_SECONDS: i64 = 120;
 /// Product details are re-read after this long.
 const PRODUCT_TTL_MS: i64 = 6 * 3_600_000;
-/// Processed fills kept for the daily result and close results.
-const RECENT_MS: i64 = 8 * 86_400_000;
-const RECENT_MAX: usize = 3000;
 /// Coinbase sends a heartbeat every second; this long without a message means the connection is dead.
 const SILENCE: Duration = Duration::from_secs(30);
 
@@ -297,196 +294,61 @@ pub fn coinbase_stops(
     out
 }
 
-/// One open lot: signed base quantity and its average cost.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Lot {
-    pub qty: f64,
-    pub avg: f64,
-}
-
-/// The replay of an account's fills: where it stopped, the open lots, and processed fills (with their realized
-/// result) not yet handed to the history store and of the last days.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Book {
-    /// Newest fill time replayed.
-    pub cursor_ms: i64,
-    /// Trade ids replayed at `cursor_ms` (the next read starts there again).
-    pub seen: Vec<String>,
-    pub lots: BTreeMap<String, Lot>,
-    /// Newest fill time handed to the history store.
-    pub handed_ms: i64,
-    pub pending: Vec<Fill>,
-    pub recent: Vec<Fill>,
-}
-
-fn eps(q: f64) -> f64 {
-    (q.abs() * 1e-9).max(1e-12)
-}
+pub use crate::book::{Book, Lot};
+use crate::book::{Intent, RawFill, Row};
 
 impl Book {
-    /// Replays raw fills (any order; already-replayed ones are skipped) and returns the processed fills.
+    /// Replays raw Coinbase fills (any order; already-replayed ones are skipped) and returns the processed fills.
+    /// Coin-quoted spot pairs are left out (their result is not in dollars), and spot never goes short.
     pub fn apply(
         &mut self,
         raw: &[Value],
         products: &HashMap<String, Product>,
         now_ms: i64,
     ) -> Vec<Fill> {
-        let mut rows: Vec<&Value> = raw
+        let rows = raw
             .iter()
             .filter(|r| {
                 let t = text(r, "trade_type");
                 t.is_empty() || t == "FILL"
             })
+            .map(|r| Row {
+                ts: ms_of(&text(r, "trade_time")),
+                id: text(r, "trade_id"),
+                fill: coinbase_raw_fill(r, products),
+            })
             .collect();
-        rows.sort_by(|a, b| {
-            ms_of(&text(a, "trade_time"))
-                .cmp(&ms_of(&text(b, "trade_time")))
-                .then_with(|| text(a, "trade_id").cmp(&text(b, "trade_id")))
-        });
-        let mut out = Vec::new();
-        for r in rows {
-            let ts = ms_of(&text(r, "trade_time"));
-            let id = text(r, "trade_id");
-            if ts < self.cursor_ms || (ts == self.cursor_ms && self.seen.contains(&id)) {
-                continue;
-            }
-            if ts > self.cursor_ms {
-                self.cursor_ms = ts;
-                self.seen.clear();
-            }
-            self.seen.push(id.clone());
-            if let Some(f) = self.replay(r, ts, id, products) {
-                out.push(f);
-            }
-        }
-        self.pending.extend(out.iter().cloned());
-        self.recent.extend(out.iter().cloned());
-        self.recent.retain(|f| f.ts >= now_ms - RECENT_MS);
-        if self.recent.len() > RECENT_MAX {
-            let cut = self.recent.len() - RECENT_MAX;
-            self.recent.drain(..cut);
-        }
-        out
+        self.apply_rows(rows, now_ms)
     }
+}
 
-    fn replay(
-        &mut self,
-        r: &Value,
-        ts: i64,
-        id: String,
-        products: &HashMap<String, Product>,
-    ) -> Option<Fill> {
-        let inst = text(r, "product_id");
-        let p = product_of(products, &inst);
-        if !p.futures && !is_usd(&p.quote) {
-            // A coin-quoted spot pair: its result is not in dollars.
-            return None;
-        }
-        let px = num(r, "price");
-        let mut size = num(r, "size").abs();
-        if r.get("size_in_quote").and_then(Value::as_bool) == Some(true) && px > 0.0 {
-            size /= px;
-        }
-        let mut q = size * p.contract_size;
-        if q <= 0.0 || px <= 0.0 {
-            return None;
-        }
-        let side = if text(r, "side") == "SELL" {
+/// A Coinbase fill as the replay takes it; `None` for one whose result is not in dollars.
+fn coinbase_raw_fill(r: &Value, products: &HashMap<String, Product>) -> Option<RawFill> {
+    let inst = text(r, "product_id");
+    let p = product_of(products, &inst);
+    if !p.futures && !is_usd(&p.quote) {
+        return None;
+    }
+    let px = num(r, "price");
+    let mut size = num(r, "size").abs();
+    if r.get("size_in_quote").and_then(Value::as_bool) == Some(true) && px > 0.0 {
+        size /= px;
+    }
+    Some(RawFill {
+        inst,
+        side: if text(r, "side") == "SELL" {
             Side::Sell
         } else {
             Side::Buy
-        };
-        let mut fee = -num(r, "commission");
-        let lot = self.lots.entry(inst.clone()).or_default();
-        if !p.futures && side == Side::Sell {
-            // Spot cannot go short: a sell beyond the coins bought in the data sold coins held before it.
-            let held = lot.qty.max(0.0);
-            if held <= eps(held) {
-                return None;
-            }
-            if q > held {
-                fee *= held / q;
-                q = held;
-            }
-        }
-        let d = if side == Side::Buy { q } else { -q };
-        let mut realized = 0.0;
-        if lot.qty.abs() <= eps(lot.qty) || (lot.qty > 0.0) == (d > 0.0) {
-            let n = lot.qty.abs() + q;
-            lot.avg = (lot.qty.abs() * lot.avg + q * px) / n;
-            lot.qty += d;
-        } else {
-            let close = q.min(lot.qty.abs());
-            let sign = if lot.qty > 0.0 { 1.0 } else { -1.0 };
-            realized = close * (px - lot.avg) * sign;
-            let before = lot.qty;
-            lot.qty += d;
-            if lot.qty.abs() <= eps(before) {
-                *lot = Lot::default();
-            } else if (lot.qty > 0.0) != (before > 0.0) {
-                // Crossed zero: the rest opens the other side at this price.
-                lot.avg = px;
-            }
-        }
-        Some(Fill {
-            inst,
-            ts,
-            side,
-            pos_side: PosSide::Both,
-            px,
-            qty: q,
-            fee,
-            realized,
-            maker: text(r, "liquidity_indicator") == "MAKER",
-            trade_id: id,
-            order_id: text(r, "order_id"),
-        })
-    }
-
-    /// Realized results and fees of the replayed fills since `start_ms`, USD.
-    pub fn realized_since(&self, start_ms: i64) -> f64 {
-        self.recent
-            .iter()
-            .filter(|f| f.ts >= start_ms)
-            .map(|f| f.realized + f.fee)
-            .sum()
-    }
-
-    /// The result of a position of `inst` opened at `opened_ms`, once the replay has it flat.
-    pub fn close_result(&self, inst: &str, opened_ms: i64) -> Option<CloseResult> {
-        let open = self
-            .lots
-            .get(inst)
-            .is_some_and(|l| l.qty.abs() > eps(l.qty));
-        let rows: Vec<&Fill> = self
-            .recent
-            .iter()
-            .filter(|f| f.inst == inst && f.ts >= opened_ms - 60_000)
-            .collect();
-        if open || rows.is_empty() {
-            return None;
-        }
-        Some(CloseResult {
-            pnl: rows.iter().map(|f| f.realized + f.fee).sum(),
-            liquidated: false,
-        })
-    }
-
-    /// The fills to hand to the history store; `stored_ms` is the newest fill the store has. If fills handed
-    /// before were not stored, the book starts over (the replay is deterministic and the store skips fills it
-    /// has), so nothing is lost.
-    pub fn needs_restart(&self, stored_ms: Option<i64>) -> bool {
-        self.handed_ms > stored_ms.unwrap_or(0)
-    }
-
-    pub fn hand_over(&mut self) -> Vec<Fill> {
-        let out = std::mem::take(&mut self.pending);
-        if let Some(t) = out.iter().map(|f| f.ts).max() {
-            self.handed_ms = self.handed_ms.max(t);
-        }
-        out
-    }
+        },
+        qty: size * p.contract_size,
+        px,
+        fee: -num(r, "commission"),
+        maker: text(r, "liquidity_indicator") == "MAKER",
+        order_id: text(r, "order_id"),
+        intent: Intent::Either,
+        can_short: p.futures,
+    })
 }
 
 /// Coinbase candle granularities.

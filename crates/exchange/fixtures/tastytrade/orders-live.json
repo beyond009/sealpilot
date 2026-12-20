@@ -1,0 +1,129 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "301",
+        "account-number": "5WT00001",
+        "time-in-force": "GTC",
+        "order-type": "Stop",
+        "size": "100",
+        "underlying-symbol": "AAPL",
+        "underlying-instrument-type": "Equity",
+        "stop-trigger": "275.0",
+        "status": "Live",
+        "cancellable": true,
+        "editable": true,
+        "edited": false,
+        "legs": [
+          {
+            "instrument-type": "Equity",
+            "symbol": "AAPL",
+            "quantity": "100",
+            "remaining-quantity": "50",
+            "action": "Sell to Close",
+            "fills": []
+          }
+        ]
+      },
+      {
+        "id": "302",
+        "account-number": "5WT00001",
+        "time-in-force": "Day",
+        "order-type": "Limit",
+        "size": "100",
+        "underlying-symbol": "AAPL",
+        "underlying-instrument-type": "Equity",
+        "price": "305.0",
+        "price-effect": "Credit",
+        "status": "Live",
+        "cancellable": true,
+        "editable": true,
+        "edited": false,
+        "legs": [
+          {
+            "instrument-type": "Equity",
+            "symbol": "AAPL",
+            "quantity": "100",
+            "remaining-quantity": "100",
+            "action": "Sell to Close",
+            "fills": []
+          }
+        ]
+      },
+      {
+        "id": "303",
+        "account-number": "5WT00001",
+        "time-in-force": "GTC",
+        "order-type": "Stop Limit",
+        "size": "20",
+        "underlying-symbol": "TSLA",
+        "underlying-instrument-type": "Equity",
+        "price": "436.0",
+        "price-effect": "Debit",
+        "stop-trigger": "435.0",
+        "status": "Received",
+        "cancellable": true,
+        "editable": true,
+        "edited": false,
+        "legs": [
+          {
+            "instrument-type": "Equity",
+            "symbol": "TSLA",
+            "quantity": "20",
+            "remaining-quantity": "20",
+            "action": "Buy to Close",
+            "fills": []
+          }
+        ]
+      },
+      {
+        "id": "304",
+        "account-number": "5WT00001",
+        "time-in-force": "GTC",
+        "order-type": "Stop",
+        "size": "10",
+        "underlying-symbol": "NVDA",
+        "underlying-instrument-type": "Equity",
+        "stop-trigger": "150.0",
+        "status": "Contingent",
+        "cancellable": true,
+        "editable": true,
+        "edited": false,
+        "legs": [
+          {
+            "instrument-type": "Equity",
+            "symbol": "NVDA",
+            "quantity": "10",
+            "remaining-quantity": "10",
+            "action": "Sell to Close",
+            "fills": []
+          }
+        ]
+      },
+      {
+        "id": "305",
+        "account-number": "5WT00001",
+        "time-in-force": "Day",
+        "order-type": "Market",
+        "size": "100",
+        "underlying-symbol": "AAPL",
+        "underlying-instrument-type": "Equity",
+        "status": "Filled",
+        "cancellable": false,
+        "editable": false,
+        "edited": false,
+        "legs": [
+          {
+            "instrument-type": "Equity",
+            "symbol": "AAPL",
+            "quantity": "100",
+            "remaining-quantity": "0",
+            "action": "Buy to Open",
+            "fills": [{"ext-group-fill-id": "0", "ext-exec-id": "1", "fill-id": "f1", "quantity": "100", "fill-price": "288.7", "filled-at": "2026-12-15T15:31:07.000+00:00"}]
+          }
+        ]
+      }
+    ]
+  },
+  "context": "/accounts/5WT00001/orders/live"
+}

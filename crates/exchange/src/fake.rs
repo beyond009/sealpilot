@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use crate::{
-    Credentials, ExchangeError, HttpRequest, HttpResponse, Keys, LocalKeys, Transport, WsFrame,
-    WsLink, PASSPHRASE,
+    Credentials, ExchangeError, HttpRequest, HttpResponse, Keys, LocalKeys, OAuth2, ScopeProbe,
+    Transport, WsFrame, WsLink, PASSPHRASE,
 };
 
 type Script = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
@@ -21,6 +21,13 @@ pub struct FakeTransport {
     script: Mutex<Option<Script>>,
     pub ws_sent: Arc<Mutex<Vec<String>>>,
     pub ws_urls: Mutex<Vec<String>>,
+    /// Answers by path and a piece of the query string (checked before `routes`).
+    query_routes: Mutex<Vec<(String, String, u16, String)>>,
+    /// OAuth answers by token URL: the scopes a token carries (or the error), and the probe's answer.
+    oauth_scopes: Mutex<HashMap<String, ScopesAnswer>>,
+    oauth_probes: Mutex<HashMap<String, ScopeProbe>>,
+    /// Token requests seen: (token URL, scope asked for).
+    pub oauth_asked: Mutex<Vec<(String, Option<String>)>>,
 }
 
 impl FakeTransport {
@@ -32,6 +39,27 @@ impl FakeTransport {
             .lock()
             .unwrap()
             .insert(path.to_string(), (status, body.to_string()));
+    }
+    /// Answers requests to `path` whose query string contains `query`.
+    pub fn route_query(&self, path: &str, query: &str, body: &str) {
+        self.query_routes.lock().unwrap().push((
+            path.to_string(),
+            query.to_string(),
+            200,
+            body.to_string(),
+        ));
+    }
+    /// What the token endpoint at `token_url` says: the scopes of a fresh token (or an error), and the answer to
+    /// a probe.
+    pub fn oauth(&self, token_url: &str, scopes: ScopesAnswer, probe: ScopeProbe) {
+        self.oauth_scopes
+            .lock()
+            .unwrap()
+            .insert(token_url.to_string(), scopes);
+        self.oauth_probes
+            .lock()
+            .unwrap()
+            .insert(token_url.to_string(), probe);
     }
     /// Answers each WebSocket frame sent with these frames; the connection ends when they run out.
     pub fn ws_script(&self, f: impl Fn(&str) -> Vec<String> + Send + Sync + 'static) {
@@ -61,7 +89,24 @@ impl Transport for FakeTransport {
         _keys: Option<&dyn Keys>,
     ) -> Result<HttpResponse, ExchangeError> {
         let path = path_of(&req.url);
+        let query = req
+            .url
+            .split_once('?')
+            .map(|x| x.1.to_string())
+            .unwrap_or_default();
         self.sent.lock().unwrap().push(req);
+        if let Some((_, _, status, body)) = self
+            .query_routes
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(p, q, ..)| *p == path && query.contains(q.as_str()))
+        {
+            return Ok(HttpResponse {
+                status: *status,
+                body: body.clone().into_bytes(),
+            });
+        }
         let routes = self.routes.lock().unwrap();
         let hit = routes
             .iter()
@@ -75,6 +120,43 @@ impl Transport for FakeTransport {
             }),
             None => Err(ExchangeError::Network(format!("no route for {path}"))),
         }
+    }
+
+    async fn oauth2_scopes(
+        &self,
+        grant: &OAuth2,
+        _keys: &dyn Keys,
+    ) -> Result<Option<Vec<String>>, ExchangeError> {
+        self.oauth_asked
+            .lock()
+            .unwrap()
+            .push((grant.token_url.clone(), grant.scope.clone()));
+        match self.oauth_scopes.lock().unwrap().get(&grant.token_url) {
+            Some(Ok(s)) => Ok(s.clone()),
+            Some(Err(e)) => Err(ExchangeError::Refused(e.clone())),
+            None => Err(ExchangeError::Network(format!(
+                "no token endpoint {}",
+                grant.token_url
+            ))),
+        }
+    }
+
+    async fn oauth2_probe(
+        &self,
+        grant: &OAuth2,
+        _keys: &dyn Keys,
+        scope: &str,
+    ) -> Result<ScopeProbe, ExchangeError> {
+        self.oauth_asked
+            .lock()
+            .unwrap()
+            .push((grant.token_url.clone(), Some(scope.to_string())));
+        self.oauth_probes
+            .lock()
+            .unwrap()
+            .get(&grant.token_url)
+            .cloned()
+            .ok_or_else(|| ExchangeError::Network(format!("no token endpoint {}", grant.token_url)))
     }
 
     async fn ws(&self, url: &str) -> Result<Box<dyn WsLink>, ExchangeError> {
@@ -117,6 +199,9 @@ impl WsLink for FakeWs {
         self.queue.pop_front().map(|t| Ok(WsFrame::Text(t)))
     }
 }
+
+/// What a fake token endpoint says about a grant's scopes: the scopes of a fresh token, or a refusal.
+type ScopesAnswer = Result<Option<Vec<String>>, String>;
 
 /// A client on a fresh fake transport.
 pub fn client() -> (crate::Client, Arc<FakeTransport>) {

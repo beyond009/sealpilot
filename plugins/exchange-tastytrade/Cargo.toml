@@ -1,0 +1,10 @@
+[package]
+name = "sealpilot-plugin-exchange-tastytrade"
+description = "Built-in plugin exchange.tastytrade: Reads a tastytrade brokerage account: stock positions, stops, orders, trades and history. Read-only (Beta)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-plugin-exchange-common = { path = "../exchange-common" }
