@@ -78,6 +78,17 @@ Additive fields:
   close judge `seen` (what the owner saw); `trip` is what the exchange booked.
 - `rule.broken@1`: `alert_key` (engine's de-duplication key, also the alert store key), `ts`, `detail` (the
   engine's structured message, labels masked).
+- `trade.closed@1` and `rule.broken@1`: `test` (omitted when false), for the owner's pipeline self-test.
+
+## Test events
+
+`Event::is_test` (default false; `TradeClosed` and `RuleBroken` return their `test` field; a JSON payload counts
+when it has `"test": true`). The kernel never logs a test event, whatever `DURABLE` says, and hands it only to
+listeners of plugins matching `TEST_HEARS` (`["rules."]`, a reserved prefix) — `hears_tests(id)`. The tap still
+carries it, with `TappedEvent::test` set (not serialized), so the app's self-test can read the engines' answers;
+the app's rule sink, the monitor's collector and the browser event stream drop tapped test events. An engine
+that hears a test trade must not remember it (`rules.core` judges it on a copy of its state and marks its answers
+`test`).
 
 ## Clock
 

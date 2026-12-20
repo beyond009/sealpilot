@@ -211,6 +211,7 @@ async fn trade_events_need_read_trades_and_follow_the_filter() {
             history_key: None,
             reported: None,
             seen: None,
+            test: false,
         })
         .await
         .unwrap();
@@ -251,6 +252,7 @@ async fn tapped_events_follow_each_plugins_grants() {
             history_key: None,
             reported: None,
             seen: None,
+            test: false,
         })
         .await
         .unwrap();
@@ -298,6 +300,7 @@ async fn tapped_events_follow_each_plugins_grants() {
         version: 1,
         payload: json!({"key": "x"}),
         seq: None,
+        test: false,
     };
     assert!(tk.may_receive("acme.all", &bare));
     assert!(!tk.may_receive("acme.two", &bare));
@@ -532,4 +535,66 @@ async fn adopted_tables_and_call_hook() {
     for s in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{s}", path.display()));
     }
+}
+
+/// A self-test trade (`test: true`) reaches the official rules engines only, is never logged, and comes out of
+/// the tap marked `test`; the same trade without the mark reaches every listener and is logged.
+#[tokio::test]
+async fn test_events_reach_only_the_rules_engines_and_are_never_logged() {
+    let engine = Arc::new(Mutex::new(Vec::new()));
+    let other = Arc::new(Mutex::new(Vec::new()));
+    let tk = test_kernel()
+        .plugin(listener("rules.probe", "\"trades\"", engine.clone()))
+        .plugin(listener("acme.all", "\"trades\"", other.clone()))
+        .start()
+        .await
+        .unwrap();
+    tk.settle().await;
+    let logged = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM kernel_event_log")
+            .fetch_one(tk.pool())
+            .await
+            .unwrap()
+    };
+    let before = logged().await;
+    let mut rx = tk.subscribe();
+    let ev = |test| TradeClosed {
+        account: 7,
+        key: "k7".into(),
+        trip: trip("k", 5),
+        history_key: None,
+        reported: None,
+        seen: None,
+        test,
+    };
+    tk.parallel(ev(true)).await.unwrap();
+    assert_eq!(*engine.lock().unwrap(), vec![7]);
+    assert!(other.lock().unwrap().is_empty());
+    assert_eq!(logged().await, before, "a test event is never logged");
+    let tapped = rx.try_recv().unwrap();
+    assert!(tapped.test && tapped.seq.is_none());
+    assert_eq!(tapped.payload["test"], json!(true));
+    // A JSON payload marked test (as a WASM host would emit it) is a test too.
+    tk.emit_json(
+        "trade.closed",
+        1,
+        true,
+        serde_json::to_value(ev(true)).unwrap(),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(other.lock().unwrap().is_empty());
+    assert_eq!(logged().await, before);
+    // Unmarked: everyone hears it, and it is logged.
+    tk.parallel(ev(false)).await.unwrap();
+    assert_eq!(*other.lock().unwrap(), vec![7]);
+    assert_eq!(logged().await, before + 1);
+    let tapped = rx.try_recv().unwrap();
+    let tapped = if tapped.test {
+        rx.try_recv().unwrap()
+    } else {
+        tapped
+    };
+    assert!(!tapped.test && tapped.payload.get("test").is_none());
 }

@@ -1182,6 +1182,7 @@ async fn process_plugins_tokens_and_permissions() {
             history_key: None,
             reported: None,
             seen: None,
+            test: false,
         })
         .await
         .unwrap();

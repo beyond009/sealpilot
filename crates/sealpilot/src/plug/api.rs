@@ -528,6 +528,10 @@ async fn events(
         let weak = weak.clone();
         async move {
             let ev = ev.ok()?;
+            // The pipeline self-test's synthetic events stay on the server.
+            if ev.test {
+                return None;
+            }
             let s = weak.upgrade()?;
             // Decided on the full payload, before the account fields are stripped.
             let to = audience(&s, &ev);

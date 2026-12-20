@@ -56,8 +56,8 @@ pub use journal::{
     NoteRecord, NoteStore, PlanRecord, PlanStore, StopRecord, StopSource,
 };
 pub use kernel::{
-    system_clock, validate_config, Kernel, KernelConfig, Limits, PluginState, PluginStatus,
-    TappedEvent,
+    hears_tests, system_clock, validate_config, Kernel, KernelConfig, Limits, PluginState,
+    PluginStatus, TappedEvent, TEST_HEARS,
 };
 pub use legacy::LegacySetting;
 pub use llm::{

@@ -225,6 +225,28 @@ pub fn broken(a: &Alert, account: i64) -> RuleBroken {
         detail: serde_json::to_value(&a.message).ok(),
         msg_key: Some(a.message.key()),
         params: Some(a.message.params()),
+        test: false,
+    }
+}
+
+/// The engine's answer to a self-test trade when no rule fired on it (the close rules are off).
+pub fn test_answer(account: i64, ts: i64) -> RuleBroken {
+    let m = sealpilot_rules::Message::Custom {
+        rule: "self_test".into(),
+        text: "rules.core received the test trade; no close rule is on, so no rule fired".into(),
+    };
+    RuleBroken {
+        account,
+        key: None,
+        rule_id: "self_test".into(),
+        severity: Severity::Info,
+        message: render(&m, "en"),
+        alert_key: Some(format!("self_test|{account}|{ts}")),
+        ts: Some(ts),
+        detail: serde_json::to_value(&m).ok(),
+        msg_key: Some(m.key()),
+        params: Some(m.params()),
+        test: true,
     }
 }
 
@@ -287,10 +309,56 @@ impl CoreEngine {
     async fn on_closed(&self, ctx: &Ctx, c: &TradeClosed) -> Vec<RuleBroken> {
         let r = rules(ctx).await;
         let (t, pnl, liq) = closed_trip(c);
+        if c.test {
+            return self.on_test_close(ctx, c, &t, pnl, liq, &r).await;
+        }
         let alerts = self
             .with_state(ctx, |st| on_close(st, &t, pnl, liq, &r, MASK))
             .await;
         alerts.iter().map(|a| broken(a, c.account)).collect()
+    }
+
+    /// The owner's pipeline self-test: the synthetic trade is judged on a copy of the rules' memory, which is
+    /// dropped (no last win, no sent key, nothing saved). Every answer is marked `test`. When no rule fires (the
+    /// owner switched the close rules off) the engine still answers with a `self_test` message, so the test
+    /// shows the engine heard the trade.
+    async fn on_test_close(
+        &self,
+        ctx: &Ctx,
+        c: &TradeClosed,
+        t: &LiveTrip,
+        pnl: Option<f64>,
+        liq: bool,
+        r: &RuleSettings,
+    ) -> Vec<RuleBroken> {
+        let mut copy = {
+            let mut g = self.state.lock().await;
+            if g.is_none() {
+                *g = Some(
+                    ctx.kv()
+                        .get::<RuleState>(STATE)
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default(),
+                );
+            }
+            g.clone().unwrap_or_default()
+        };
+        // A sent key from an earlier test must not hide this one: the copy forgets what was sent.
+        copy.sent.clear();
+        let mut out: Vec<RuleBroken> = on_close(&mut copy, t, pnl, liq, r, MASK)
+            .iter()
+            .map(|a| broken(a, c.account))
+            .collect();
+        if out.is_empty() {
+            let ts = c.trip.closed_ms;
+            out.push(test_answer(c.account, ts));
+        }
+        for b in &mut out {
+            b.test = true;
+        }
+        out
     }
 
     async fn on_account(&self, ctx: &Ctx, e: &AccountEvent) -> Vec<RuleBroken> {

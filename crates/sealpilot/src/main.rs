@@ -10,6 +10,7 @@ mod history_api;
 mod journal;
 mod keycheck;
 mod monitor;
+mod ops;
 mod plug;
 mod push;
 mod sync;
@@ -44,6 +45,8 @@ pub struct AppState {
     pub setup_token: Mutex<Option<String>>,
     pub login_failures: Mutex<Vec<Instant>>,
     pub monitor: monitor::Monitor,
+    /// The watchdog's memory and the pipeline self-test.
+    pub ops: ops::Ops,
     /// Key re-checks: one at a time, spaced out.
     pub keycheck: keycheck::Checker,
     /// The plugin kernel (RFC 0001), on the same database.
@@ -184,7 +187,15 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(journal::tags_alias).put(journal::tags_alias),
         )
         .route("/journal/tags/rename", post(journal::rename_alias))
-        .route("/health", get(plug::health::get))
+        // Public heartbeat for an outside checker: `{ok, monitor_age_s, version}` only (ops::health).
+        .route("/health", get(ops::health))
+        // iPhone Health days (the session's view; it was `GET /api/health` before the heartbeat took that path).
+        .route("/health/days", get(plug::health::get))
+        .route("/ops/status", get(ops::status))
+        .route(
+            "/ops/selftest",
+            post(ops::run_selftest).put(ops::put_selftest),
+        )
         .route(
             "/health/token",
             post(plug::health::new_token).delete(plug::health::delete_token),
@@ -278,6 +289,8 @@ async fn main() -> anyhow::Result<()> {
     // Stores and delivers the rules engines' `rule.broken@1`.
     plug::rules_sink::spawn(state.clone());
     tokio::spawn(monitor::run(state.clone()));
+    // Watches the monitor and the streams; runs the weekly self-test when the owner turned it on.
+    tokio::spawn(ops::run(state.clone()));
     // Re-checks every key's permissions once the kernel settles, then every 24 h.
     tokio::spawn(keycheck::run(state.clone()));
     if !auth::user_exists(&state)
@@ -324,6 +337,7 @@ async fn build_state(
         setup_token: Mutex::new(setup_token),
         login_failures: Mutex::new(Vec::new()),
         monitor: Default::default(),
+        ops: Default::default(),
         keycheck: Default::default(),
         kernel,
         plug,
@@ -1126,7 +1140,7 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK);
-        let (_, v, _) = call(&app, "GET", "/api/health", json!({}), Some(&c)).await;
+        let (_, v, _) = call(&app, "GET", "/api/health/days", json!({}), Some(&c)).await;
         assert_eq!(v["days"].as_array().unwrap().len(), 1, "{v}");
         assert_eq!(v["days"][0]["sleep_min"], 370.0);
         assert_eq!(v["days"][0]["resting_hr"], 61.0);
@@ -1600,6 +1614,7 @@ mod tests {
                 detail: None,
                 msg_key: None,
                 params: None,
+                test: false,
             })
             .await
             .unwrap();
