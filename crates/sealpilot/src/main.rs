@@ -541,7 +541,9 @@ mod tests {
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["setup_needed"], true);
         // The AGPL source offer is public, like the rest of this answer.
-        assert!(v["source_url"].as_str().is_some_and(|u| u.starts_with("http")));
+        assert!(v["source_url"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("http")));
 
         let (st, _, _) = call(&app, "GET", "/api/accounts", json!({}), None).await;
         assert_eq!(st, StatusCode::UNAUTHORIZED);

@@ -60,7 +60,9 @@ fn valid_source_url(v: Option<&str>) -> String {
             if u.len() <= 512
                 && (u.starts_with("https://") || u.starts_with("http://"))
                 && u.len() > "https://".len()
-                && !u.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>".contains(c)) =>
+                && !u
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || "\"'<>".contains(c)) =>
         {
             u.to_string()
         }
@@ -173,11 +175,28 @@ mod source_url_tests {
 
     #[test]
     fn source_url_is_a_plain_http_address_or_the_default() {
-        assert_eq!(valid_source_url(Some("https://git.example.com/me/sealpilot")), "https://git.example.com/me/sealpilot");
-        assert_eq!(valid_source_url(Some(" http://10.0.0.2/src.tar.gz ")), "http://10.0.0.2/src.tar.gz");
-        for bad in [None, Some(""), Some("javascript:alert(1)"), Some("ftp://x"), Some("https://a b"), Some("https://"), Some("https://x\"y")] {
+        assert_eq!(
+            valid_source_url(Some("https://git.example.com/me/sealpilot")),
+            "https://git.example.com/me/sealpilot"
+        );
+        assert_eq!(
+            valid_source_url(Some(" http://10.0.0.2/src.tar.gz ")),
+            "http://10.0.0.2/src.tar.gz"
+        );
+        for bad in [
+            None,
+            Some(""),
+            Some("javascript:alert(1)"),
+            Some("ftp://x"),
+            Some("https://a b"),
+            Some("https://"),
+            Some("https://x\"y"),
+        ] {
             assert_eq!(valid_source_url(bad), DEFAULT_SOURCE_URL, "{bad:?}");
         }
-        assert_eq!(valid_source_url(Some(&format!("https://{}", "a".repeat(600)))), DEFAULT_SOURCE_URL);
+        assert_eq!(
+            valid_source_url(Some(&format!("https://{}", "a".repeat(600)))),
+            DEFAULT_SOURCE_URL
+        );
     }
 }
