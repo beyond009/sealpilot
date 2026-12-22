@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use rand::RngCore;
+use rand::TryRng;
 use sealpilot_ai_kit::prompts::{accounts_json, rules_json, tz_label, RULE_GLOSSARY};
 use sealpilot_ai_kit::tools::{definitions, Tool};
 use sealpilot_ai_kit::web::{now_ms, rules};
@@ -65,7 +65,7 @@ impl Plugin for McpPlugin {
             })?;
             ctx.rpc("new_token", |ctx: Ctx, _| async move {
                 let mut b = [0u8; 32];
-                rand::rngs::OsRng.fill_bytes(&mut b);
+                rand::rngs::SysRng.try_fill_bytes(&mut b).expect("os rng");
                 let token = format!("spm_{}", hex::encode(b));
                 let mut m = load(&ctx).await?;
                 m.token_hash = Some(hash(&token));

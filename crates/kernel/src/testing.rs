@@ -64,8 +64,8 @@ pub async fn memory_pool() -> Result<SqlitePool> {
 }
 
 fn rand_suffix() -> u64 {
-    use rand::RngCore;
-    rand::rngs::OsRng.next_u64()
+    use rand::TryRng;
+    rand::rngs::SysRng.try_next_u64().expect("os rng")
 }
 
 /// A plugin made from a manifest and a closure.

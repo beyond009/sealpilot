@@ -17,7 +17,7 @@ use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use http_body_util::{BodyExt, Limited};
-use rand::RngCore;
+use rand::TryRng;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tokio::time::Instant;
@@ -212,7 +212,7 @@ impl Mounts {
 
     pub(crate) async fn rotate_token(&self, pool: &SqlitePool, plugin: &str) -> Result<String> {
         let mut raw = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut raw);
+        rand::rngs::SysRng.try_fill_bytes(&mut raw).expect("os rng");
         let token = hex::encode(raw);
         let hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
         sqlx::query(

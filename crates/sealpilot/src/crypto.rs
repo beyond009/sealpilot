@@ -5,7 +5,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use anyhow::{anyhow, Result};
 use base64::Engine;
-use rand::RngCore;
+use rand::TryRng;
 
 const PREFIX: &str = "v1.";
 
@@ -22,11 +22,13 @@ impl Sealer {
 
     pub fn seal(&self, context: &str, plain: &[u8]) -> Result<String> {
         let mut nonce = [0u8; 12];
-        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        rand::rngs::SysRng
+            .try_fill_bytes(&mut nonce)
+            .expect("os rng");
         let ct = self
             .cipher
             .encrypt(
-                Nonce::from_slice(&nonce),
+                &Nonce::from(nonce),
                 Payload {
                     msg: plain,
                     aad: context.as_bytes(),
@@ -48,9 +50,10 @@ impl Sealer {
             .filter(|r| r.len() > 12)
             .ok_or_else(|| anyhow!("not a sealed value"))?;
         let (nonce, ct) = raw.split_at(12);
+        let nonce = Nonce::try_from(nonce).expect("12-byte nonce");
         self.cipher
             .decrypt(
-                Nonce::from_slice(nonce),
+                &nonce,
                 Payload {
                     msg: ct,
                     aad: context.as_bytes(),

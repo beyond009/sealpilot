@@ -25,7 +25,7 @@ pub use net::{
 };
 
 use base64::Engine;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 pub use keyproblem::{KeyProblem, ProblemCode};
 pub use net::{json_escape, PASSPHRASE};
 use serde::{Deserialize, Serialize};

@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, StatusCode};
 use base64::Engine as _;
-use hmac::Mac;
+use hmac::{KeyInit, Mac};
 use sealpilot_kernel::{
     BoxFuture, Ctx, HookLimits, KernelError, Manifest, Migration, Permission, Plugin, PluginKind,
     Result, RouteKind, Trust,
@@ -154,9 +154,9 @@ pub fn hash_token(token: &str) -> String {
 }
 
 fn new_token() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut b = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut b);
+    rand::rng().fill_bytes(&mut b);
     format!(
         "spp_{}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)

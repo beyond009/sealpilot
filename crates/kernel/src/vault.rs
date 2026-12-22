@@ -4,7 +4,7 @@ use std::fmt;
 
 use async_trait::async_trait;
 use ed25519_dalek::{Signer, SigningKey};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Sha256, Sha512};
 use zeroize::Zeroize;
@@ -120,14 +120,16 @@ impl SecretBackend for NoSecrets {
 
 /// HMAC-SHA256 of `msg` keyed by `key`.
 pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut mac =
+        <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC takes any key length");
     mac.update(msg);
     mac.finalize().into_bytes().into()
 }
 
 /// HMAC-SHA512 of `msg` keyed by `key` (Gate.io signs with it).
 pub fn hmac_sha512(key: &[u8], msg: &[u8]) -> [u8; 64] {
-    let mut mac = <Hmac<Sha512> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut mac =
+        <Hmac<Sha512> as KeyInit>::new_from_slice(key).expect("HMAC takes any key length");
     mac.update(msg);
     mac.finalize().into_bytes().into()
 }

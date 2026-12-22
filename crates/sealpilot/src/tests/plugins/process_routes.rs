@@ -111,7 +111,7 @@ async fn raw(
 
 /// The last `route.handle` the fake process got, after checking its signature against the plugin's token.
 fn last_forward(seen: &Seen, token: &str) -> Value {
-    use hmac::Mac;
+    use hmac::{KeyInit, Mac};
     let (sig, body) = seen.lock().unwrap().last().cloned().expect("a forward");
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(
         crate::plug::process::hash_token(token).as_bytes(),

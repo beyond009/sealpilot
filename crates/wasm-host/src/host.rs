@@ -17,7 +17,7 @@ use crate::bindings::exports::sealpilot::plugin::{
 use crate::bindings::Host_;
 use crate::error::HostError;
 use crate::grants::{Grants, RouteKind};
-use crate::inspect::{inspect_with_limit, ComponentReport, World, ALLOWED_FEATURES};
+use crate::inspect::{allowed_features, inspect_with_limit, ComponentReport, World};
 use crate::limits::{CompileCache, HostConfig, Limits};
 use crate::state::CallState;
 use crate::{
@@ -251,16 +251,22 @@ pub struct WasmHost {
     inner: Arc<Inner>,
 }
 
+/// Same feature set as [`crate::inspect::ALLOWED_FEATURES`], expressed in `wasmtime`'s `WasmFeatures`.
+const ENGINE_ALLOWED_FEATURES: WasmFeatures = allowed_features!(WasmFeatures);
+
 /// Builds the engine configuration: component model, Cranelift, epoch
-/// interruption, no fuel, and exactly [`ALLOWED_FEATURES`].
+/// interruption, no fuel, and exactly [`crate::inspect::ALLOWED_FEATURES`].
 fn engine_config(cfg: &HostConfig) -> Result<wasmtime::Config, HostError> {
     let mut c = wasmtime::Config::new();
     c.strategy(Strategy::Cranelift)
         .cranelift_opt_level(OptLevel::Speed)
         .epoch_interruption(true)
         .consume_fuel(false)
-        .wasm_features(WasmFeatures::all().difference(ALLOWED_FEATURES), false)
-        .wasm_features(ALLOWED_FEATURES, true)
+        .wasm_features(
+            WasmFeatures::all().difference(ENGINE_ALLOWED_FEATURES),
+            false,
+        )
+        .wasm_features(ENGINE_ALLOWED_FEATURES, true)
         .wasm_component_model(true)
         .wasm_multi_memory(false)
         .wasm_memory64(false)

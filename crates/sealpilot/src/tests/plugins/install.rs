@@ -1195,7 +1195,7 @@ async fn process_plugins_tokens_and_permissions() {
     let pushed: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(pushed["method"], "event");
     assert_eq!(pushed["params"]["name"], "trade.closed");
-    use hmac::Mac;
+    use hmac::{KeyInit, Mac};
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(
         crate::plug::process::hash_token(&token).as_bytes(),
     )

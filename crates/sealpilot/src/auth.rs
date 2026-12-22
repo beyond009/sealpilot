@@ -1,16 +1,14 @@
 //! One admin account: first-run setup (guarded by a one-time token printed in the log), login, sessions.
 
 use crate::{now_ms, ApiError, AppState};
-use argon2::password_hash::{
-    rand_core::OsRng as PhOsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
-};
+use argon2::password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
 use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::Json;
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
-use rand::RngCore;
+use rand::TryRng;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -26,7 +24,7 @@ const FAILURE_WINDOW: Duration = Duration::from_secs(60);
 
 pub fn random_token() -> String {
     let mut b = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng.try_fill_bytes(&mut b).expect("os rng");
     hex::encode(b)
 }
 
@@ -238,9 +236,8 @@ fn check_password(p: &str) -> Result<(), ApiError> {
 }
 
 fn hash_password(p: &str) -> Result<String, ApiError> {
-    let salt = SaltString::generate(&mut PhOsRng);
     Argon2::default()
-        .hash_password(p.as_bytes(), &salt)
+        .hash_password(p.as_bytes())
         .map(|h| h.to_string())
         .map_err(|_| {
             ApiError::new(

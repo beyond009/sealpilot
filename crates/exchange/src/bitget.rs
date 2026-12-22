@@ -85,7 +85,7 @@ pub fn bitget_ws_prehash(ts: &str) -> String {
 
 /// Base64 of HMAC-SHA256 (for tools and tests; inside SealPilot the vault signs).
 pub fn bitget_sign(secret: &str, prehash: &str) -> String {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     let mut m = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).expect("hmac key");
     m.update(prehash.as_bytes());
     base64::engine::general_purpose::STANDARD.encode(m.finalize().into_bytes())
