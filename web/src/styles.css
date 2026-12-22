@@ -29,7 +29,9 @@
   --shadow: none;
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
   --cond: 72%;
-  font: 15px/1.55 "Archivo Variable", "Archivo", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "Archivo Variable", "Archivo", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
   font-stretch: 100%;
   -webkit-font-smoothing: antialiased;
 }
