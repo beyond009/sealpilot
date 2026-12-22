@@ -83,9 +83,16 @@ jobs:
           bad=0
           for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
             author=$(git log -1 --format='%an <%ae>' "$c")
-            if ! grep -qxF "$author" <<<"$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$c")"; then
-              echo "::error::commit $(git log -1 --format='%h %s' "$c") has no 'Signed-off-by: $author'"
-              bad=1
+            signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$c")
+            if grep -qxF "$author" <<<"$signoffs"; then
+              continue
             fi
+            # Dependabot authors commits with its noreply address but signs off with support@github.com.
+            if [ "$author" = 'dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>' ] \
+              && grep -qxF 'dependabot[bot] <support@github.com>' <<<"$signoffs"; then
+              continue
+            fi
+            echo "::error::commit $(git log -1 --format='%h %s' "$c") has no 'Signed-off-by: $author'"
+            bad=1
           done
           [ "$bad" = 0 ] || { echo "Sign off with: git rebase --signoff $BASE && git push --force-with-lease"; exit 1; }
