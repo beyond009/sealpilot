@@ -429,9 +429,9 @@ pub async fn sweep(state: &Arc<AppState>, backoff: &[Duration]) {
 }
 
 fn jittered(period: Duration, jitter: Duration) -> Duration {
-    use rand::Rng;
+    use rand::RngExt;
     let j = jitter.as_secs() as i64;
-    let d = rand::thread_rng().gen_range(-j..=j);
+    let d = rand::rng().random_range(-j..=j);
     Duration::from_secs((period.as_secs() as i64 + d).max(60) as u64)
 }
 

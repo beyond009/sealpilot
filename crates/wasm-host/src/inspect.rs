@@ -29,6 +29,20 @@ pub const PACKAGE_VERSION: &str = "0.1.0";
 /// Default cap on component size, checked before parsing.
 pub const DEFAULT_MAX_COMPONENT_BYTES: usize = 16 << 20;
 
+macro_rules! allowed_features {
+    ($wf:ident) => {
+        $wf::WASM2
+            .difference($wf::GC_TYPES)
+            .union($wf::TAIL_CALL)
+            .union($wf::EXTENDED_CONST)
+            .union($wf::RELAXED_SIMD)
+            .union($wf::CALL_INDIRECT_OVERLONG)
+            .union($wf::BULK_MEMORY_OPT)
+            .union($wf::COMPONENT_MODEL)
+    };
+}
+pub(crate) use allowed_features;
+
 /// The WebAssembly features a plugin may use. The engine is configured with
 /// exactly this set, so a component that passes [`inspect`] also passes the
 /// engine's own validation, and the reverse.
@@ -36,14 +50,7 @@ pub const DEFAULT_MAX_COMPONENT_BYTES: usize = 16 << 20;
 /// Notably absent: threads and shared memory, multi-memory, memory64, GC
 /// (including the GC type system), exceptions, stack switching, custom page
 /// sizes and the component-model async proposals.
-pub const ALLOWED_FEATURES: WasmFeatures = WasmFeatures::WASM2
-    .difference(WasmFeatures::GC_TYPES)
-    .union(WasmFeatures::TAIL_CALL)
-    .union(WasmFeatures::EXTENDED_CONST)
-    .union(WasmFeatures::RELAXED_SIMD)
-    .union(WasmFeatures::CALL_INDIRECT_OVERLONG)
-    .union(WasmFeatures::BULK_MEMORY_OPT)
-    .union(WasmFeatures::COMPONENT_MODEL);
+pub const ALLOWED_FEATURES: WasmFeatures = allowed_features!(WasmFeatures);
 
 /// A plugin world of `sealpilot:plugin` (RFC 0001, section 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]

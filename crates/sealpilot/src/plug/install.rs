@@ -833,9 +833,9 @@ fn parse_sp_manifest(files: &Files) -> Result<sp_plugin::manifest::Manifest, Ins
 }
 
 fn random_token() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut b = [0u8; 18];
-    rand::thread_rng().fill_bytes(&mut b);
+    rand::rng().fill_bytes(&mut b);
     hex::encode(b)
 }
 

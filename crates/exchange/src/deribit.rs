@@ -68,7 +68,7 @@ pub fn deribit_rest_payload(ts: i64, nonce: &str, method: &str, uri: &str, body:
 
 /// Hex of HMAC-SHA256 (for tools and tests; inside SealPilot the vault signs).
 pub fn deribit_sign(secret: &str, payload: &str) -> String {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     let mut m = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).expect("hmac key");
     m.update(payload.as_bytes());
     hex::encode(m.finalize().into_bytes())

@@ -320,9 +320,9 @@ impl HealthLink for Link {
     }
 
     async fn new_token(&self) -> Result<String> {
-        use rand::RngCore;
+        use rand::TryRng;
         let mut b = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut b);
+        rand::rngs::SysRng.try_fill_bytes(&mut b).expect("os rng");
         let token = format!("sph_{}", hex::encode(b));
         let rec = TokenRecord {
             hash: token_hash(&token),

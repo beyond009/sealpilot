@@ -31,9 +31,9 @@ pub struct HeldSecret {
 
 impl HeldSecret {
     pub(crate) fn new(plugin: &str, bytes: Vec<u8>) -> HeldSecret {
-        use rand::RngCore;
+        use rand::TryRng;
         let mut h = [0u8; 16];
-        rand::rngs::OsRng.fill_bytes(&mut h);
+        rand::rngs::SysRng.try_fill_bytes(&mut h).expect("os rng");
         let path = format!("held/{plugin}/{}", hex::encode(h));
         lock(&HELD).insert(path.clone(), SecretBytes::new(bytes));
         HeldSecret {

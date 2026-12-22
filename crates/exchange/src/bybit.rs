@@ -7,7 +7,7 @@ use crate::{
     encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
     WsFrame,
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sealpilot_core::live::{Order, Position, Stop};
 use sealpilot_core::trips::base_of;
 use sealpilot_core::{Dir, Fill, Income, IncomeKind, PosSide, Side};

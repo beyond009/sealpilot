@@ -2,7 +2,7 @@
 
 use anyhow::{bail, Context, Result};
 use base64::Engine;
-use rand::RngCore;
+use rand::TryRng;
 use std::path::{Path, PathBuf};
 
 pub struct Config {
@@ -113,7 +113,7 @@ fn load_or_create_key(path: &Path) -> Result<[u8; 32]> {
         std::fs::create_dir_all(dir)?;
     }
     let mut key = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut key);
+    rand::rngs::SysRng.try_fill_bytes(&mut key).expect("os rng");
     let text = base64::engine::general_purpose::STANDARD.encode(key);
     write_private(path, &text)?;
     tracing::warn!(
