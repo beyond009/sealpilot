@@ -225,12 +225,16 @@ pub async fn live_stream(
     // Enter viewer count and subscribe BEFORE reading the initial snapshot so no update is missed.
     let guard = s.monitor.viewer_enter();
     let rx = s.monitor.subscribe();
-    let initial = s.monitor.view.lock().expect("view lock").clone().map(|view| {
-        crate::monitor::LiveStreamMsg::Snapshot {
+    let initial = s
+        .monitor
+        .view
+        .lock()
+        .expect("view lock")
+        .clone()
+        .map(|view| crate::monitor::LiveStreamMsg::Snapshot {
             view,
             risk: s.monitor.current_risks(),
-        }
-    });
+        });
     let state = s.clone();
     let stream = futures_util::stream::unfold(
         (Some(initial), BroadcastStream::new(rx), guard, state),
@@ -238,7 +242,10 @@ pub async fn live_stream(
             use futures_util::StreamExt;
             if let Some(first) = init.take().flatten() {
                 let data = serde_json::to_string(&first).unwrap_or_default();
-                return Some((Ok(SseEvent::default().data(data)), (Some(None), rx, guard, state)));
+                return Some((
+                    Ok(SseEvent::default().data(data)),
+                    (Some(None), rx, guard, state),
+                ));
             }
             loop {
                 match rx.next().await {

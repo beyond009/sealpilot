@@ -625,8 +625,14 @@ mod tests {
                 mark: 3200.1
             }]
         );
-        assert!(parse_binance_mark(&json!({"data": {"e": "aggTrade", "s": "BTCUSDT", "p": "97500"}})).is_empty());
-        assert!(parse_binance_mark(&json!({"data": {"e": "markPriceUpdate", "s": "BTCUSDT", "p": "0"}})).is_empty());
+        assert!(parse_binance_mark(
+            &json!({"data": {"e": "aggTrade", "s": "BTCUSDT", "p": "97500"}})
+        )
+        .is_empty());
+        assert!(parse_binance_mark(
+            &json!({"data": {"e": "markPriceUpdate", "s": "BTCUSDT", "p": "0"}})
+        )
+        .is_empty());
     }
 
     #[test]
@@ -676,7 +682,10 @@ mod tests {
                 mark: 182.45
             }]
         );
-        assert!(parse_hl_mark(&json!({"channel": "activeAssetCtx", "data": {"coin": "SOL", "ctx": {"markPx": "-1"}}})).is_empty());
+        assert!(parse_hl_mark(
+            &json!({"channel": "activeAssetCtx", "data": {"coin": "SOL", "ctx": {"markPx": "-1"}}})
+        )
+        .is_empty());
         assert!(parse_hl_mark(&json!({"channel": "pong"})).is_empty());
     }
 
@@ -765,7 +774,10 @@ mod tests {
                 mark: 98111.5
             }]
         );
-        assert!(parse_kraken_mark(&json!({"feed": "ticker", "product_id": "PF_XBTUSD", "markPrice": 0})).is_empty());
+        assert!(parse_kraken_mark(
+            &json!({"feed": "ticker", "product_id": "PF_XBTUSD", "markPrice": 0})
+        )
+        .is_empty());
     }
 
     #[test]

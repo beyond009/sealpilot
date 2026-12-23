@@ -564,11 +564,19 @@ pub fn bybit_events(m: &Value) -> Vec<Event> {
             };
             let entry = {
                 let e = num(p, "entryPrice");
-                if e > 0.0 { e } else { num(p, "avgPrice") }
+                if e > 0.0 {
+                    e
+                } else {
+                    num(p, "avgPrice")
+                }
             };
             let opened = {
                 let t = int(p, "createdTime");
-                if t > 0 { t } else { int(p, "openTime") }
+                if t > 0 {
+                    t
+                } else {
+                    int(p, "openTime")
+                }
             };
             out.push(Event::Position(PositionEvent {
                 inst,
@@ -781,12 +789,35 @@ mod tests {
             "size": "0.5", "entryPrice": "97000", "markPrice": "97500", "unrealisedPnl": "250",
             "positionValue": "48750", "createdTime": "1700000000000"
         }]});
-        let Event::Position(p) = &bybit_events(&pos_msg)[0] else { panic!() };
-        assert_eq!((p.inst.as_str(), p.dir, p.one_way, p.qty, p.entry, p.mark, p.upl), ("BTCUSDT", Some(Dir::Long), false, 0.5, 97000.0, 97500.0, 250.0));
+        let Event::Position(p) = &bybit_events(&pos_msg)[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (
+                p.inst.as_str(),
+                p.dir,
+                p.one_way,
+                p.qty,
+                p.entry,
+                p.mark,
+                p.upl
+            ),
+            (
+                "BTCUSDT",
+                Some(Dir::Long),
+                false,
+                0.5,
+                97000.0,
+                97500.0,
+                250.0
+            )
+        );
         let pos_close = json!({"topic": "position", "data": [{
             "category": "linear", "symbol": "BTCUSDT", "positionIdx": 0, "side": "", "size": "0"
         }]});
-        let Event::Position(pc) = &bybit_events(&pos_close)[0] else { panic!() };
+        let Event::Position(pc) = &bybit_events(&pos_close)[0] else {
+            panic!()
+        };
         assert_eq!((pc.dir, pc.one_way, pc.qty), (None, true, 0.0));
     }
 }

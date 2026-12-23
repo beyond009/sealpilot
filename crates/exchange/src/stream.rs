@@ -445,12 +445,17 @@ mod tests {
             "avgPx": "98000", "markPx": "98500", "upl": "50", "notionalUsd": "9850", "cTime": "1700000000000"}]});
         let ev = okx_events(&okx_open);
         assert_eq!(ev.len(), 1);
-        let Event::Position(p) = &ev[0] else {
-            panic!()
-        };
+        let Event::Position(p) = &ev[0] else { panic!() };
         assert_eq!(
             (p.inst.as_str(), p.dir, p.one_way, p.entry, p.mark, p.upl),
-            ("BTC-USDT-SWAP", Some(Dir::Long), false, 98000.0, 98500.0, 50.0)
+            (
+                "BTC-USDT-SWAP",
+                Some(Dir::Long),
+                false,
+                98000.0,
+                98500.0,
+                50.0
+            )
         );
         assert!((p.qty - 0.1).abs() < 1e-9);
         assert_eq!(p.opened_ms, Some(1_700_000_000_000));
