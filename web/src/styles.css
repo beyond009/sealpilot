@@ -198,8 +198,9 @@ section > .card { margin-top: 0; }
 .kpi-sub.stream-on::before, .kpi-sub.stream-off::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .kpi-sub.stream-on::before { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .kpi-sub.stream-off::before { background: var(--warn); }
-.limit-meter { margin-top: 12px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
-.limit-meter i { display: block; height: 100%; border-radius: inherit; background: var(--neg); }
+.limit-meter { position: relative; margin-top: 12px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
+.limit-meter i { position: relative; display: block; height: 100%; border-radius: inherit; background: var(--neg); }
+.limit-meter i.limit-meter-proj { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--neg) 40%, transparent); }
 @media (max-width: 900px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi { border-left: 0; border-top: 1px solid var(--line); }
@@ -581,6 +582,15 @@ button.nav-item.active { background: color-mix(in srgb, var(--text) 7%, transpar
 /* Live */
 .finding .limit-meter { max-width: 30em; margin-top: 4px; height: 6px; }
 .finding .updated { display: inline-flex; align-items: center; gap: 8px; }
+.live-upl-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 14px; color: var(--muted); }
+.live-upl-line b { font-weight: 650; }
+.sse-label { font-weight: 600; font-size: 12px; }
+.sse-label.sse-on { color: var(--ok); }
+.sse-label.sse-poll { color: var(--warn); }
+.fact .fact-upl { margin: 2px 0 0; font-size: 12.5px; font-weight: 550; font-stretch: 100%; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pos-sub { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; line-height: 1.25; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pos-sub.risk-warn { color: var(--warn); font-weight: 600; }
+.pos-sub.risk-danger { color: var(--neg); font-weight: 650; }
 .fact .fact-sub { margin: 2px 0 0; font-size: 12.5px; font-weight: 500; font-stretch: 100%; color: var(--muted); }
 .fact .fact-sub.stream-on::before, .fact .fact-sub.stream-off::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .fact .fact-sub.stream-on::before { background: var(--ok); }

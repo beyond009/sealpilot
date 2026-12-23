@@ -1,9 +1,10 @@
 //! Private WebSocket streams (read-only: order and risk events of the account itself).
 //! Each function runs one connection until it drops; the caller reconnects.
 
-use crate::history::{num, text, BinanceFutures};
+use crate::history::{int, num, text, BinanceFutures};
 use crate::{Client, ExchangeError, Keys, WsFrame, PASSPHRASE};
 use base64::Engine;
+use sealpilot_core::Dir;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -18,6 +19,8 @@ const BINANCE_UM: &str = "wss://fstream.binance.com/ws/";
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Order(OrderEvent),
+    /// A live position changed (open, size/entry update, close, or mark update).
+    Position(PositionEvent),
     /// A stop or take-profit order changed: positions and stops should be read again.
     AlgoChanged,
     /// OKX warns that a position is near liquidation.
@@ -30,6 +33,24 @@ pub enum Event {
     RiskLevel(String),
     /// Balances or positions changed.
     AccountChanged,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionEvent {
+    pub inst: String,
+    /// `Some(Long|Short)` when known (always when `qty > 0`, or hedge-mode close); `None` for one-way close.
+    pub dir: Option<Dir>,
+    /// True in one-way mode (opening clears opposite side; closing clears matching `(account, inst)`).
+    pub one_way: bool,
+    /// Base-asset quantity; `0.0` means closed.
+    pub qty: f64,
+    pub entry: f64,
+    /// `0.0` if the exchange message omits mark price (e.g. Binance `ACCOUNT_UPDATE`).
+    pub mark: f64,
+    pub upl: f64,
+    /// `0.0` if absent (derived as `qty * mark`).
+    pub notional: f64,
+    pub opened_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +159,7 @@ pub fn okx_events(m: &Value) -> Vec<Event> {
     data.iter()
         .filter_map(|o| match ch.as_str() {
             "orders" => Some(Event::Order(okx_order_event(o))),
+            "positions" => okx_position_event(o).map(Event::Position),
             "orders-algo" | "algo-advance" => Some(Event::AlgoChanged),
             "liquidation-warning" => Some(Event::NearLiquidation {
                 inst: text(o, "instId"),
@@ -147,6 +169,55 @@ pub fn okx_events(m: &Value) -> Vec<Event> {
             _ => None,
         })
         .collect()
+}
+
+pub fn okx_position_event(o: &Value) -> Option<PositionEvent> {
+    let it = text(o, "instType");
+    if !(it == "SWAP" || it == "FUTURES") {
+        return None;
+    }
+    let inst = text(o, "instId");
+    if inst.is_empty() {
+        return None;
+    }
+    let pos = num(o, "pos");
+    let ps = text(o, "posSide");
+    let one_way = !matches!(ps.as_str(), "long" | "short");
+    let dir = match ps.as_str() {
+        "long" => Some(Dir::Long),
+        "short" => Some(Dir::Short),
+        _ if pos > 0.0 => Some(Dir::Long),
+        _ if pos < 0.0 => Some(Dir::Short),
+        _ => None,
+    };
+    let mark = {
+        let m = num(o, "markPx");
+        if m > 0.0 {
+            m
+        } else {
+            num(o, "last")
+        }
+    };
+    let notional = num(o, "notionalUsd").abs();
+    let qty = if pos == 0.0 {
+        0.0
+    } else if mark > 0.0 {
+        notional / mark
+    } else {
+        0.0
+    };
+    let opened = int(o, "cTime");
+    Some(PositionEvent {
+        inst,
+        dir,
+        one_way,
+        qty,
+        entry: num(o, "avgPx"),
+        mark,
+        upl: num(o, "upl"),
+        notional,
+        opened_ms: (opened > 0).then_some(opened),
+    })
 }
 
 /// Turn one Binance user-data message into events.
@@ -163,7 +234,43 @@ pub fn binance_events(m: &Value) -> Result<Vec<Event>, StreamError> {
         }
         "CONDITIONAL_ORDER_TRADE_UPDATE" | "ALGO_UPDATE" => vec![Event::AlgoChanged],
         "riskLevelChange" => vec![Event::RiskLevel(text(m, "s"))],
-        "ACCOUNT_UPDATE" => vec![Event::AccountChanged],
+        "ACCOUNT_UPDATE" => {
+            let mut out = Vec::new();
+            if let Some(arr) = m.pointer("/a/P").and_then(Value::as_array) {
+                for p in arr {
+                    let inst = text(p, "s");
+                    if inst.is_empty() {
+                        continue;
+                    }
+                    let pa = num(p, "pa");
+                    let ps = text(p, "ps");
+                    let one_way = !matches!(ps.as_str(), "LONG" | "SHORT");
+                    let dir = match ps.as_str() {
+                        "LONG" => Some(Dir::Long),
+                        "SHORT" => Some(Dir::Short),
+                        _ if pa > 0.0 => Some(Dir::Long),
+                        _ if pa < 0.0 => Some(Dir::Short),
+                        _ => None,
+                    };
+                    out.push(Event::Position(PositionEvent {
+                        inst,
+                        dir,
+                        one_way,
+                        qty: pa.abs(),
+                        entry: num(p, "ep"),
+                        mark: 0.0,
+                        upl: num(p, "up"),
+                        notional: 0.0,
+                        opened_ms: None,
+                    }));
+                }
+            }
+            if out.is_empty() {
+                vec![Event::AccountChanged]
+            } else {
+                out
+            }
+        }
         "listenKeyExpired" => return Err(StreamError::Refused("listen key expired".into())),
         _ => Vec::new(),
     })
@@ -220,7 +327,7 @@ pub async fn okx(
     let channels = if url == OKX_BUSINESS {
         json!([{"channel": "orders-algo", "instType": "ANY"}, {"channel": "algo-advance", "instType": "ANY"}])
     } else {
-        json!([{"channel": "orders", "instType": "ANY"}, {"channel": "liquidation-warning", "instType": "ANY"}])
+        json!([{"channel": "orders", "instType": "ANY"}, {"channel": "positions", "instType": "ANY"}, {"channel": "liquidation-warning", "instType": "ANY"}])
     };
     ws.send(json!({"op": "subscribe", "args": channels}).to_string())
         .await?;
@@ -329,5 +436,66 @@ mod tests {
             vec![Event::RiskLevel("MARGIN_CALL".into())]
         );
         assert!(binance_events(&json!({"e": "listenKeyExpired"})).is_err());
+    }
+
+    #[test]
+    fn okx_and_binance_position_pushes() {
+        let okx_open = json!({"arg": {"channel": "positions", "instType": "SWAP"}, "data": [{
+            "instType": "SWAP", "instId": "BTC-USDT-SWAP", "posSide": "long", "pos": "10",
+            "avgPx": "98000", "markPx": "98500", "upl": "50", "notionalUsd": "9850", "cTime": "1700000000000"}]});
+        let ev = okx_events(&okx_open);
+        assert_eq!(ev.len(), 1);
+        let Event::Position(p) = &ev[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (p.inst.as_str(), p.dir, p.one_way, p.entry, p.mark, p.upl),
+            ("BTC-USDT-SWAP", Some(Dir::Long), false, 98000.0, 98500.0, 50.0)
+        );
+        assert!((p.qty - 0.1).abs() < 1e-9);
+        assert_eq!(p.opened_ms, Some(1_700_000_000_000));
+
+        let okx_close = json!({"arg": {"channel": "positions", "instType": "SWAP"}, "data": [{
+            "instType": "SWAP", "instId": "BTC-USDT-SWAP", "posSide": "net", "pos": "0",
+            "avgPx": "0", "markPx": "98500", "upl": "0", "notionalUsd": "0", "cTime": "0"}]});
+        let Event::Position(pc) = &okx_events(&okx_close)[0] else {
+            panic!()
+        };
+        assert_eq!((pc.dir, pc.one_way, pc.qty), (None, true, 0.0));
+
+        let bn_pos = json!({"e": "ACCOUNT_UPDATE", "a": {"P": [
+            {"s": "ETHUSDT", "pa": "-1.5", "ep": "3200", "up": "45", "ps": "BOTH"},
+            {"s": "SOLUSDT", "pa": "0", "ep": "0", "up": "0", "ps": "LONG"}
+        ]}});
+        let bne = binance_events(&bn_pos).unwrap();
+        assert_eq!(bne.len(), 2);
+        let Event::Position(bp0) = &bne[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (
+                bp0.inst.as_str(),
+                bp0.dir,
+                bp0.one_way,
+                bp0.qty,
+                bp0.entry,
+                bp0.mark,
+                bp0.upl
+            ),
+            ("ETHUSDT", Some(Dir::Short), true, 1.5, 3200.0, 0.0, 45.0)
+        );
+        let Event::Position(bp1) = &bne[1] else {
+            panic!()
+        };
+        assert_eq!(
+            (bp1.inst.as_str(), bp1.dir, bp1.one_way, bp1.qty),
+            ("SOLUSDT", Some(Dir::Long), false, 0.0)
+        );
+
+        let bn_bal_only = json!({"e": "ACCOUNT_UPDATE", "a": {"B": [{"a": "USDT", "wb": "1000"}]}});
+        assert_eq!(
+            binance_events(&bn_bal_only).unwrap(),
+            vec![Event::AccountChanged]
+        );
     }
 }

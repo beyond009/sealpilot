@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AlertRow, LiveView } from "./api";
 import { dateTimeSec, holdText } from "./format";
-import { applyMarksDelta, mergeAlert } from "./liveStream";
+import { applyMarksDelta, adverseDistPct, impliedStopPx, mergeAlert, priceMovePct } from "./liveStream";
 
 function sampleView(): LiveView {
   return {
@@ -71,5 +71,22 @@ describe("liveStream helpers", () => {
     expect(holdText(15_400, "zh")).toBe("15 秒");
     expect(holdText(120_000, "en")).toBe("2 min");
     expect(holdText(120_000, "zh")).toBe("2 分钟");
+  });
+
+  it("computes implied stop price, adverse distance %, and directional move %", () => {
+    const v = sampleView();
+    const longPos = { ...v.trips[0], qty: 2, entry: 100, mark: 105, stop_frac: 0.5, stop_loss: 10 };
+    // Implied stop: entry 100 - 10 / (2 * 0.5) = 90
+    expect(impliedStopPx(longPos)).toBe(90);
+    // Exact risk stop wins over implied
+    expect(impliedStopPx(longPos, { stop_px: 95, liq_px: 80 })).toBe(95);
+    expect(adverseDistPct("long", 100, 95)).toBeCloseTo(0.05, 8);
+    expect(adverseDistPct("short", 100, 108)).toBeCloseTo(0.08, 8);
+    expect(adverseDistPct("long", 0, 95)).toBeNull();
+    expect(adverseDistPct("long", 100, null)).toBeNull();
+    expect(priceMovePct("long", 100, 105)).toBeCloseTo(0.05, 8);
+    expect(priceMovePct("short", 100, 95)).toBeCloseTo(0.05, 8);
+    expect(priceMovePct("short", 100, 102)).toBeCloseTo(-0.02, 8);
+    expect(priceMovePct("long", 0, 105)).toBeNull();
   });
 });

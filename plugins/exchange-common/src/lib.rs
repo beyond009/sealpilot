@@ -31,7 +31,7 @@ use sealpilot_exchange::{
 use sealpilot_kernel::exchange::{
     AccountView, AdapterError, Candles, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
     ExchangeAdapter, HistFill, HistIncome, HistoryBatch, HistoryCursor, KeyCheck, KeyIssue,
-    MarkPrice, OrderUpdate, StreamEvent,
+    MarkPrice, OrderUpdate, PositionUpdate, StreamEvent,
 };
 use sealpilot_kernel::{
     BoxFuture, Ctx, EgressRequest, Manifest, OAuth2Grant, Plugin, Result, SecretPlacement,
@@ -396,6 +396,20 @@ pub fn stream_event(e: Event) -> StreamEvent {
             liquidation: o.liquidation,
             id: o.id,
         }),
+        Event::Position(p) => StreamEvent::Position(PositionUpdate {
+            inst: p.inst,
+            dir: p.dir.map(|d| match d {
+                sealpilot_core::Dir::Long => sealpilot_kernel::events::Dir::Long,
+                sealpilot_core::Dir::Short => sealpilot_kernel::events::Dir::Short,
+            }),
+            one_way: p.one_way,
+            qty: p.qty,
+            entry: p.entry,
+            mark: p.mark,
+            upl: p.upl,
+            notional: p.notional,
+            opened_ms: p.opened_ms,
+        }),
         Event::AlgoChanged => StreamEvent::AlgoChanged,
         Event::NearLiquidation { inst, mark, liq } => {
             StreamEvent::NearLiquidation { inst, mark, liq }
@@ -733,7 +747,7 @@ impl ExchangeAdapter for Adapter {
         if self.mocked || insts.is_empty() {
             return Err(AdapterError::Unsupported("mark_stream".into()).into());
         }
-        if matches!(self.exchange, Exchange::Coinbase | Exchange::Tastytrade) {
+        if matches!(self.exchange, Exchange::Tastytrade) {
             return Err(AdapterError::Unsupported("mark_stream".into()).into());
         }
         let (mtx, mut mrx) = mpsc::channel::<mark::MarkTick>(128);
@@ -761,7 +775,8 @@ impl ExchangeAdapter for Adapter {
             Exchange::Gate => mark::gate_mark_stream(ex, &insts, &mtx).await,
             Exchange::Deribit => mark::deribit_mark_stream(ex, &insts, &mtx).await,
             Exchange::Kraken => mark::kraken_mark_stream(ex, &insts, &mtx).await,
-            Exchange::Coinbase | Exchange::Tastytrade => unreachable!(),
+            Exchange::Coinbase => mark::coinbase_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Tastytrade => unreachable!(),
         };
         drop(mtx);
         let _ = fwd.await;

@@ -363,6 +363,17 @@ fn event_json(e: &Event) -> Value {
             "qty": o.qty, "filled": o.filled, "avg": o.avg, "reduce_only": o.reduce_only, "pnl": o.pnl,
             "liquidation": o.liquidation, "id": o.id,
         }}),
+        Event::Position(p) => json!({"position": {
+            "inst": p.inst,
+            "dir": p.dir.map(|d| if d == sealpilot_core::Dir::Long { "long" } else { "short" }),
+            "one_way": p.one_way,
+            "qty": p.qty,
+            "entry": p.entry,
+            "mark": p.mark,
+            "upl": p.upl,
+            "notional": p.notional,
+            "opened_ms": p.opened_ms,
+        }}),
         Event::AlgoChanged => json!("algo_changed"),
         Event::AccountChanged => json!("account_changed"),
         Event::NearLiquidation { inst, mark, liq } => {

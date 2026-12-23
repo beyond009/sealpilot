@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use sealpilot_core::live::LiveTrip;
-use sealpilot_exchange::stream::{Event, OrderEvent};
+use sealpilot_exchange::stream::{Event, OrderEvent, PositionEvent};
 use sealpilot_kernel::events::{DayClosed, SeenClose, TradeClosed, TradeOpened, Trip};
 use sealpilot_kernel::exchange::{AccountView, CloseResult, HistorySync, StreamEvent};
 
@@ -170,6 +170,20 @@ pub fn library_event(e: StreamEvent) -> Event {
             pnl: o.pnl,
             liquidation: o.liquidation,
             id: o.id,
+        }),
+        StreamEvent::Position(p) => Event::Position(PositionEvent {
+            inst: p.inst,
+            dir: p.dir.map(|d| match d {
+                sealpilot_kernel::events::Dir::Long => sealpilot_core::Dir::Long,
+                sealpilot_kernel::events::Dir::Short => sealpilot_core::Dir::Short,
+            }),
+            one_way: p.one_way,
+            qty: p.qty,
+            entry: p.entry,
+            mark: p.mark,
+            upl: p.upl,
+            notional: p.notional,
+            opened_ms: p.opened_ms,
         }),
         StreamEvent::AlgoChanged => Event::AlgoChanged,
         StreamEvent::NearLiquidation { inst, mark, liq } => {
