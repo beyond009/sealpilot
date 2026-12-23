@@ -469,35 +469,15 @@ impl Client {
         c: &dyn Keys,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
-        let m = self.gate_multipliers().await?;
-        let raw = self
-            .gate_all(
-                c,
-                "/futures/usdt/positions",
-                &[("holding", "true".into())],
-                100,
-                5,
-            )
-            .await?;
+        let q_pos = [("holding", "true".to_string())];
+        let q_open = [("status", "open".to_string())];
+        let (m, raw, triggers, open) = tokio::try_join!(
+            self.gate_multipliers(),
+            self.gate_all(c, "/futures/usdt/positions", &q_pos, 100, 5),
+            self.gate_all(c, "/futures/usdt/price_orders", &q_open, 100, 5),
+            self.gate_all(c, "/futures/usdt/orders", &q_open, 100, 5),
+        )?;
         let positions = gate_positions(&raw, &m, account);
-        let triggers = self
-            .gate_all(
-                c,
-                "/futures/usdt/price_orders",
-                &[("status", "open".into())],
-                100,
-                5,
-            )
-            .await?;
-        let open = self
-            .gate_all(
-                c,
-                "/futures/usdt/orders",
-                &[("status", "open".into())],
-                100,
-                5,
-            )
-            .await?;
         Ok(AccountView {
             stops: gate_stops(&triggers, &positions, &m, account),
             orders: gate_orders(&open, &m, account),

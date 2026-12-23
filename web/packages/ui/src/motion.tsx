@@ -351,16 +351,21 @@ export function useStaggerOnce(ready: boolean, ms = 900): string {
  * profit colour, down in the loss colour. `invert` for a number where going up is bad.
  */
 export function Flash({ value, children, className, invert = false }: { value: number | null | undefined; children: ReactNode; className?: string; invert?: boolean }) {
+  const text = typeof children === "string" ? children : undefined;
   const prev = useRef(value);
+  const prevText = useRef(text);
   const [n, setN] = useState(0);
   const [dir, setDir] = useState<"up" | "down">("up");
   useEffect(() => {
     const before = prev.current;
+    const beforeText = prevText.current;
     prev.current = value;
+    prevText.current = text;
     if (before == null || value == null || before === value) return;
+    if (text !== undefined && beforeText === text) return;
     setDir(value > before !== invert ? "up" : "down");
     setN((x) => x + 1);
-  }, [value, invert]);
+  }, [value, text, invert]);
   // A new key restarts the animation on every change.
   return (
     <span key={n} className={cx("sp-flash", n > 0 && `sp-flash-${dir}`, className)}>

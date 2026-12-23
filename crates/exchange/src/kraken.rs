@@ -550,7 +550,10 @@ impl Client {
         c: &dyn Keys,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
-        let pos = self.kraken_get(c, "/openpositions", &[]).await?;
+        let (pos, open) = tokio::try_join!(
+            self.kraken_get(c, "/openpositions", &[]),
+            self.kraken_get(c, "/openorders", &[]),
+        )?;
         let list = pos
             .get("openPositions")
             .and_then(Value::as_array)
@@ -562,7 +565,6 @@ impl Client {
             kraken_marks(&self.kraken_public(&format!("{V3}/tickers")).await?)
         };
         let positions = kraken_positions(&list, &marks, account);
-        let open = self.kraken_get(c, "/openorders", &[]).await?;
         let orders = open
             .get("openOrders")
             .and_then(Value::as_array)

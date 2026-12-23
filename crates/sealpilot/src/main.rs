@@ -177,6 +177,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/trips", get(history_api::trips))
         .route("/candles", get(history_api::candles))
         .route("/live", get(history_api::live))
+        .route("/live/refresh", post(history_api::live_refresh))
         .route("/live/stream", get(history_api::live_stream))
         .route("/alerts", get(history_api::alerts))
         .route("/rules/engines", get(plug::rule_engines))
@@ -1078,6 +1079,61 @@ mod tests {
 
         drop(body);
         assert_eq!(state.monitor.viewer_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn live_refresh_rate_limit_and_advice_sse_update() {
+        let (app, state, _d) = app().await;
+        let (st, _, _) = call(&app, "POST", "/api/live/refresh", json!({}), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+        let (st, v1, _) = call(&app, "POST", "/api/live/refresh", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v1["triggered"], true);
+        let (st, v2, _) = call(&app, "POST", "/api/live/refresh", json!({}), Some(&c)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v2["triggered"], false);
+
+        // Verify updating an alert's advice broadcasts a LiveStreamMsg::Alert with the advice populated.
+        let mut rx = state.monitor.subscribe();
+        let rules = sealpilot_core::RuleSettings::default();
+        let alert = sealpilot_core::live::Alert {
+            rule: "daily_limit".into(),
+            key: "daily_stop|adv".into(),
+            ts: 4_000,
+            message: sealpilot_core::live::Message::DailyLimit {
+                day_pnl: -160.0,
+                limit: 150.0,
+            },
+        };
+        monitor::send(&state, &rules, vec![alert]).await;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM alerts WHERE key = 'daily_stop|adv'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        let _ = rx.try_recv(); // initial insert alert
+        sqlx::query("UPDATE alerts SET advice = ? WHERE id = ?")
+            .bind("Take a short break.")
+            .bind(id)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        monitor::notify_alert_updated(&state, id).await;
+        match rx.try_recv().expect("expected updated alert event") {
+            monitor::LiveStreamMsg::Alert { alert } => {
+                assert_eq!(alert.id, id);
+                assert_eq!(alert.advice.as_deref(), Some("Take a short break."));
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
     }
 
     #[tokio::test]

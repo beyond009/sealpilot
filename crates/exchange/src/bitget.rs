@@ -874,32 +874,25 @@ impl Client {
         match a {
             BitgetAccount::Classic => {
                 let pt = [("productType", USDT_FUTURES.to_string())];
-                let raw = arr(
-                    &self
-                        .bitget_get(c, "/api/v2/mix/position/all-position", &pt)
-                        .await?,
-                    "list",
-                );
+                let q_pl = [
+                    ("planType", "profit_loss".to_string()),
+                    ("productType", USDT_FUTURES.to_string()),
+                ];
+                let q_norm = [
+                    ("planType", "normal_plan".to_string()),
+                    ("productType", USDT_FUTURES.to_string()),
+                ];
+                let (raw_val, pl_val, norm_val, open_val) = tokio::try_join!(
+                    self.bitget_get(c, "/api/v2/mix/position/all-position", &pt),
+                    self.bitget_get(c, "/api/v2/mix/order/orders-plan-pending", &q_pl),
+                    self.bitget_get(c, "/api/v2/mix/order/orders-plan-pending", &q_norm),
+                    self.bitget_get(c, "/api/v2/mix/order/orders-pending", &pt),
+                )?;
+                let raw = arr(&raw_val, "list");
                 let positions = bitget_positions(&raw, account);
-                let mut plans = Vec::new();
-                for plan in ["profit_loss", "normal_plan"] {
-                    let q = [
-                        ("planType", plan.to_string()),
-                        ("productType", USDT_FUTURES.to_string()),
-                    ];
-                    plans.extend(arr(
-                        &self
-                            .bitget_get(c, "/api/v2/mix/order/orders-plan-pending", &q)
-                            .await?,
-                        "entrustedList",
-                    ));
-                }
-                let open = arr(
-                    &self
-                        .bitget_get(c, "/api/v2/mix/order/orders-pending", &pt)
-                        .await?,
-                    "entrustedList",
-                );
+                let mut plans = arr(&pl_val, "entrustedList");
+                plans.extend(arr(&norm_val, "entrustedList"));
+                let open = arr(&open_val, "entrustedList");
                 Ok(AccountView {
                     stops: bitget_classic_stops(&plans, &positions, &raw, account),
                     orders: bitget_classic_orders(&open, account),
@@ -908,29 +901,19 @@ impl Client {
             }
             BitgetAccount::Unified => {
                 let cat = [("category", USDT_FUTURES.to_string())];
-                let raw = arr(
-                    &self
-                        .bitget_get(c, "/api/v3/position/current-position", &cat)
-                        .await?,
-                    "list",
-                );
-                let positions = bitget_positions(&raw, account);
                 let tpsl = [
                     ("category", USDT_FUTURES.to_string()),
                     ("type", "tpsl".to_string()),
                 ];
-                let strategy = arr(
-                    &self
-                        .bitget_get(c, "/api/v3/trade/unfilled-strategy-orders", &tpsl)
-                        .await?,
-                    "list",
-                );
-                let open = arr(
-                    &self
-                        .bitget_get(c, "/api/v3/trade/unfilled-orders", &cat)
-                        .await?,
-                    "list",
-                );
+                let (raw_val, strat_val, open_val) = tokio::try_join!(
+                    self.bitget_get(c, "/api/v3/position/current-position", &cat),
+                    self.bitget_get(c, "/api/v3/trade/unfilled-strategy-orders", &tpsl),
+                    self.bitget_get(c, "/api/v3/trade/unfilled-orders", &cat),
+                )?;
+                let raw = arr(&raw_val, "list");
+                let positions = bitget_positions(&raw, account);
+                let strategy = arr(&strat_val, "list");
+                let open = arr(&open_val, "list");
                 Ok(AccountView {
                     stops: bitget_uta_stops(&strategy, &positions, account),
                     orders: bitget_uta_orders(&open, account),

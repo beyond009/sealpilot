@@ -96,8 +96,8 @@ button[aria-busy="true"]:disabled { opacity: 0.85; }
 /* ---------- value flash ---------- */
 /* A changed live number: a short tint behind it, profit colour up and loss colour down, then gone. */
 .sp-flash { border-radius: 4px; }
-.sp-flash-up { animation: sp-flash-up 1.1s ease-out; }
-.sp-flash-down { animation: sp-flash-down 1.1s ease-out; }
+.sp-flash-up { animation: sp-flash-up 0.5s ease-out; }
+.sp-flash-down { animation: sp-flash-down 0.5s ease-out; }
 @keyframes sp-flash-up { from { background: color-mix(in srgb, var(--pos) 24%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pos) 24%, transparent); } }
 @keyframes sp-flash-down { from { background: color-mix(in srgb, var(--neg) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--neg) 22%, transparent); } }
 

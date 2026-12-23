@@ -87,6 +87,8 @@ pub struct Monitor {
     dirty_accounts: std::sync::Mutex<BTreeSet<i64>>,
     realized_dirty: std::sync::Mutex<BTreeSet<i64>>,
     force_full: AtomicBool,
+    manual_refresh: AtomicBool,
+    last_manual_refresh: std::sync::Mutex<Option<std::time::Instant>>,
     /// `account_id -> (day_start, fetched_at_ms, pnl)`.
     realized_cache: std::sync::Mutex<HashMap<i64, (i64, i64, f64)>>,
     /// `account_id -> (day_start, last_view, last_err)`.
@@ -114,6 +116,8 @@ impl Default for Monitor {
             dirty_accounts: std::sync::Mutex::new(BTreeSet::new()),
             realized_dirty: std::sync::Mutex::new(BTreeSet::new()),
             force_full: AtomicBool::new(false),
+            manual_refresh: AtomicBool::new(false),
+            last_manual_refresh: std::sync::Mutex::new(None),
             realized_cache: std::sync::Mutex::new(HashMap::new()),
             last_views: std::sync::Mutex::new(HashMap::new()),
             account_exchanges: std::sync::Mutex::new(HashMap::new()),
@@ -140,6 +144,23 @@ impl Monitor {
             viewers: self.viewers.clone(),
             notify: self.viewers_notify.clone(),
         }
+    }
+
+    /// Trigger an immediate lightweight refresh from the UI, rate-limited to once every 2 s.
+    pub fn request_refresh(&self) -> bool {
+        let now = std::time::Instant::now();
+        let mut last = self
+            .last_manual_refresh
+            .lock()
+            .expect("last_manual_refresh lock");
+        if last.is_some_and(|t| now.duration_since(t) < Duration::from_secs(2)) {
+            return false;
+        }
+        *last = Some(now);
+        drop(last);
+        self.manual_refresh.store(true, Ordering::Release);
+        self.kick.notify_one();
+        true
     }
 
     fn publish_view(&self, view: LiveView) {
@@ -407,6 +428,7 @@ fn build_live_view(
 }
 
 /// One full deterministic pass: read all accounts and realized PnL, check the rules, send alerts.
+#[allow(dead_code)]
 pub async fn check(state: &Arc<AppState>) -> Result<()> {
     check_pass(state, None, true).await
 }
@@ -799,6 +821,32 @@ pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert
     }
 }
 
+/// Broadcast an updated alert row (e.g. after AI advice is stored) over the live SSE stream.
+pub async fn notify_alert_updated(state: &AppState, id: i64) {
+    let row: Option<(i64, i64, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT id, ts, rule, text, advice, message FROM alerts WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+    let Some((row_id, ts, rule, text, advice, message)) = row else {
+        return;
+    };
+    let m = serde_json::from_str::<Message>(&message).ok();
+    let alert = AlertEvent {
+        id: row_id,
+        ts,
+        rule,
+        text,
+        advice,
+        msg_key: m.as_ref().map(|m| m.key().to_string()),
+        params: m.as_ref().map(|m| m.params()),
+    };
+    let _ = state.monitor.live_tx.send(LiveStreamMsg::Alert { alert });
+}
+
 /// The daily report for the trading day containing `now`.
 pub async fn build_report(state: &Arc<AppState>, rules: &RuleSettings, now: i64) -> Result<String> {
     use sealpilot_core::history::tag_rules;
@@ -1189,16 +1237,30 @@ fn reconcile_mark_streams(
         let mtx = mark_tx.clone();
         let ex_name = ex.clone();
         let inst_list: Vec<String> = insts.iter().cloned().collect();
-        active.insert(ex.clone());
+        // Only mark the exchange active once a real tick arrives, so broken WS streams fall back to fast polling.
         let handle = tokio::spawn(async move {
             let mut backoff = 1u64;
             loop {
                 let (etx, mut erx) = mpsc::channel::<MarkPrice>(128);
                 let fwd = {
+                    let st = st.clone();
                     let mtx = mtx.clone();
                     let ex_name = ex_name.clone();
                     tokio::spawn(async move {
+                        let mut marked = false;
                         while let Some(mp) = erx.recv().await {
+                            if !marked {
+                                marked = true;
+                                if st
+                                    .monitor
+                                    .mark_active
+                                    .lock()
+                                    .expect("mark_active lock")
+                                    .insert(ex_name.clone())
+                                {
+                                    st.monitor.viewers_notify.notify_one();
+                                }
+                            }
                             if mtx.send((ex_name.clone(), mp)).await.is_err() {
                                 break;
                             }
@@ -1208,6 +1270,15 @@ fn reconcile_mark_streams(
                 let started = std::time::Instant::now();
                 let r = ad.mark_stream(inst_list.clone(), etx).await;
                 let _ = fwd.await;
+                if st
+                    .monitor
+                    .mark_active
+                    .lock()
+                    .expect("mark_active lock")
+                    .remove(&ex_name)
+                {
+                    st.monitor.viewers_notify.notify_one();
+                }
                 match r {
                     Ok(()) => {
                         if started.elapsed() > Duration::from_secs(60) {
@@ -1215,11 +1286,6 @@ fn reconcile_mark_streams(
                         }
                     }
                     Err(e) if e.downcast_ref::<AdapterError>() == Some(&AdapterError::Unsupported("mark_stream".into())) => {
-                        st.monitor
-                            .mark_active
-                            .lock()
-                            .expect("mark_active lock")
-                            .remove(&ex_name);
                         return;
                     }
                     Err(e) => {
@@ -1230,11 +1296,6 @@ fn reconcile_mark_streams(
                     }
                 }
                 if st.monitor.viewer_count() == 0 {
-                    st.monitor
-                        .mark_active
-                        .lock()
-                        .expect("mark_active lock")
-                        .remove(&ex_name);
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(backoff)).await;
@@ -1387,8 +1448,18 @@ pub async fn run(state: Arc<AppState>) {
                             break;
                         }
                     }
+                    let new_poll = next_poll_interval(&state, &accs);
+                    let remaining = sleep.deadline().saturating_duration_since(tokio::time::Instant::now());
+                    if new_poll < remaining {
+                        sleep.as_mut().reset(tokio::time::Instant::now() + new_poll);
+                    }
                 }
                 _ = state.monitor.kick.notified() => {
+                    if state.monitor.manual_refresh.swap(false, Ordering::AcqRel) {
+                        next_only = None;
+                        next_realized = false;
+                        break;
+                    }
                     let deadline = tokio::time::Instant::now() + SETTLE_MAX;
                     loop {
                         let wait = SETTLE_MIN.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
@@ -1397,7 +1468,11 @@ pub async fn run(state: Arc<AppState>) {
                         }
                         tokio::select! {
                             _ = tokio::time::sleep(wait) => break,
-                            _ = state.monitor.kick.notified() => {}
+                            _ = state.monitor.kick.notified() => {
+                                if state.monitor.manual_refresh.swap(false, Ordering::AcqRel) {
+                                    break;
+                                }
+                            }
                         }
                     }
                     let full = state.monitor.force_full.swap(false, Ordering::AcqRel);

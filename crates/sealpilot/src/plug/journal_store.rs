@@ -151,6 +151,7 @@ impl JournalStore for AppJournal {
             .bind(id)
             .execute(&s.db)
             .await?;
+        crate::monitor::notify_alert_updated(&s, id).await;
         Ok(())
     }
 

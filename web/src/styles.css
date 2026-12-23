@@ -259,6 +259,7 @@ tr.sep td { border-top: 1px solid color-mix(in srgb, var(--muted) 40%, var(--lin
 /* ---------- Live ---------- */
 .updated { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); animation: pulse 2s infinite; }
+.pulse.pulse-poll { background: var(--warn); box-shadow: none; animation: none; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 .alerts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
