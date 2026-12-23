@@ -1,7 +1,8 @@
 import { Slot } from "@sealpilot/plugin-client/host";
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
-import { api, errorText, type Account, type AlertRow, type Channel, type LiveView, type TripRow } from "./api";
-import { dateTime, holdText, money, pct, tone, price } from "./format";
+import { api, errorText, type Account, type AlertRow, type Channel, type LiveStreamMsg, type LiveView, type TripRow } from "./api";
+import { dateTime, dateTimeSec, holdText, money, pct, tone, price } from "./format";
+import { applyMarksDelta, mergeAlert } from "./liveStream";
 import { useLang, useT } from "./i18n";
 import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
@@ -84,6 +85,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const [v, setV] = useState<LiveView | null | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [round, setRound] = useState(0);
+  const [sseLive, setSseLive] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
   const [destinations, setDestinations] = useState<number | null>(null);
@@ -105,24 +108,88 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
       () => {},
     );
   }, []);
+  const loadSnapshot = () => {
+    setRefreshing(true);
+    return Promise.all([
+      api<LiveView | null>("GET", "/live").then(
+        (x) => {
+          setV(x);
+          setErr("");
+        },
+        (e) => setErr(errorText(e)),
+      ),
+      api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {}),
+    ]).finally(() => setRefreshing(false));
+  };
   useEffect(() => {
-    const load = () => {
-      setRefreshing(true);
-      Promise.all([
-        api<LiveView | null>("GET", "/live").then(
-          (x) => {
-            setV(x);
-            setErr("");
-          },
-          (e) => setErr(errorText(e)),
-        ),
-        api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {}),
-      ]).finally(() => setRefreshing(false));
-    };
-    load();
-    const id = setInterval(load, REFRESH_MS);
-    return () => clearInterval(id);
+    void loadSnapshot();
   }, [round]);
+  // Live SSE stream (skipped in demo mode or when EventSource is unavailable). Connects only while visible.
+  useEffect(() => {
+    if (import.meta.env.VITE_DEMO === "1" || typeof EventSource === "undefined") return;
+    let es: EventSource | null = null;
+    const close = () => {
+      if (es) {
+        es.close();
+        es = null;
+      }
+      setSseLive(false);
+    };
+    const open = () => {
+      if (es || document.visibilityState !== "visible") return;
+      es = new EventSource("/api/live/stream");
+      es.onopen = () => setSseLive(true);
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data) as LiveStreamMsg;
+          setSseLive(true);
+          if (msg.type === "snapshot") {
+            setV(msg.view);
+            setErr("");
+          } else if (msg.type === "marks") {
+            setV((prev) => applyMarksDelta(prev, msg.ts, msg.updates));
+          } else if (msg.type === "alert") {
+            setAlerts((prev) => mergeAlert(prev, msg.alert));
+          }
+        } catch {
+          // Ignore malformed keepalive or proxy noise.
+        }
+      };
+      es.onerror = () => {
+        setSseLive(false);
+      };
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        open();
+        api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {});
+      } else {
+        close();
+      }
+    };
+    open();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      close();
+    };
+  }, []);
+  // Fallback polling only while SSE is unavailable (demo mode, offline, or reconnecting).
+  useEffect(() => {
+    if (sseLive) return;
+    const id = setInterval(() => void loadSnapshot(), REFRESH_MS);
+    return () => clearInterval(id);
+  }, [sseLive, round]);
+  // Tick holding duration every second while positions are open and tab is visible.
+  const hasTrips = !!v && v.trips.length > 0;
+  useEffect(() => {
+    if (!hasTrips) return;
+    setNow(Date.now());
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [hasTrips]);
   // The first view waits, briefly, for the requests the page's plugins started with it (a banner deciding whether
   // to show): it then appears whole, rather than being pushed down a moment later. At most 2.5 s after /live;
   // with an ordinary server that is a few tens of milliseconds.
@@ -180,7 +247,6 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
       </section>
     );
   if (!v) return <div className="empty">{t("liveWaiting")}</div>;
-  const now = Date.now();
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
   return (
     <PullToRefresh onRefresh={() => setRound((n) => n + 1)} busy={refreshing}>
@@ -230,7 +296,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         )}
         <p className="finding-sub updated">
           {!offline.offline && <span className="pulse" aria-hidden="true" />}
-          {t("liveUpdated", { t: dateTime(v.ts) })}
+          {t("liveUpdated", { t: dateTimeSec(v.ts) })}
           <Refreshing active={refreshing} label={t("ldRefreshing")} />
           {err && <span className="error small">{err}</span>}
         </p>

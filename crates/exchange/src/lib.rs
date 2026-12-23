@@ -15,6 +15,7 @@ pub mod hyperliquid;
 pub mod keyproblem;
 pub mod kraken;
 pub mod live;
+pub mod mark;
 pub mod net;
 pub mod stream;
 pub mod tastytrade;

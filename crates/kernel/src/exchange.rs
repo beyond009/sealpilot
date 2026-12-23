@@ -159,6 +159,13 @@ pub struct OrderUpdate {
     pub id: String,
 }
 
+/// A public mark price update from an exchange's market-data stream.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MarkPrice {
+    pub inst: String,
+    pub mark: f64,
+}
+
 /// One event from an account's private stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -373,6 +380,12 @@ pub trait ExchangeAdapter: Send + Sync + 'static {
     ) -> Result<Candles> {
         let _ = (venue, inst, base, from_ms, to_ms, now_ms);
         unsupported("candles")
+    }
+
+    /// Streams public mark prices for `insts` (market data only, no keys) until dropped or error.
+    async fn mark_stream(&self, insts: Vec<String>, tx: mpsc::Sender<MarkPrice>) -> Result<()> {
+        let _ = (insts, tx);
+        unsupported("mark_stream")
     }
 
     /// Reads a history file the owner exported from the exchange's website.

@@ -23,10 +23,19 @@ export function dateTime(ms: number): string {
   return `${shortDate(ms)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+export function dateTimeSec(ms: number): string {
+  const d = new Date(ms);
+  return `${dateTime(ms)}:${String(d.getSeconds()).padStart(2, "0")}`;
+}
+
 export function holdText(ms: number, lang: "en" | "zh"): string {
   const h = ms / 3_600_000;
   if (h >= 48) return lang === "zh" ? `${(h / 24).toFixed(1)} 天` : `${(h / 24).toFixed(1)} d`;
   if (h >= 1) return lang === "zh" ? `${h.toFixed(1)} 小时` : `${h.toFixed(1)} h`;
+  if (ms < 60_000) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    return lang === "zh" ? `${s} 秒` : `${s} s`;
+  }
   return lang === "zh" ? `${Math.round(ms / 60000)} 分钟` : `${Math.round(ms / 60000)} min`;
 }
 

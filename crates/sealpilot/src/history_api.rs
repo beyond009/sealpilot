@@ -205,6 +205,65 @@ pub async fn live(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
     Json(json!(v))
 }
 
+/// `GET /api/live/stream`: Server-Sent Events for the Live panel (snapshot, mark deltas, alerts).
+/// Keeps the monitor's viewer count incremented while connected.
+pub async fn live_stream(
+    _: Authed,
+    State(s): State<Arc<AppState>>,
+) -> axum::response::sse::Sse<
+    impl futures_util::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>,
+> {
+    use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+    use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+    use tokio_stream::wrappers::BroadcastStream;
+
+    // Enter viewer count and subscribe BEFORE reading the initial snapshot so no update is missed.
+    let guard = s.monitor.viewer_enter();
+    let rx = s.monitor.subscribe();
+    let initial = s.monitor.view.lock().expect("view lock").clone().map(|view| {
+        crate::monitor::LiveStreamMsg::Snapshot { view }
+    });
+    let state = s.clone();
+    let stream = futures_util::stream::unfold(
+        (Some(initial), BroadcastStream::new(rx), guard, state),
+        |(mut init, mut rx, guard, state)| async move {
+            use futures_util::StreamExt;
+            if let Some(first) = init.take().flatten() {
+                let data = serde_json::to_string(&first).unwrap_or_default();
+                return Some((Ok(SseEvent::default().data(data)), (Some(None), rx, guard, state)));
+            }
+            loop {
+                match rx.next().await {
+                    Some(Ok(msg)) => {
+                        let data = serde_json::to_string(&msg).unwrap_or_default();
+                        return Some((
+                            Ok(SseEvent::default().data(data)),
+                            (Some(None), rx, guard, state),
+                        ));
+                    }
+                    Some(Err(BroadcastStreamRecvError::Lagged(_))) => {
+                        let snap = state.monitor.view.lock().expect("view lock").clone();
+                        if let Some(view) = snap {
+                            let msg = crate::monitor::LiveStreamMsg::Snapshot { view };
+                            let data = serde_json::to_string(&msg).unwrap_or_default();
+                            return Some((
+                                Ok(SseEvent::default().data(data)),
+                                (Some(None), rx, guard, state),
+                            ));
+                        }
+                    }
+                    None => return None,
+                }
+            }
+        },
+    );
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(std::time::Duration::from_secs(15))
+            .text("heartbeat"),
+    )
+}
+
 #[derive(Deserialize)]
 pub struct AlertQuery {
     #[serde(default)]

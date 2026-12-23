@@ -61,6 +61,14 @@ sw.addEventListener("message", (e: MessageEvent2) => {
 sw.addEventListener("fetch", (e: FetchEvent) => {
   const req = e.request;
   const url = new URL(req.url);
+  // Never intercept or buffer Server-Sent Events streams.
+  if (
+    req.headers.get("accept")?.includes("text/event-stream") ||
+    url.pathname === "/api/live/stream" ||
+    url.pathname === "/api/kernel/events"
+  ) {
+    return;
+  }
   const policy = policyFor(url, req.method, ORIGIN, req.mode);
   if (policy === "shell") e.respondWith(shell(req));
   else if (policy === "navigate") e.respondWith(navigate(req));

@@ -177,6 +177,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/trips", get(history_api::trips))
         .route("/candles", get(history_api::candles))
         .route("/live", get(history_api::live))
+        .route("/live/stream", get(history_api::live_stream))
         .route("/alerts", get(history_api::alerts))
         .route("/rules/engines", get(plug::rule_engines))
         .route("/push/key", get(push::public_key))
@@ -983,6 +984,100 @@ mod tests {
         let (_, v, _) = call(&app, "GET", "/api/alerts", json!({}), Some(&c)).await;
         assert_eq!(v[0]["rule"], "daily_limit");
         assert!(v[0]["text"].as_str().unwrap().contains("单日亏损上限"));
+    }
+
+    #[tokio::test]
+    async fn live_stream_auth_snapshot_delta_alert_and_viewer_count() {
+        use http_body_util::BodyExt;
+        let (app, state, _d) = app().await;
+        let (st, _, _) = call(&app, "GET", "/api/live/stream", json!({}), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+        let (_, _, cookie) = call(
+            &app,
+            "POST",
+            "/api/setup",
+            json!({"setup_token": "tok", "password": "long enough pw"}),
+            None,
+        )
+        .await;
+        let c = cookie.unwrap();
+
+        let view = monitor::LiveView {
+            ts: 1_000,
+            day_start: 0,
+            day_pnl: std::collections::BTreeMap::new(),
+            daily_limit: 100.0,
+            max_loss: 50.0,
+            trips: vec![],
+            orders: vec![],
+            failed: std::collections::BTreeMap::new(),
+            streams: std::collections::BTreeMap::new(),
+            polled: vec![],
+        };
+        *state.monitor.view.lock().unwrap() = Some(view);
+
+        assert_eq!(state.monitor.viewer_count(), 0);
+        let req = Request::builder()
+            .method("GET")
+            .uri("/api/live/stream")
+            .header("cookie", &c)
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream"));
+        assert_eq!(state.monitor.viewer_count(), 1);
+
+        let mut body = res.into_body();
+        async fn next_frame(b: &mut axum::body::Body) -> String {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(2), b.frame())
+                .await
+                .expect("sse frame timeout")
+                .expect("stream ended")
+                .expect("frame error");
+            String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap()
+        }
+
+        let f1 = next_frame(&mut body).await;
+        assert!(f1.contains("\"type\":\"snapshot\""), "got {f1}");
+
+        let _ = state.monitor.live_tx.send(monitor::LiveStreamMsg::Marks {
+            ts: 2_000,
+            updates: vec![monitor::MarkDelta {
+                key: "1|BTC-USDT-SWAP|long".into(),
+                mark: 99_000.0,
+                upl: 12.5,
+                notional: 990.0,
+            }],
+        });
+        let f2 = next_frame(&mut body).await;
+        assert!(f2.contains("\"type\":\"marks\""), "got {f2}");
+        assert!(f2.contains("99000"), "got {f2}");
+
+        let rules = sealpilot_core::RuleSettings::default();
+        let alert = sealpilot_core::live::Alert {
+            rule: "daily_limit".into(),
+            key: "daily_stop|sse".into(),
+            ts: 3_000,
+            message: sealpilot_core::live::Message::DailyLimit {
+                day_pnl: -160.0,
+                limit: 150.0,
+            },
+        };
+        monitor::send(&state, &rules, vec![alert]).await;
+        let f3 = next_frame(&mut body).await;
+        assert!(f3.contains("\"type\":\"alert\""), "got {f3}");
+        assert!(f3.contains("\"daily_limit\""), "got {f3}");
+
+        drop(body);
+        assert_eq!(state.monitor.viewer_count(), 0);
     }
 
     #[tokio::test]
