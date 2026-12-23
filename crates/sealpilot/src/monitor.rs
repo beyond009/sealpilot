@@ -95,6 +95,9 @@ impl Drop for ViewerGuard {
     }
 }
 
+type LastViews = HashMap<i64, (i64, AccountView, Option<String>)>;
+type MarkTasks = HashMap<String, (BTreeSet<String>, tokio::task::JoinHandle<()>)>;
+
 pub struct Monitor {
     kick: Notify,
     pub view: std::sync::Mutex<Option<LiveView>>,
@@ -110,7 +113,7 @@ pub struct Monitor {
     /// `account_id -> (day_start, fetched_at_ms, pnl)`.
     realized_cache: std::sync::Mutex<HashMap<i64, (i64, i64, f64)>>,
     /// `account_id -> (day_start, last_view, last_err)`.
-    last_views: std::sync::Mutex<HashMap<i64, (i64, AccountView, Option<String>)>>,
+    last_views: std::sync::Mutex<LastViews>,
     /// `account_id -> exchange` (updated each pass for mark-price routing).
     account_exchanges: std::sync::Mutex<HashMap<i64, String>>,
     /// `trip.key -> (base_mark, base_upl, base_notional)` from the last authoritative REST read.
@@ -118,7 +121,7 @@ pub struct Monitor {
     /// `trip.key -> TripRisk` (stop trigger closest to mark + liquidation price) for SSE snapshots.
     trip_risks: std::sync::Mutex<BTreeMap<String, TripRisk>>,
     /// Running public mark-price tasks by exchange name.
-    mark_tasks: std::sync::Mutex<HashMap<String, (BTreeSet<String>, tokio::task::JoinHandle<()>)>>,
+    mark_tasks: std::sync::Mutex<MarkTasks>,
     /// Exchanges currently covered by an active (supported) mark-price stream.
     mark_active: std::sync::Mutex<BTreeSet<String>>,
 }
@@ -355,7 +358,10 @@ pub(crate) fn is_structural_position_change(
                 let key = pos_key(account, &p.inst, dir);
                 v.trips.iter().any(|t| t.key == key)
             }
-            None => v.trips.iter().any(|t| t.account == account && t.inst == p.inst),
+            None => v
+                .trips
+                .iter()
+                .any(|t| t.account == account && t.inst == p.inst),
         };
     }
     let Some(dir) = p.dir else {
@@ -375,7 +381,9 @@ pub(crate) fn is_structural_position_change(
     }
     match v.trips.iter().find(|t| t.key == key) {
         None => true,
-        Some(t) => approx_changed(t.qty, p.qty) || (p.entry > 0.0 && approx_changed(t.entry, p.entry)),
+        Some(t) => {
+            approx_changed(t.qty, p.qty) || (p.entry > 0.0 && approx_changed(t.entry, p.entry))
+        }
     }
 }
 
@@ -634,12 +642,10 @@ pub(crate) fn apply_optimistic_order(monitor: &Monitor, account: i64, o: &OrderE
         v.clone()
     };
     let risk = monitor.current_risks();
-    let _ = monitor
-        .live_tx
-        .send(LiveStreamMsg::Snapshot {
-            view: snapshot,
-            risk,
-        });
+    let _ = monitor.live_tx.send(LiveStreamMsg::Snapshot {
+        view: snapshot,
+        risk,
+    });
 }
 
 /// What the Live page shows.
@@ -760,6 +766,7 @@ async fn close_result(state: &AppState, a: &Acc, t: &LiveTrip) -> Option<CloseRe
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_live_view(
     state: &AppState,
     accs: &[Acc],
@@ -1207,14 +1214,13 @@ pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert
 
 /// Broadcast an updated alert row (e.g. after AI advice is stored) over the live SSE stream.
 pub async fn notify_alert_updated(state: &AppState, id: i64) {
-    let row: Option<(i64, i64, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT id, ts, rule, text, advice, message FROM alerts WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    let row: Option<(i64, i64, String, String, Option<String>, String)> =
+        sqlx::query_as("SELECT id, ts, rule, text, advice, message FROM alerts WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
     let Some((row_id, ts, rule, text, advice, message)) = row else {
         return;
     };
@@ -1619,10 +1625,8 @@ fn reconcile_mark_streams(
         active.clear();
         return;
     }
-    let ex_by_acc: HashMap<i64, String> = accs
-        .iter()
-        .map(|a| (a.id, a.ex.exchange.clone()))
-        .collect();
+    let ex_by_acc: HashMap<i64, String> =
+        accs.iter().map(|a| (a.id, a.ex.exchange.clone())).collect();
     let mut wanted: HashMap<String, BTreeSet<String>> = HashMap::new();
     if let Some(v) = state.monitor.view.lock().expect("view lock").as_ref() {
         for t in &v.trips {
@@ -1702,7 +1706,10 @@ fn reconcile_mark_streams(
                             backoff = 1;
                         }
                     }
-                    Err(e) if e.downcast_ref::<AdapterError>() == Some(&AdapterError::Unsupported("mark_stream".into())) => {
+                    Err(e)
+                        if e.downcast_ref::<AdapterError>()
+                            == Some(&AdapterError::Unsupported("mark_stream".into())) =>
+                    {
                         return;
                     }
                     Err(e) => {
@@ -2074,15 +2081,9 @@ mod tests {
         };
         apply_optimistic_order(&m, 1, &make("new", 0.0), 5_001);
         assert_eq!(m.view.lock().unwrap().as_ref().unwrap().orders.len(), 1);
-        assert_eq!(
-            m.view.lock().unwrap().as_ref().unwrap().orders[0].qty,
-            5.0
-        );
+        assert_eq!(m.view.lock().unwrap().as_ref().unwrap().orders[0].qty, 5.0);
         apply_optimistic_order(&m, 1, &make("partial", 2.0), 5_002);
-        assert_eq!(
-            m.view.lock().unwrap().as_ref().unwrap().orders[0].qty,
-            3.0
-        );
+        assert_eq!(m.view.lock().unwrap().as_ref().unwrap().orders[0].qty, 3.0);
         apply_optimistic_order(&m, 1, &make("filled", 5.0), 5_003);
         assert!(m.view.lock().unwrap().as_ref().unwrap().orders.is_empty());
         // Upsert again and cancel
@@ -2144,7 +2145,10 @@ mod tests {
         {
             let v = m.view.lock().unwrap();
             let t = &v.as_ref().unwrap().trips[0];
-            assert_eq!((t.base.as_str(), t.dir, t.qty, t.mark, t.notional), ("SOL", Dir::Long, 2.0, 105.0, 210.0));
+            assert_eq!(
+                (t.base.as_str(), t.dir, t.qty, t.mark, t.notional),
+                ("SOL", Dir::Long, 2.0, 105.0, 210.0)
+            );
         }
 
         // 2. Mark-only update: emits Marks delta, not Structural
@@ -2262,15 +2266,7 @@ mod tests {
         assert_eq!(m.view.lock().unwrap().as_ref().unwrap().trips.len(), 2);
         // Close only Long side
         assert_eq!(
-            apply_optimistic_position(
-                &m,
-                1,
-                &PositionEvent {
-                    qty: 0.0,
-                    ..base_p
-                },
-                1_300
-            ),
+            apply_optimistic_position(&m, 1, &PositionEvent { qty: 0.0, ..base_p }, 1_300),
             PositionImpact::Structural
         );
         let v = m.view.lock().unwrap();
@@ -2358,8 +2354,11 @@ mod tests {
         assert!((view.trips[1].upl - 500.0).abs() < 1e-6);
         assert_eq!(view.trips[1].notional, 5_000.0);
 
-        let trips_map: BTreeMap<String, LiveTrip> =
-            view.trips.iter().map(|t| (t.key.clone(), t.clone())).collect();
+        let trips_map: BTreeMap<String, LiveTrip> = view
+            .trips
+            .iter()
+            .map(|t| (t.key.clone(), t.clone()))
+            .collect();
         let snap = Snapshot {
             ts: 2_000,
             positions: vec![sealpilot_core::live::Position {
