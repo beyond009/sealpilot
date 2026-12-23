@@ -67,7 +67,17 @@ impl Client {
     pub async fn okx_view(&self, c: &dyn Keys, account: i64) -> Result<AccountView, ExchangeError> {
         let mut out = AccountView::default();
         let mut contracts: HashMap<(String, Dir), f64> = HashMap::new();
-        for p in arr(self.okx_get(c, "/api/v5/account/positions", &[]).await?) {
+        let q_cond = [("ordType", "conditional,oco".to_string())];
+        let q_trig = [("ordType", "trigger".to_string())];
+        let q_move = [("ordType", "move_order_stop".to_string())];
+        let (pos_res, algo_cond, algo_trig, algo_move, ord_res) = tokio::try_join!(
+            self.okx_get(c, "/api/v5/account/positions", &[]),
+            self.okx_get(c, "/api/v5/trade/orders-algo-pending", &q_cond),
+            self.okx_get(c, "/api/v5/trade/orders-algo-pending", &q_trig),
+            self.okx_get(c, "/api/v5/trade/orders-algo-pending", &q_move),
+            self.okx_get(c, "/api/v5/trade/orders-pending", &[]),
+        )?;
+        for p in arr(pos_res) {
             let it = text(&p, "instType");
             let pos = num(&p, "pos");
             if !(it == "SWAP" || it == "FUTURES") || pos == 0.0 {
@@ -115,15 +125,8 @@ impl Client {
             .iter()
             .map(|p| ((p.inst.clone(), p.dir), p.mark))
             .collect();
-        for ord_type in ["conditional,oco", "trigger", "move_order_stop"] {
-            for a in arr(self
-                .okx_get(
-                    c,
-                    "/api/v5/trade/orders-algo-pending",
-                    &[("ordType", ord_type.into())],
-                )
-                .await?)
-            {
+        for algo_res in [algo_cond, algo_trig, algo_move] {
+            for a in arr(algo_res) {
                 let inst = text(&a, "instId");
                 let sell = text(&a, "side") == "sell";
                 let dir = dir_of(&text(&a, "posSide"), sell);
@@ -161,7 +164,7 @@ impl Client {
                 });
             }
         }
-        for o in arr(self.okx_get(c, "/api/v5/trade/orders-pending", &[]).await?) {
+        for o in arr(ord_res) {
             let ps = text(&o, "posSide");
             out.orders.push(Order {
                 account,
@@ -275,7 +278,12 @@ impl Client {
             ),
         };
         let mut amounts: HashMap<(String, Dir), f64> = HashMap::new();
-        for p in arr(self.bn(c, v, risk_path, &[]).await?) {
+        let (risk_res, algo_res, orders_res) = tokio::join!(
+            self.bn(c, v, risk_path, &[]),
+            self.bn(c, v, algo_path, &[]),
+            self.bn(c, v, orders_path, &[]),
+        );
+        for p in arr(risk_res?) {
             let amt = num(&p, "positionAmt");
             if amt == 0.0 {
                 continue;
@@ -306,12 +314,12 @@ impl Client {
             .map(|p| ((p.inst.clone(), p.dir), p.mark))
             .collect();
         // Stops live under algo orders since 2026; plain open orders may still hold older stop orders.
-        let mut stop_rows = match self.bn(c, v, algo_path, &[]).await {
+        let mut stop_rows = match algo_res {
             Ok(x) => arr(x),
             Err(ExchangeError::Refused(_)) => Vec::new(),
             Err(e) => return Err(e),
         };
-        let plain = arr(self.bn(c, v, orders_path, &[]).await?);
+        let plain = arr(orders_res?);
         for o in &plain {
             let kind = text(o, "type");
             if matches!(

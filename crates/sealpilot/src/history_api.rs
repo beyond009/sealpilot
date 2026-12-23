@@ -205,6 +205,11 @@ pub async fn live(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
     Json(json!(v))
 }
 
+/// `POST /api/live/refresh`: triggers an immediate lightweight monitor pass (rate-limited to once per 2 s).
+pub async fn live_refresh(_: Authed, State(s): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({"ok": true, "triggered": s.monitor.request_refresh()}))
+}
+
 /// `GET /api/live/stream`: Server-Sent Events for the Live panel (snapshot, mark deltas, alerts).
 /// Keeps the monitor's viewer count incremented while connected.
 pub async fn live_stream(

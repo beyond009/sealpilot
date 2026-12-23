@@ -391,30 +391,45 @@ impl Client {
         c: &dyn Keys,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
-        let mut raw = Vec::new();
-        let mut conditional = Vec::new();
-        let mut plain = Vec::new();
-        for coin in ["USDT", "USDC"] {
-            let base = [
+        let q_pos = |coin: &str| {
+            vec![
                 ("category", "linear".to_string()),
                 ("settleCoin", coin.to_string()),
-            ];
-            let mut q = base.to_vec();
-            q.push(("limit", "200".into()));
-            raw.extend(self.bybit_all(c, "/v5/position/list", &q, 5).await?);
-            let mut q = base.to_vec();
-            q.extend([
-                ("orderFilter", "StopOrder".to_string()),
+                ("limit", "200".into()),
+            ]
+        };
+        let q_ord = |coin: &str, filter: &str| {
+            vec![
+                ("category", "linear".to_string()),
+                ("settleCoin", coin.to_string()),
+                ("orderFilter", filter.to_string()),
                 ("limit", "50".to_string()),
-            ]);
-            conditional.extend(self.bybit_all(c, "/v5/order/realtime", &q, 10).await?);
-            let mut q = base.to_vec();
-            q.extend([
-                ("orderFilter", "Order".to_string()),
-                ("limit", "50".to_string()),
-            ]);
-            plain.extend(self.bybit_all(c, "/v5/order/realtime", &q, 10).await?);
-        }
+            ]
+        };
+        let (qu_pos, qu_stop, qu_ord) = (
+            q_pos("USDT"),
+            q_ord("USDT", "StopOrder"),
+            q_ord("USDT", "Order"),
+        );
+        let (qc_pos, qc_stop, qc_ord) = (
+            q_pos("USDC"),
+            q_ord("USDC", "StopOrder"),
+            q_ord("USDC", "Order"),
+        );
+        let (ru_pos, ru_stop, ru_ord, rc_pos, rc_stop, rc_ord) = tokio::try_join!(
+            self.bybit_all(c, "/v5/position/list", &qu_pos, 5),
+            self.bybit_all(c, "/v5/order/realtime", &qu_stop, 10),
+            self.bybit_all(c, "/v5/order/realtime", &qu_ord, 10),
+            self.bybit_all(c, "/v5/position/list", &qc_pos, 5),
+            self.bybit_all(c, "/v5/order/realtime", &qc_stop, 10),
+            self.bybit_all(c, "/v5/order/realtime", &qc_ord, 10),
+        )?;
+        let mut raw = ru_pos;
+        raw.extend(rc_pos);
+        let mut conditional = ru_stop;
+        conditional.extend(rc_stop);
+        let mut plain = ru_ord;
+        plain.extend(rc_ord);
         let positions = bybit_positions(&raw, account);
         let stops = bybit_stops(&raw, &conditional, &positions, account);
         Ok(AccountView {

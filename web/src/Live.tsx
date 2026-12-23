@@ -167,10 +167,17 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
         close();
       }
     };
+    const onOnline = () => {
+      close();
+      open();
+      api<AlertRow[]>("GET", "/alerts").then(setAlerts, () => {});
+    };
     open();
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", onOnline);
     return () => {
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onOnline);
       close();
     };
   }, []);
@@ -249,7 +256,13 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   if (!v) return <div className="empty">{t("liveWaiting")}</div>;
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
   return (
-    <PullToRefresh onRefresh={() => setRound((n) => n + 1)} busy={refreshing}>
+    <PullToRefresh
+      onRefresh={() => {
+        if (import.meta.env.VITE_DEMO !== "1") void api("POST", "/live/refresh").catch(() => {});
+        setRound((n) => n + 1);
+      }}
+      busy={refreshing}
+    >
     <section className="log">
       {destinations === 0 && (
         <p className="banner">
@@ -295,7 +308,12 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           </div>
         )}
         <p className="finding-sub updated">
-          {!offline.offline && <span className="pulse" aria-hidden="true" />}
+          {!offline.offline && (
+            <span
+              className={sseLive || import.meta.env.VITE_DEMO === "1" ? "pulse" : "pulse pulse-poll"}
+              aria-hidden="true"
+            />
+          )}
           {t("liveUpdated", { t: dateTimeSec(v.ts) })}
           <Refreshing active={refreshing} label={t("ldRefreshing")} />
           {err && <span className="error small">{err}</span>}

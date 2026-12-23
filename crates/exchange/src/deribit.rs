@@ -620,23 +620,17 @@ impl Client {
         c: &dyn Keys,
         account: i64,
     ) -> Result<AccountView, ExchangeError> {
-        let raw = self
-            .deribit_get(c, "get_positions", &[("currency", "any".into())])
-            .await?;
+        let q_pos = [("currency", "any".to_string())];
+        let q_trig = [("type", "trigger_all".to_string())];
+        let (raw, all_val, triggers_val) = tokio::try_join!(
+            self.deribit_get(c, "get_positions", &q_pos),
+            self.deribit_get(c, "get_open_orders", &[]),
+            self.deribit_get(c, "get_open_orders", &q_trig),
+        )?;
         let positions =
             deribit_positions(raw.as_array().map(Vec::as_slice).unwrap_or(&[]), account);
-        let mut all = self
-            .deribit_get(c, "get_open_orders", &[])
-            .await?
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let triggers = self
-            .deribit_get(c, "get_open_orders", &[("type", "trigger_all".into())])
-            .await?
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let mut all = all_val.as_array().cloned().unwrap_or_default();
+        let triggers = triggers_val.as_array().cloned().unwrap_or_default();
         let seen: HashSet<String> = all.iter().map(|o| text(o, "order_id")).collect();
         all.extend(
             triggers
