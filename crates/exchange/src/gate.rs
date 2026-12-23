@@ -2,7 +2,7 @@
 
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
-use crate::stream::{Event, OrderEvent, StreamError};
+use crate::stream::{Event, OrderEvent, PositionEvent, StreamError};
 use crate::{
     encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
     WsFrame,
@@ -592,7 +592,43 @@ pub fn gate_events(m: &Value, mults: &Multipliers) -> Vec<Event> {
             })
             .collect(),
         "futures.autoorders" => vec![Event::AlgoChanged],
-        "futures.positions" | "futures.liquidates" | "futures.usertrades" => {
+        "futures.positions" => {
+            let mut out = Vec::new();
+            for p in &rows {
+                let contract = text(p, "contract");
+                if contract.is_empty() {
+                    continue;
+                }
+                let size = num(p, "size");
+                let mode = text(p, "mode");
+                let one_way = !matches!(mode.as_str(), "dual_long" | "dual_short");
+                let dir = match mode.as_str() {
+                    "dual_long" => Some(Dir::Long),
+                    "dual_short" => Some(Dir::Short),
+                    _ if size > 0.0 => Some(Dir::Long),
+                    _ if size < 0.0 => Some(Dir::Short),
+                    _ => None,
+                };
+                let opened = int(p, "open_time");
+                out.push(Event::Position(PositionEvent {
+                    qty: size.abs() * mult(mults, &contract),
+                    inst: contract,
+                    dir,
+                    one_way,
+                    entry: num(p, "entry_price"),
+                    mark: num(p, "mark_price"),
+                    upl: num(p, "unrealised_pnl"),
+                    notional: num(p, "value").abs(),
+                    opened_ms: (opened > 0).then_some(opened * 1000),
+                }));
+            }
+            if out.is_empty() {
+                vec![Event::AccountChanged]
+            } else {
+                out
+            }
+        }
+        "futures.liquidates" | "futures.usertrades" => {
             vec![Event::AccountChanged]
         }
         _ => Vec::new(),
@@ -818,5 +854,47 @@ mod tests {
             vec![Event::AlgoChanged]
         );
         assert!(gate_events(&json!({"channel": "futures.orders", "event": "subscribe", "result": {"status": "success"}}), &m()).is_empty());
+        let pos_msg = json!({"channel": "futures.positions", "event": "update", "result": [{
+            "contract": "ETH_USDT", "mode": "single", "size": -25, "entry_price": "3100",
+            "mark_price": "3050", "unrealised_pnl": "12.5", "value": "762.5", "open_time": 1700000000
+        }]});
+        let Event::Position(gp) = &gate_events(&pos_msg, &m())[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (
+                gp.inst.as_str(),
+                gp.dir,
+                gp.one_way,
+                gp.entry,
+                gp.mark,
+                gp.upl,
+                gp.opened_ms
+            ),
+            (
+                "ETH_USDT",
+                Some(Dir::Short),
+                true,
+                3100.0,
+                3050.0,
+                12.5,
+                Some(1_700_000_000_000)
+            )
+        );
+        assert!((gp.qty - 0.25).abs() < 1e-12);
+        let pos_close = json!({"channel": "futures.positions", "event": "update", "result": [{
+            "contract": "ETH_USDT", "mode": "single", "size": 0
+        }]});
+        let Event::Position(gpc) = &gate_events(&pos_close, &m())[0] else {
+            panic!()
+        };
+        assert_eq!((gpc.dir, gpc.one_way, gpc.qty), (None, true, 0.0));
+        assert_eq!(
+            gate_events(
+                &json!({"channel": "futures.positions", "event": "update", "result": []}),
+                &m()
+            ),
+            vec![Event::AccountChanged]
+        );
     }
 }

@@ -1,8 +1,8 @@
 import { Slot } from "@sealpilot/plugin-client/host";
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
-import { api, errorText, type Account, type AlertRow, type Channel, type LiveStreamMsg, type LiveView, type TripRow } from "./api";
+import { api, errorText, type Account, type AlertRow, type Channel, type LiveStreamMsg, type LiveView, type TripRisk, type TripRow } from "./api";
 import { dateTime, dateTimeSec, holdText, money, pct, tone, price } from "./format";
-import { applyMarksDelta, mergeAlert } from "./liveStream";
+import { adverseDistPct, applyMarksDelta, impliedStopPx, mergeAlert, priceMovePct } from "./liveStream";
 import { useLang, useT } from "./i18n";
 import { IconBell, IconInsight } from "./icons";
 import { rich } from "./rich";
@@ -86,6 +86,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
   const [refreshing, setRefreshing] = useState(false);
   const [round, setRound] = useState(0);
   const [sseLive, setSseLive] = useState(false);
+  const [risks, setRisks] = useState<Record<string, TripRisk>>({});
   const [now, setNow] = useState(() => Date.now());
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [err, setErr] = useState("");
@@ -145,6 +146,7 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           setSseLive(true);
           if (msg.type === "snapshot") {
             setV(msg.view);
+            setRisks(msg.risk ?? {});
             setErr("");
           } else if (msg.type === "marks") {
             setV((prev) => applyMarksDelta(prev, msg.ts, msg.updates));
@@ -255,6 +257,11 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
     );
   if (!v) return <div className="empty">{t("liveWaiting")}</div>;
   const total = Object.values(v.day_pnl).reduce((s, x) => s + x, 0);
+  const totalUpl = v.trips.reduce((s, p) => s + p.upl, 0);
+  const netDay = total + totalUpl;
+  const realizedPct = v.daily_limit > 0 ? Math.min(100, (Math.max(0, -total) / v.daily_limit) * 100) : 0;
+  const projPct = v.daily_limit > 0 && netDay < total ? Math.min(100, (Math.max(0, -netDay) / v.daily_limit) * 100) : 0;
+  const isDemo = import.meta.env.VITE_DEMO === "1";
   return (
     <PullToRefresh
       onRefresh={() => {
@@ -302,17 +309,36 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
           {rich(t("find_live"), { pnl: <b className={`fig ${tone(total)}`}><Flash value={total}>{money(total)}</Flash></b>, limit: <b className="fig">{money(-v.daily_limit)}</b> })}{" "}
           {v.trips.length > 0 ? rich(t("find_live_pos"), { n: <b className="fig">{String(v.trips.length)}</b> }) : t("find_live_flat")}
         </h1>
+        {v.trips.length > 0 && (
+          <p className="live-upl-line">
+            <span>
+              {t("liveUplTotal")}{" "}
+              <b className={`fig ${tone(totalUpl)}`}><Flash value={totalUpl}>{money(totalUpl)}</Flash></b>
+            </span>
+            <span className="muted">·</span>
+            <span>
+              {t("liveNetDay")}{" "}
+              <b className={`fig ${tone(netDay)}`}><Flash value={netDay}>{money(netDay)}</Flash></b>
+            </span>
+          </p>
+        )}
         {v.daily_limit > 0 && (
           <div className="limit-meter" aria-hidden="true">
-            <i style={{ width: `${Math.min(100, (Math.max(0, -total) / v.daily_limit) * 100)}%` }} />
+            {projPct > realizedPct && <i className="limit-meter-proj" style={{ width: `${projPct}%` }} />}
+            <i style={{ width: `${realizedPct}%` }} />
           </div>
         )}
         <p className="finding-sub updated">
           {!offline.offline && (
             <span
-              className={sseLive || import.meta.env.VITE_DEMO === "1" ? "pulse" : "pulse pulse-poll"}
+              className={sseLive || isDemo ? "pulse" : "pulse pulse-poll"}
               aria-hidden="true"
             />
+          )}
+          {!offline.offline && !isDemo && (
+            <span className={sseLive ? "sse-label sse-on" : "sse-label sse-poll"}>
+              {sseLive ? t("liveSseOn") : t("liveSsePoll")}
+            </span>
           )}
           {t("liveUpdated", { t: dateTimeSec(v.ts) })}
           <Refreshing active={refreshing} label={t("ldRefreshing")} />
@@ -323,10 +349,19 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
       <dl className={`facts ${stagger}`}>
         {accounts
           .filter((a) => a.id in v.streams)
-          .map((a) => (
+          .map((a) => {
+            const accTrips = v.trips.filter((p) => p.account === a.id);
+            const accUpl = accTrips.reduce((s, p) => s + p.upl, 0);
+            return (
             <div className="fact" key={a.id}>
               <dt>{a.label}</dt>
               <dd className={tone(v.day_pnl[a.id] ?? 0)}>{v.failed[a.id] ? "—" : <Flash value={v.day_pnl[a.id] ?? 0}>{money(v.day_pnl[a.id] ?? 0)}</Flash>}</dd>
+              {accTrips.length > 0 && !v.failed[a.id] && (
+                <dd className="fact-upl">
+                  {t("liveAccUpl")}{" "}
+                  <span className={tone(accUpl)}><Flash value={accUpl}>{money(accUpl)}</Flash></span>
+                </dd>
+              )}
               {/* From this device's offline copy, the server's stream state is as old as the data: say offline instead. */}
               <dd className={`fact-sub ${v.failed[a.id] ? "error" : offline.offline ? "stream-offline" : v.streams[a.id] || v.polled?.includes(a.id) ? "stream-on" : "stream-off"}`}>
                 {v.failed[a.id]
@@ -342,7 +377,8 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                         : t("streamOff")}
               </dd>
             </div>
-          ))}
+            );
+          })}
       </dl>
 
       <div className="log-sec scroll-x">
@@ -371,11 +407,19 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                 const overCap = p.stop_loss > v.max_loss * 1.05;
                 const pid = posId(p);
                 const hasPlan = planWritten(journal.plans.find((x) => x.account_id === p.account && x.base === p.base && x.dir === p.dir && x.opened_ms === p.opened_ms));
+                const option = isOption(p.inst);
+                const risk = risks[p.key];
+                const stopPx = option ? null : impliedStopPx(p, risk);
+                const stopDist = option ? null : adverseDistPct(p.dir, p.mark, stopPx);
+                const liqDist = option ? null : adverseDistPct(p.dir, p.mark, risk?.liq_px);
+                const move = option ? null : priceMovePct(p.dir, p.entry, p.mark);
+                const liqCls = liqDist != null ? (liqDist < 0.03 ? "risk-danger" : liqDist < 0.08 ? "risk-warn" : "") : "";
+                const stopCls = stopDist != null ? (stopDist < 0.005 ? "risk-danger" : stopDist < 0.015 ? "risk-warn" : "") : "";
                 return (
                   <Fragment key={p.key}>
                   <tr id={`plan-${pid}`}>
                     <td className="nowrap reflow-head">
-                      {isOption(p.inst) ? (
+                      {option ? (
                         // An option's name is long: its tag and account go on a second line so the table keeps its width.
                         <>
                           {p.inst}
@@ -392,10 +436,25 @@ export function Live({ accounts, onSetupAlerts }: { accounts: Account[]; onSetup
                     <td className="reflow-head"><span className={`dir-pill dir-${p.dir}`}>{t(p.dir)}</span></td>
                     <td className="r" data-label={t("size")}>{money(p.notional).replace("+", "")}</td>
                     <td className="r" data-label={t("entry")}>{price(p.entry)}</td>
-                    <td className="r" data-label={t("mark")}><Flash value={p.mark} className="flash-quiet">{price(p.mark)}</Flash></td>
-                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}><Flash value={p.upl}>{money(p.upl)}</Flash></td>
+                    <td className="r" data-label={t("mark")}>
+                      <Flash value={p.mark} className="flash-quiet">{price(p.mark)}</Flash>
+                      {liqDist != null && (
+                        <span className={`pos-sub ${liqCls}`}>{t("distLiq", { v: pct(liqDist) })}</span>
+                      )}
+                    </td>
+                    <td className={`r strong ${tone(p.upl)}`} data-label={t("upl")}>
+                      <Flash value={p.upl}>{money(p.upl)}</Flash>
+                      {move != null && (
+                        <span className={`pos-sub ${tone(move)}`}>{`${move > 0 ? "+" : move < 0 ? "−" : ""}${pct(Math.abs(move))}`}</span>
+                      )}
+                    </td>
                     <td className="r" data-label={t("stopCover")}>{noStop ? <span className="chip warn">{p.stop_frac === 0 ? t("noStopShort") : pct(p.stop_frac)}</span> : pct(p.stop_frac)}</td>
-                    <td className="r" data-label={t("lossAtStop")}>{overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}</td>
+                    <td className="r" data-label={t("lossAtStop")}>
+                      {overCap ? <span className="chip warn">{money(-p.stop_loss)}</span> : p.stop_frac > 0 ? money(-p.stop_loss) : "—"}
+                      {stopDist != null && (
+                        <span className={`pos-sub ${stopCls}`}>{t("distStop", { v: pct(stopDist) })}</span>
+                      )}
+                    </td>
                     <td className="r nowrap" data-label={t("hold")}>{holdText(now - p.opened_ms, lang)}</td>
                     {journal.plansOn && (
                     <td className="nowrap" data-label={t("planCol")}>

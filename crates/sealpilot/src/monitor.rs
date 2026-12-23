@@ -8,7 +8,7 @@ use sealpilot_core::live::{
 };
 use sealpilot_core::{Dir, RuleSettings};
 use sealpilot_exchange::live::AccountView;
-use sealpilot_exchange::stream::{Event, OrderEvent};
+use sealpilot_exchange::stream::{Event, OrderEvent, PositionEvent};
 use sealpilot_kernel::exchange::{
     AdapterError, CloseResult, ExchangeAccount, ExchangeAdapter, MarkPrice, StreamEvent,
 };
@@ -34,13 +34,31 @@ const RESULT_WAIT_MS: i64 = 30 * 60_000;
 /// A position seen within this long of its open time gets a plan prompt.
 const OPEN_PROMPT_MS: i64 = 10 * 60_000;
 
+/// Per-position risk prices sent alongside SSE snapshots (keeps `GET /api/live` JSON unchanged).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TripRisk {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_px: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liq_px: Option<f64>,
+}
+
 /// One streamed message sent over `GET /api/live/stream`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LiveStreamMsg {
-    Snapshot { view: LiveView },
-    Marks { ts: i64, updates: Vec<MarkDelta> },
-    Alert { alert: AlertEvent },
+    Snapshot {
+        view: LiveView,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        risk: BTreeMap<String, TripRisk>,
+    },
+    Marks {
+        ts: i64,
+        updates: Vec<MarkDelta>,
+    },
+    Alert {
+        alert: AlertEvent,
+    },
 }
 
 /// Incremental mark-price update for an open position.
@@ -95,8 +113,10 @@ pub struct Monitor {
     last_views: std::sync::Mutex<HashMap<i64, (i64, AccountView, Option<String>)>>,
     /// `account_id -> exchange` (updated each pass for mark-price routing).
     account_exchanges: std::sync::Mutex<HashMap<i64, String>>,
-    /// `trip.key -> (base_mark, base_upl)` from the last authoritative REST read.
-    trip_anchors: std::sync::Mutex<HashMap<String, (f64, f64)>>,
+    /// `trip.key -> (base_mark, base_upl, base_notional)` from the last authoritative REST read.
+    trip_anchors: std::sync::Mutex<HashMap<String, (f64, f64, f64)>>,
+    /// `trip.key -> TripRisk` (stop trigger closest to mark + liquidation price) for SSE snapshots.
+    trip_risks: std::sync::Mutex<BTreeMap<String, TripRisk>>,
     /// Running public mark-price tasks by exchange name.
     mark_tasks: std::sync::Mutex<HashMap<String, (BTreeSet<String>, tokio::task::JoinHandle<()>)>>,
     /// Exchanges currently covered by an active (supported) mark-price stream.
@@ -122,6 +142,7 @@ impl Default for Monitor {
             last_views: std::sync::Mutex::new(HashMap::new()),
             account_exchanges: std::sync::Mutex::new(HashMap::new()),
             trip_anchors: std::sync::Mutex::new(HashMap::new()),
+            trip_risks: std::sync::Mutex::new(BTreeMap::new()),
             mark_tasks: std::sync::Mutex::new(HashMap::new()),
             mark_active: std::sync::Mutex::new(BTreeSet::new()),
         }
@@ -163,9 +184,14 @@ impl Monitor {
         true
     }
 
+    pub fn current_risks(&self) -> BTreeMap<String, TripRisk> {
+        self.trip_risks.lock().expect("trip_risks lock").clone()
+    }
+
     fn publish_view(&self, view: LiveView) {
+        let risk = self.current_risks();
         *self.view.lock().expect("view lock") = Some(view.clone());
-        let _ = self.live_tx.send(LiveStreamMsg::Snapshot { view });
+        let _ = self.live_tx.send(LiveStreamMsg::Snapshot { view, risk });
     }
 }
 
@@ -173,10 +199,76 @@ fn is_option_inst(inst: &str) -> bool {
     inst.ends_with("-C") || inst.ends_with("-P")
 }
 
+/// True for coin-margined inverse contracts where USD notional stays anchored and USD UPL scales linearly with mark move.
+pub(crate) fn is_inverse_inst(exchange: &str, inst: &str) -> bool {
+    if is_option_inst(inst) {
+        return false;
+    }
+    match exchange {
+        "deribit" => !inst.contains("USDC"),
+        "kraken" => inst.starts_with("PI_") || inst.starts_with("FI_"),
+        _ => false,
+    }
+}
+
+/// Extract the closest loss-side stop trigger and liquidation price for every tracked trip.
+pub(crate) fn compute_trip_risks(
+    snap: &Snapshot,
+    trips: &BTreeMap<String, LiveTrip>,
+) -> BTreeMap<String, TripRisk> {
+    let mut out = BTreeMap::new();
+    let mut liq_by_key: HashMap<String, f64> = HashMap::new();
+    for p in &snap.positions {
+        if let Some(liq) = p.liq_px.filter(|x| x.is_finite() && *x > 0.0) {
+            liq_by_key.insert(pos_key(p.account, &p.inst, p.dir), liq);
+        }
+    }
+    let mut stop_by_key: HashMap<String, f64> = HashMap::new();
+    for s in &snap.stops {
+        if !(s.trigger.is_finite() && s.trigger > 0.0) {
+            continue;
+        }
+        let k = pos_key(s.account, &s.inst, s.dir);
+        let Some(t) = trips.get(&k) else {
+            continue;
+        };
+        let loss_side = match s.dir {
+            Dir::Long => s.trigger < t.entry,
+            Dir::Short => s.trigger > t.entry,
+        };
+        if !loss_side {
+            continue;
+        }
+        stop_by_key
+            .entry(k)
+            .and_modify(|cur| match s.dir {
+                Dir::Long => {
+                    if s.trigger > *cur {
+                        *cur = s.trigger;
+                    }
+                }
+                Dir::Short => {
+                    if s.trigger < *cur {
+                        *cur = s.trigger;
+                    }
+                }
+            })
+            .or_insert(s.trigger);
+    }
+    for key in trips.keys() {
+        let stop_px = stop_by_key.get(key).copied();
+        let liq_px = liq_by_key.get(key).copied();
+        if stop_px.is_some() || liq_px.is_some() {
+            out.insert(key.clone(), TripRisk { stop_px, liq_px });
+        }
+    }
+    out
+}
+
 /// Apply coalesced public mark-price updates to the current `LiveView` using REST-snapshot anchors.
 pub(crate) fn apply_mark_deltas(
     view: &mut LiveView,
-    anchors: &HashMap<String, (f64, f64)>,
+    anchors: &HashMap<String, (f64, f64, f64)>,
     ex_map: &HashMap<i64, String>,
     ticks: &HashMap<(String, String), f64>,
     ts: i64,
@@ -195,10 +287,23 @@ pub(crate) fn apply_mark_deltas(
         if !new_mark.is_finite() || new_mark <= 0.0 || (new_mark - t.mark).abs() <= f64::EPSILON {
             continue;
         }
-        let (base_mark, base_upl) = anchors.get(&t.key).copied().unwrap_or((t.mark, t.upl));
+        let (base_mark, base_upl, base_notional) = anchors
+            .get(&t.key)
+            .copied()
+            .unwrap_or((t.mark, t.upl, t.notional));
         let sign = if t.dir == Dir::Long { 1.0 } else { -1.0 };
-        let new_upl = base_upl + (new_mark - base_mark) * t.qty * sign;
-        let new_notional = t.qty * new_mark;
+        let (new_upl, new_notional) =
+            if is_inverse_inst(ex, &t.inst) && t.entry > 0.0 && base_notional > 0.0 {
+                (
+                    base_upl + sign * (base_notional / t.entry) * (new_mark - base_mark),
+                    base_notional,
+                )
+            } else {
+                (
+                    base_upl + (new_mark - base_mark) * t.qty * sign,
+                    t.qty * new_mark,
+                )
+            };
         t.mark = new_mark;
         t.upl = new_upl;
         t.notional = new_notional;
@@ -213,6 +318,265 @@ pub(crate) fn apply_mark_deltas(
         view.ts = ts;
     }
     updates
+}
+
+/// Impact of an incoming private-stream position push on the live view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PositionImpact {
+    Unchanged,
+    MarkOnly,
+    Structural,
+}
+
+fn pos_key(account: i64, inst: &str, dir: Dir) -> String {
+    format!(
+        "{account}|{inst}|{}",
+        if dir == Dir::Long { "long" } else { "short" }
+    )
+}
+
+fn approx_changed(a: f64, b: f64) -> bool {
+    (a - b).abs() > (a.abs() * 1e-6).max(1e-9)
+}
+
+/// Read-only check used when no viewer is connected so mark-only heartbeats do not trigger REST passes.
+pub(crate) fn is_structural_position_change(
+    monitor: &Monitor,
+    account: i64,
+    p: &PositionEvent,
+) -> bool {
+    let guard = monitor.view.lock().expect("view lock");
+    let Some(v) = guard.as_ref() else {
+        return true;
+    };
+    if p.qty <= 0.0 {
+        return match p.dir {
+            Some(dir) => {
+                let key = pos_key(account, &p.inst, dir);
+                v.trips.iter().any(|t| t.key == key)
+            }
+            None => v.trips.iter().any(|t| t.account == account && t.inst == p.inst),
+        };
+    }
+    let Some(dir) = p.dir else {
+        return false;
+    };
+    let key = pos_key(account, &p.inst, dir);
+    if p.one_way {
+        let opp = if dir == Dir::Long {
+            Dir::Short
+        } else {
+            Dir::Long
+        };
+        let opp_key = pos_key(account, &p.inst, opp);
+        if v.trips.iter().any(|t| t.key == opp_key) {
+            return true;
+        }
+    }
+    match v.trips.iter().find(|t| t.key == key) {
+        None => true,
+        Some(t) => approx_changed(t.qty, p.qty) || (p.entry > 0.0 && approx_changed(t.entry, p.entry)),
+    }
+}
+
+/// Optimistically update `LiveView.trips` from a private-stream position event.
+pub(crate) fn apply_optimistic_position(
+    monitor: &Monitor,
+    account: i64,
+    p: &PositionEvent,
+    now: i64,
+) -> PositionImpact {
+    enum Out {
+        None(PositionImpact),
+        Snapshot(LiveView),
+        Mark(i64, MarkDelta),
+    }
+
+    let out = {
+        let mut guard = monitor.view.lock().expect("view lock");
+        let Some(v) = guard.as_mut() else {
+            return if p.qty > 0.0 || p.dir.is_some() {
+                PositionImpact::Structural
+            } else {
+                PositionImpact::Unchanged
+            };
+        };
+        if p.qty <= 0.0 {
+            let mut removed = Vec::new();
+            v.trips.retain(|t| {
+                let drop = match p.dir {
+                    Some(dir) => t.key == pos_key(account, &p.inst, dir),
+                    None => t.account == account && t.inst == p.inst,
+                };
+                if drop {
+                    removed.push(t.key.clone());
+                }
+                !drop
+            });
+            if removed.is_empty() {
+                Out::None(PositionImpact::Unchanged)
+            } else {
+                let mut anchors = monitor.trip_anchors.lock().expect("anchors lock");
+                let mut risks = monitor.trip_risks.lock().expect("trip_risks lock");
+                for k in removed {
+                    anchors.remove(&k);
+                    risks.remove(&k);
+                }
+                drop(risks);
+                drop(anchors);
+                v.ts = now;
+                Out::Snapshot(v.clone())
+            }
+        } else {
+            let Some(dir) = p.dir else {
+                return PositionImpact::Unchanged;
+            };
+            let key = pos_key(account, &p.inst, dir);
+            let mut flipped = false;
+            if p.one_way {
+                let opp = if dir == Dir::Long {
+                    Dir::Short
+                } else {
+                    Dir::Long
+                };
+                let opp_key = pos_key(account, &p.inst, opp);
+                let before = v.trips.len();
+                v.trips.retain(|t| t.key != opp_key);
+                if v.trips.len() != before {
+                    flipped = true;
+                    monitor
+                        .trip_anchors
+                        .lock()
+                        .expect("anchors lock")
+                        .remove(&opp_key);
+                    monitor
+                        .trip_risks
+                        .lock()
+                        .expect("trip_risks lock")
+                        .remove(&opp_key);
+                }
+            }
+            let sign = if dir == Dir::Long { 1.0 } else { -1.0 };
+            if let Some(t) = v.trips.iter_mut().find(|t| t.key == key) {
+                let mark = if p.mark > 0.0 {
+                    p.mark
+                } else if t.mark > 0.0 {
+                    t.mark
+                } else if p.entry > 0.0 {
+                    (p.entry + p.upl / (p.qty * sign)).max(0.0)
+                } else {
+                    p.entry
+                };
+                let notional = if p.notional > 0.0 {
+                    p.notional
+                } else {
+                    p.qty * mark
+                };
+                let structural = flipped
+                    || approx_changed(t.qty, p.qty)
+                    || (p.entry > 0.0 && approx_changed(t.entry, p.entry));
+                if structural {
+                    t.qty = p.qty;
+                    if p.entry > 0.0 {
+                        t.entry = p.entry;
+                    }
+                    t.mark = mark;
+                    t.upl = p.upl;
+                    t.notional = notional;
+                    t.max_qty = t.max_qty.max(p.qty);
+                    t.max_notional = t.max_notional.max(notional);
+                    monitor
+                        .trip_anchors
+                        .lock()
+                        .expect("anchors lock")
+                        .insert(key, (mark, p.upl, notional));
+                    v.ts = now;
+                    Out::Snapshot(v.clone())
+                } else if (mark - t.mark).abs() > f64::EPSILON || (p.upl - t.upl).abs() > 1e-6 {
+                    t.mark = mark;
+                    t.upl = p.upl;
+                    t.notional = notional;
+                    monitor
+                        .trip_anchors
+                        .lock()
+                        .expect("anchors lock")
+                        .insert(key.clone(), (mark, p.upl, notional));
+                    v.ts = now;
+                    Out::Mark(
+                        now,
+                        MarkDelta {
+                            key,
+                            mark,
+                            upl: p.upl,
+                            notional,
+                        },
+                    )
+                } else {
+                    Out::None(PositionImpact::Unchanged)
+                }
+            } else {
+                let mark = if p.mark > 0.0 {
+                    p.mark
+                } else if p.entry > 0.0 {
+                    (p.entry + p.upl / (p.qty * sign)).max(0.0)
+                } else {
+                    p.entry
+                };
+                let notional = if p.notional > 0.0 {
+                    p.notional
+                } else {
+                    p.qty * mark
+                };
+                let trip = LiveTrip {
+                    key: key.clone(),
+                    account,
+                    inst: p.inst.clone(),
+                    base: sealpilot_core::trips::base_of(&p.inst),
+                    dir,
+                    first_seen: now,
+                    opened_ms: p.opened_ms.unwrap_or(now),
+                    entry: p.entry,
+                    mark,
+                    qty: p.qty,
+                    upl: p.upl,
+                    notional,
+                    last_qty: p.qty,
+                    last_upl: p.upl,
+                    max_qty: p.qty,
+                    max_notional: notional,
+                    stop_frac: 0.0,
+                    stop_loss: 0.0,
+                    closed_ms: None,
+                    first_full_ms: None,
+                    first_stop: None,
+                };
+                v.trips.push(trip);
+                monitor
+                    .trip_anchors
+                    .lock()
+                    .expect("anchors lock")
+                    .insert(key, (mark, p.upl, notional));
+                v.ts = now;
+                Out::Snapshot(v.clone())
+            }
+        }
+    };
+
+    match out {
+        Out::None(impact) => impact,
+        Out::Snapshot(view) => {
+            let risk = monitor.current_risks();
+            let _ = monitor.live_tx.send(LiveStreamMsg::Snapshot { view, risk });
+            PositionImpact::Structural
+        }
+        Out::Mark(ts, delta) => {
+            let _ = monitor.live_tx.send(LiveStreamMsg::Marks {
+                ts,
+                updates: vec![delta],
+            });
+            PositionImpact::MarkOnly
+        }
+    }
 }
 
 /// Optimistically update `LiveView.orders` from a private-stream order event.
@@ -269,9 +633,13 @@ pub(crate) fn apply_optimistic_order(monitor: &Monitor, account: i64, o: &OrderE
         v.ts = now;
         v.clone()
     };
+    let risk = monitor.current_risks();
     let _ = monitor
         .live_tx
-        .send(LiveStreamMsg::Snapshot { view: snapshot });
+        .send(LiveStreamMsg::Snapshot {
+            view: snapshot,
+            risk,
+        });
 }
 
 /// What the Live page shows.
@@ -614,13 +982,29 @@ pub async fn check_pass(
     .await;
     let pass_broken = crate::plug::rules_sink::take(&mut engines);
     sealpilot_core::live::advance(&mut ls, &snap);
-    // Update REST-snapshot anchors for mark-price delta calculation.
+    // Update REST-snapshot anchors and risk prices for mark-price delta calculation & SSE snapshots.
     {
         let mut anchors = state.monitor.trip_anchors.lock().expect("anchors lock");
         anchors.retain(|k, _| ls.trips.contains_key(k));
         for t in ls.trips.values() {
             if fresh_ok.contains(&t.account) || !anchors.contains_key(&t.key) {
-                anchors.insert(t.key.clone(), (t.mark, t.upl));
+                anchors.insert(t.key.clone(), (t.mark, t.upl, t.notional));
+            }
+        }
+        drop(anchors);
+        let fresh_risks = compute_trip_risks(&snap, &ls.trips);
+        let mut risks = state.monitor.trip_risks.lock().expect("trip_risks lock");
+        risks.retain(|k, _| ls.trips.contains_key(k));
+        for (k, t) in &ls.trips {
+            if fresh_ok.contains(&t.account) {
+                match fresh_risks.get(k) {
+                    Some(r) => {
+                        risks.insert(k.clone(), r.clone());
+                    }
+                    None => {
+                        risks.remove(k);
+                    }
+                }
             }
         }
     }
@@ -1013,7 +1397,7 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
     // A balance change from a stream is not passed on: it kicks the next pass (below), which is where the
     // trial's equity floor has always been checked. (`AccountChanged` events come from adding or removing an
     // account.)
-    if !matches!(e, Event::AccountChanged) {
+    if !matches!(e, Event::AccountChanged | Event::Position(_)) {
         crate::plug::rules_sink::account_event(state, account, now, &e).await;
     }
     for b in crate::plug::rules_sink::take(&mut engines) {
@@ -1060,26 +1444,59 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
         }
     }
     send(state, &rules, fresh).await;
-    state
-        .monitor
-        .dirty_accounts
-        .lock()
-        .expect("dirty lock")
-        .insert(account);
-    if matches!(&e, Event::Order(o) if o.status == "filled") || matches!(&e, Event::AccountChanged) {
+    let should_kick = match &e {
+        Event::Position(p) => {
+            let structural = if state.monitor.viewer_count() > 0 {
+                apply_optimistic_position(&state.monitor, account, p, now)
+                    == PositionImpact::Structural
+            } else {
+                is_structural_position_change(&state.monitor, account, p)
+            };
+            if structural {
+                state.monitor.viewers_notify.notify_one();
+                state
+                    .monitor
+                    .realized_dirty
+                    .lock()
+                    .expect("rdirty lock")
+                    .insert(account);
+            }
+            structural
+        }
+        Event::Order(o) => {
+            if o.status == "filled" {
+                state
+                    .monitor
+                    .realized_dirty
+                    .lock()
+                    .expect("rdirty lock")
+                    .insert(account);
+            }
+            if state.monitor.viewer_count() > 0 {
+                apply_optimistic_order(&state.monitor, account, o, now);
+            }
+            true
+        }
+        Event::AccountChanged => {
+            state
+                .monitor
+                .realized_dirty
+                .lock()
+                .expect("rdirty lock")
+                .insert(account);
+            true
+        }
+        _ => true,
+    };
+    if should_kick {
         state
             .monitor
-            .realized_dirty
+            .dirty_accounts
             .lock()
-            .expect("rdirty lock")
+            .expect("dirty lock")
             .insert(account);
+        state.monitor.kick.notify_one();
     }
-    if state.monitor.viewer_count() > 0 {
-        if let Event::Order(o) = &e {
-            apply_optimistic_order(&state.monitor, account, o, now);
-        }
-    }
-    state.monitor.kick.notify_one();
 }
 
 /// Keep one set of streams per account; restart them with backoff when they drop.
@@ -1596,9 +2013,9 @@ mod tests {
     fn mark_deltas_update_long_short_without_drift_and_skip_options() {
         let mut view = sample_view();
         let anchors = HashMap::from([
-            ("1|BTC-USDT-SWAP|long".into(), (100.0, 0.0)),
-            ("2|ETHUSDT|short".into(), (200.0, 15.0)),
-            ("3|BTC-26DEC26-100000-C|long".into(), (5000.0, 0.0)),
+            ("1|BTC-USDT-SWAP|long".into(), (100.0, 0.0, 200.0)),
+            ("2|ETHUSDT|short".into(), (200.0, 15.0, 600.0)),
+            ("3|BTC-26DEC26-100000-C|long".into(), (5000.0, 0.0, 5000.0)),
         ]);
         let ex_map = HashMap::from([
             (1, "okx".into()),
@@ -1687,5 +2104,307 @@ mod tests {
         assert_eq!(m.viewer_count(), 1);
         drop(g2);
         assert_eq!(m.viewer_count(), 0);
+    }
+
+    #[test]
+    fn optimistic_position_open_update_mark_flip_and_close() {
+        let m = Monitor::default();
+        m.publish_view(LiveView {
+            ts: 1_000,
+            day_start: 0,
+            day_pnl: BTreeMap::new(),
+            daily_limit: 100.0,
+            max_loss: 50.0,
+            trips: vec![],
+            orders: vec![],
+            failed: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            polled: vec![],
+        });
+        let mut rx = m.subscribe();
+        let _ = rx.try_recv();
+
+        // 1. Open long without mark (Binance ACCOUNT_UPDATE): derives mark = entry + upl / qty
+        let open = PositionEvent {
+            inst: "SOLUSDT".into(),
+            dir: Some(Dir::Long),
+            one_way: true,
+            qty: 2.0,
+            entry: 100.0,
+            mark: 0.0,
+            upl: 10.0,
+            notional: 0.0,
+            opened_ms: None,
+        };
+        assert_eq!(
+            apply_optimistic_position(&m, 1, &open, 2_000),
+            PositionImpact::Structural
+        );
+        assert!(matches!(rx.try_recv(), Ok(LiveStreamMsg::Snapshot { .. })));
+        {
+            let v = m.view.lock().unwrap();
+            let t = &v.as_ref().unwrap().trips[0];
+            assert_eq!((t.base.as_str(), t.dir, t.qty, t.mark, t.notional), ("SOL", Dir::Long, 2.0, 105.0, 210.0));
+        }
+
+        // 2. Mark-only update: emits Marks delta, not Structural
+        let mark_only = PositionEvent {
+            mark: 108.0,
+            upl: 16.0,
+            ..open.clone()
+        };
+        assert_eq!(
+            apply_optimistic_position(&m, 1, &mark_only, 3_000),
+            PositionImpact::MarkOnly
+        );
+        assert!(matches!(rx.try_recv(), Ok(LiveStreamMsg::Marks { .. })));
+
+        // 3. Size update: Structural + Snapshot
+        let sized = PositionEvent {
+            qty: 3.0,
+            entry: 102.0,
+            mark: 108.0,
+            upl: 18.0,
+            ..open.clone()
+        };
+        assert_eq!(
+            apply_optimistic_position(&m, 1, &sized, 4_000),
+            PositionImpact::Structural
+        );
+        assert!(matches!(rx.try_recv(), Ok(LiveStreamMsg::Snapshot { .. })));
+
+        // 4. One-way flip Long -> Short removes Long and adds Short
+        let flip = PositionEvent {
+            inst: "SOLUSDT".into(),
+            dir: Some(Dir::Short),
+            one_way: true,
+            qty: 1.0,
+            entry: 108.0,
+            mark: 107.0,
+            upl: 1.0,
+            notional: 107.0,
+            opened_ms: Some(5_000),
+        };
+        assert_eq!(
+            apply_optimistic_position(&m, 1, &flip, 5_000),
+            PositionImpact::Structural
+        );
+        assert!(matches!(rx.try_recv(), Ok(LiveStreamMsg::Snapshot { .. })));
+        {
+            let v = m.view.lock().unwrap();
+            let trips = &v.as_ref().unwrap().trips;
+            assert_eq!(trips.len(), 1);
+            assert_eq!(trips[0].dir, Dir::Short);
+        }
+
+        // 5. One-way close (dir: None) removes Short
+        let close = PositionEvent {
+            inst: "SOLUSDT".into(),
+            dir: None,
+            one_way: true,
+            qty: 0.0,
+            entry: 0.0,
+            mark: 0.0,
+            upl: 0.0,
+            notional: 0.0,
+            opened_ms: None,
+        };
+        assert_eq!(
+            apply_optimistic_position(&m, 1, &close, 6_000),
+            PositionImpact::Structural
+        );
+        assert!(matches!(rx.try_recv(), Ok(LiveStreamMsg::Snapshot { .. })));
+        assert!(m.view.lock().unwrap().as_ref().unwrap().trips.is_empty());
+
+        // 6. Redundant zero-size close is Unchanged
+        assert_eq!(
+            apply_optimistic_position(&m, 1, &close, 7_000),
+            PositionImpact::Unchanged
+        );
+    }
+
+    #[test]
+    fn optimistic_position_hedge_close_keeps_other_side() {
+        let m = Monitor::default();
+        m.publish_view(LiveView {
+            ts: 1_000,
+            day_start: 0,
+            day_pnl: BTreeMap::new(),
+            daily_limit: 100.0,
+            max_loss: 50.0,
+            trips: vec![],
+            orders: vec![],
+            failed: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            polled: vec![],
+        });
+        let base_p = PositionEvent {
+            inst: "ETH-USDT-SWAP".into(),
+            dir: Some(Dir::Long),
+            one_way: false,
+            qty: 1.0,
+            entry: 3000.0,
+            mark: 3000.0,
+            upl: 0.0,
+            notional: 3000.0,
+            opened_ms: Some(1_000),
+        };
+        apply_optimistic_position(&m, 1, &base_p, 1_100);
+        apply_optimistic_position(
+            &m,
+            1,
+            &PositionEvent {
+                dir: Some(Dir::Short),
+                ..base_p.clone()
+            },
+            1_200,
+        );
+        assert_eq!(m.view.lock().unwrap().as_ref().unwrap().trips.len(), 2);
+        // Close only Long side
+        assert_eq!(
+            apply_optimistic_position(
+                &m,
+                1,
+                &PositionEvent {
+                    qty: 0.0,
+                    ..base_p
+                },
+                1_300
+            ),
+            PositionImpact::Structural
+        );
+        let v = m.view.lock().unwrap();
+        let trips = &v.as_ref().unwrap().trips;
+        assert_eq!(trips.len(), 1);
+        assert_eq!(trips[0].dir, Dir::Short);
+    }
+
+    #[test]
+    fn inverse_mark_deltas_and_trip_risks() {
+        let mut view = LiveView {
+            ts: 1_000,
+            day_start: 0,
+            day_pnl: BTreeMap::new(),
+            daily_limit: 100.0,
+            max_loss: 50.0,
+            trips: vec![
+                LiveTrip {
+                    key: "1|BTC-PERPETUAL|long".into(),
+                    account: 1,
+                    inst: "BTC-PERPETUAL".into(),
+                    base: "BTC".into(),
+                    dir: Dir::Long,
+                    first_seen: 0,
+                    opened_ms: 0,
+                    entry: 100_000.0,
+                    mark: 100_000.0,
+                    qty: 0.1,
+                    upl: 0.0,
+                    notional: 10_000.0,
+                    last_qty: 0.1,
+                    last_upl: 0.0,
+                    max_qty: 0.1,
+                    max_notional: 10_000.0,
+                    stop_frac: 1.0,
+                    stop_loss: 200.0,
+                    closed_ms: None,
+                    first_full_ms: None,
+                    first_stop: None,
+                },
+                LiveTrip {
+                    key: "2|PI_XBTUSD|short".into(),
+                    account: 2,
+                    inst: "PI_XBTUSD".into(),
+                    base: "BTC".into(),
+                    dir: Dir::Short,
+                    first_seen: 0,
+                    opened_ms: 0,
+                    entry: 100_000.0,
+                    mark: 100_000.0,
+                    qty: 0.05,
+                    upl: 0.0,
+                    notional: 5_000.0,
+                    last_qty: 0.05,
+                    last_upl: 0.0,
+                    max_qty: 0.05,
+                    max_notional: 5_000.0,
+                    stop_frac: 1.0,
+                    stop_loss: 100.0,
+                    closed_ms: None,
+                    first_full_ms: None,
+                    first_stop: None,
+                },
+            ],
+            orders: vec![],
+            failed: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            polled: vec![],
+        };
+        let anchors = HashMap::from([
+            ("1|BTC-PERPETUAL|long".into(), (100_000.0, 0.0, 10_000.0)),
+            ("2|PI_XBTUSD|short".into(), (100_000.0, 0.0, 5_000.0)),
+        ]);
+        let ex_map = HashMap::from([(1, "deribit".into()), (2, "kraken".into())]);
+        let ticks = HashMap::from([
+            (("deribit".into(), "BTC-PERPETUAL".into()), 110_000.0),
+            (("kraken".into(), "PI_XBTUSD".into()), 90_000.0),
+        ]);
+        let deltas = apply_mark_deltas(&mut view, &anchors, &ex_map, &ticks, 2_000);
+        assert_eq!(deltas.len(), 2);
+        // Long $10k from 100k -> 110k: USD UPL = +$1,000, notional stays $10,000
+        assert!((view.trips[0].upl - 1_000.0).abs() < 1e-6);
+        assert_eq!(view.trips[0].notional, 10_000.0);
+        // Short $5k from 100k -> 90k: USD UPL = +$500, notional stays $5,000
+        assert!((view.trips[1].upl - 500.0).abs() < 1e-6);
+        assert_eq!(view.trips[1].notional, 5_000.0);
+
+        let trips_map: BTreeMap<String, LiveTrip> =
+            view.trips.iter().map(|t| (t.key.clone(), t.clone())).collect();
+        let snap = Snapshot {
+            ts: 2_000,
+            positions: vec![sealpilot_core::live::Position {
+                account: 1,
+                inst: "BTC-PERPETUAL".into(),
+                base: "BTC".into(),
+                dir: Dir::Long,
+                qty: 0.1,
+                entry: 100_000.0,
+                mark: 110_000.0,
+                upl: 1_000.0,
+                notional: 10_000.0,
+                opened_ms: None,
+                leverage: Some(10.0),
+                liq_px: Some(91_000.0),
+            }],
+            stops: vec![
+                sealpilot_core::live::Stop {
+                    account: 1,
+                    inst: "BTC-PERPETUAL".into(),
+                    dir: Dir::Long,
+                    trigger: 95_000.0,
+                    frac: 0.5,
+                },
+                sealpilot_core::live::Stop {
+                    account: 1,
+                    inst: "BTC-PERPETUAL".into(),
+                    dir: Dir::Long,
+                    trigger: 98_000.0,
+                    frac: 0.5,
+                },
+                sealpilot_core::live::Stop {
+                    account: 1,
+                    inst: "BTC-PERPETUAL".into(),
+                    dir: Dir::Long,
+                    trigger: 105_000.0, // profit-side, ignored
+                    frac: 0.5,
+                },
+            ],
+            ..Default::default()
+        };
+        let risks = compute_trip_risks(&snap, &trips_map);
+        let r = risks.get("1|BTC-PERPETUAL|long").unwrap();
+        assert_eq!(r.stop_px, Some(98_000.0));
+        assert_eq!(r.liq_px, Some(91_000.0));
+        assert!(!risks.contains_key("2|PI_XBTUSD|short"));
     }
 }

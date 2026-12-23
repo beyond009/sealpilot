@@ -226,7 +226,10 @@ pub async fn live_stream(
     let guard = s.monitor.viewer_enter();
     let rx = s.monitor.subscribe();
     let initial = s.monitor.view.lock().expect("view lock").clone().map(|view| {
-        crate::monitor::LiveStreamMsg::Snapshot { view }
+        crate::monitor::LiveStreamMsg::Snapshot {
+            view,
+            risk: s.monitor.current_risks(),
+        }
     });
     let state = s.clone();
     let stream = futures_util::stream::unfold(
@@ -249,7 +252,10 @@ pub async fn live_stream(
                     Some(Err(BroadcastStreamRecvError::Lagged(_))) => {
                         let snap = state.monitor.view.lock().expect("view lock").clone();
                         if let Some(view) = snap {
-                            let msg = crate::monitor::LiveStreamMsg::Snapshot { view };
+                            let msg = crate::monitor::LiveStreamMsg::Snapshot {
+                                view,
+                                risk: state.monitor.current_risks(),
+                            };
                             let data = serde_json::to_string(&msg).unwrap_or_default();
                             return Some((
                                 Ok(SseEvent::default().data(data)),

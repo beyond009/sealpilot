@@ -243,8 +243,9 @@ export type LiveView = {
 export type AlertRow = { id: number; ts: number; rule: string; text: string; advice?: string | null; msg_key?: string | null; params?: Record<string, unknown> | null };
 
 export type MarkDelta = { key: string; mark: number; upl: number; notional: number };
+export type TripRisk = { stop_px?: number; liq_px?: number };
 export type LiveStreamMsg =
-  | { type: "snapshot"; view: LiveView }
+  | { type: "snapshot"; view: LiveView; risk?: Record<string, TripRisk> }
   | { type: "marks"; ts: number; updates: MarkDelta[] }
   | { type: "alert"; alert: AlertRow };
 

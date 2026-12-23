@@ -546,9 +546,20 @@ fn stream_pushes_from_the_docs() {
         bitget_events(&fixture!("ws_classic_orders_algo")),
         vec![Event::AlgoChanged]
     );
+    let cp = bitget_events(&fixture!("ws_classic_positions"));
+    let Event::Position(cp0) = &cp[0] else {
+        panic!("{cp:?}")
+    };
     assert_eq!(
-        bitget_events(&fixture!("ws_classic_positions")),
-        vec![Event::AccountChanged]
+        (
+            cp0.inst.as_str(),
+            cp0.dir,
+            cp0.one_way,
+            cp0.qty,
+            cp0.entry,
+            cp0.mark
+        ),
+        ("ETHUSDT", Some(Dir::Short), false, 0.1, 1900.0, 2500.0)
     );
     // Unified order push: a filled market buy.
     let e = bitget_events(&fixture!("ws_uta_order"));
@@ -565,9 +576,13 @@ fn stream_pushes_from_the_docs() {
         ),
         ("BTCUSDT", "buy", "filled", 0.001, 83131.5)
     );
+    let up = bitget_events(&fixture!("ws_uta_position"));
+    let Event::Position(up0) = &up[0] else {
+        panic!("{up:?}")
+    };
     assert_eq!(
-        bitget_events(&fixture!("ws_uta_position")),
-        vec![Event::AccountChanged]
+        (up0.inst.as_str(), up0.dir, up0.one_way, up0.qty, up0.mark),
+        ("BTCUSDT", Some(Dir::Long), false, 0.0, 94987.1)
     );
     // A liquidation fill closing a long.
     let liq = json!({"arg": {"instType": "USDT-FUTURES", "channel": "orders"}, "data": [{"instId": "BTCUSDT", "side": "sell",

@@ -12,7 +12,7 @@
 
 use crate::history::{int, num, pause, text};
 use crate::live::{AccountView, CloseResult};
-use crate::stream::{frame_text, Event, OrderEvent, StreamError};
+use crate::stream::{frame_text, Event, OrderEvent, PositionEvent, StreamError};
 use crate::{
     encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
     WsFrame, PASSPHRASE,
@@ -1243,7 +1243,75 @@ pub fn bitget_events(m: &Value) -> Vec<Event> {
             .map(|o| Event::Order(bitget_uta_order_event(o)))
             .collect(),
         "orders-algo" | "strategy-order" => vec![Event::AlgoChanged],
-        "positions" | "position" => vec![Event::AccountChanged],
+        "positions" => {
+            let mut out = Vec::new();
+            for p in data {
+                let inst = text(p, "instId");
+                if inst.is_empty() {
+                    continue;
+                }
+                let one_way = text(p, "posMode") != "hedge_mode";
+                let dir = match text(p, "holdSide").to_ascii_lowercase().as_str() {
+                    "long" => Some(Dir::Long),
+                    "short" => Some(Dir::Short),
+                    _ => None,
+                };
+                let opened = int(p, "cTime");
+                out.push(Event::Position(PositionEvent {
+                    inst,
+                    dir,
+                    one_way,
+                    qty: num(p, "total").abs(),
+                    entry: num(p, "openPriceAvg"),
+                    mark: num(p, "markPrice"),
+                    upl: num(p, "unrealizedPL"),
+                    notional: 0.0,
+                    opened_ms: (opened > 0).then_some(opened),
+                }));
+            }
+            if out.is_empty() {
+                vec![Event::AccountChanged]
+            } else {
+                out
+            }
+        }
+        "position" => {
+            let mut out = Vec::new();
+            for p in data {
+                let inst = text(p, "symbol");
+                if inst.is_empty() {
+                    continue;
+                }
+                let one_way = text(p, "holdMode") != "hedge_mode";
+                let dir = match text(p, "posSide").to_ascii_lowercase().as_str() {
+                    "long" => Some(Dir::Long),
+                    "short" => Some(Dir::Short),
+                    _ => None,
+                };
+                let qty = if text(p, "positionStatus") == "ended" {
+                    0.0
+                } else {
+                    num(p, "size").abs()
+                };
+                let opened = int(p, "createdTime");
+                out.push(Event::Position(PositionEvent {
+                    inst,
+                    dir,
+                    one_way,
+                    qty,
+                    entry: num(p, "avgPrice"),
+                    mark: num(p, "markPrice"),
+                    upl: num(p, "unrealisedPnl"),
+                    notional: 0.0,
+                    opened_ms: (opened > 0).then_some(opened),
+                }));
+            }
+            if out.is_empty() {
+                vec![Event::AccountChanged]
+            } else {
+                out
+            }
+        }
         _ => Vec::new(),
     }
 }

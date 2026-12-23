@@ -2,7 +2,7 @@
 
 use crate::history::{int, num, text};
 use crate::live::{AccountView, CloseResult};
-use crate::stream::{frame_text, Event, OrderEvent, StreamError};
+use crate::stream::{frame_text, Event, OrderEvent, PositionEvent, StreamError};
 use crate::{
     encode_query, Client, ExchangeError, HttpRequest, KeyCheck, KeyProblem, Keys, ProblemCode,
     WsFrame,
@@ -541,7 +541,54 @@ pub fn bybit_events(m: &Value) -> Vec<Event> {
         }
         return out;
     }
-    if topic.starts_with("position") || topic.starts_with("execution") {
+    if topic.starts_with("position") {
+        let mut out = Vec::new();
+        for p in &data {
+            let inst = text(p, "symbol");
+            if inst.is_empty() {
+                continue;
+            }
+            let cat = text(p, "category");
+            if !cat.is_empty() && !cat.eq_ignore_ascii_case("linear") {
+                continue;
+            }
+            let idx = int(p, "positionIdx");
+            let one_way = idx == 0;
+            let side = text(p, "side");
+            let dir = match idx {
+                1 => Some(Dir::Long),
+                2 => Some(Dir::Short),
+                _ if side == "Buy" => Some(Dir::Long),
+                _ if side == "Sell" => Some(Dir::Short),
+                _ => None,
+            };
+            let entry = {
+                let e = num(p, "entryPrice");
+                if e > 0.0 { e } else { num(p, "avgPrice") }
+            };
+            let opened = {
+                let t = int(p, "createdTime");
+                if t > 0 { t } else { int(p, "openTime") }
+            };
+            out.push(Event::Position(PositionEvent {
+                inst,
+                dir,
+                one_way,
+                qty: num(p, "size"),
+                entry,
+                mark: num(p, "markPrice"),
+                upl: num(p, "unrealisedPnl"),
+                notional: num(p, "positionValue"),
+                opened_ms: (opened > 0).then_some(opened),
+            }));
+        }
+        return if out.is_empty() {
+            vec![Event::AccountChanged]
+        } else {
+            out
+        };
+    }
+    if topic.starts_with("execution") {
         return vec![Event::AccountChanged];
     }
     Vec::new()
@@ -725,5 +772,21 @@ mod tests {
             bybit_events(&json!({"topic": "position", "data": []})),
             vec![Event::AccountChanged]
         );
+        assert_eq!(
+            bybit_events(&json!({"topic": "position", "data": [{}]})),
+            vec![Event::AccountChanged]
+        );
+        let pos_msg = json!({"topic": "position", "data": [{
+            "category": "linear", "symbol": "BTCUSDT", "positionIdx": 1, "side": "Buy",
+            "size": "0.5", "entryPrice": "97000", "markPrice": "97500", "unrealisedPnl": "250",
+            "positionValue": "48750", "createdTime": "1700000000000"
+        }]});
+        let Event::Position(p) = &bybit_events(&pos_msg)[0] else { panic!() };
+        assert_eq!((p.inst.as_str(), p.dir, p.one_way, p.qty, p.entry, p.mark, p.upl), ("BTCUSDT", Some(Dir::Long), false, 0.5, 97000.0, 97500.0, 250.0));
+        let pos_close = json!({"topic": "position", "data": [{
+            "category": "linear", "symbol": "BTCUSDT", "positionIdx": 0, "side": "", "size": "0"
+        }]});
+        let Event::Position(pc) = &bybit_events(&pos_close)[0] else { panic!() };
+        assert_eq!((pc.dir, pc.one_way, pc.qty), (None, true, 0.0));
     }
 }

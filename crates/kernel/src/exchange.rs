@@ -166,11 +166,32 @@ pub struct MarkPrice {
     pub mark: f64,
 }
 
+/// A position snapshot/update from an account's private WebSocket stream.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PositionUpdate {
+    pub inst: String,
+    /// `Some(Long|Short)` when known; `None` for a one-way close.
+    pub dir: Option<Dir>,
+    /// True in one-way mode (opening clears opposite side; closing clears matching `(account, inst)`).
+    pub one_way: bool,
+    /// Base-asset quantity; `0.0` means closed.
+    pub qty: f64,
+    pub entry: f64,
+    /// `0.0` if the exchange message omits mark price (e.g. Binance `ACCOUNT_UPDATE`).
+    pub mark: f64,
+    pub upl: f64,
+    /// `0.0` if absent (derived as `qty * mark`).
+    pub notional: f64,
+    pub opened_ms: Option<i64>,
+}
+
 /// One event from an account's private stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
     Order(OrderUpdate),
+    /// A live position changed (open, size/entry update, close, or mark update).
+    Position(PositionUpdate),
     /// A stop or take-profit order changed.
     AlgoChanged,
     /// The exchange warns that a position is near liquidation.

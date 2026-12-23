@@ -17,6 +17,7 @@ pub const BITGET_PUBLIC_WS: &str = "wss://ws.bitget.com/v2/ws/public";
 pub const GATE_PUBLIC_WS: &str = "wss://fx-ws.gateio.ws/v4/ws/usdt";
 pub const DERIBIT_PUBLIC_WS: &str = "wss://www.deribit.com/ws/api/v2";
 pub const KRAKEN_PUBLIC_WS: &str = "wss://futures.kraken.com/ws/v1";
+pub const COINBASE_PUBLIC_WS: &str = "wss://advanced-trade-ws.coinbase.com";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkTick {
@@ -165,6 +166,29 @@ pub fn parse_kraken_mark(v: &Value) -> Vec<MarkTick> {
     valid_tick(text(v, "product_id"), num(v, "markPrice"))
         .into_iter()
         .collect()
+}
+
+/// Coinbase Advanced Trade public `ticker` channel:
+/// `{"channel":"ticker","events":[{"tickers":[{"product_id":"BTC-USD","price":"..."}]}]}`.
+pub fn parse_coinbase_mark(v: &Value) -> Vec<MarkTick> {
+    if text(v, "channel") != "ticker" {
+        return Vec::new();
+    }
+    let Some(events) = v.get("events").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for ev in events {
+        let Some(tickers) = ev.get("tickers").and_then(Value::as_array) else {
+            continue;
+        };
+        for t in tickers {
+            if let Some(tick) = valid_tick(text(t, "product_id"), num(t, "price")) {
+                out.push(tick);
+            }
+        }
+    }
+    out
 }
 
 // ------------------------------------------------------------------ streams
@@ -508,6 +532,51 @@ pub async fn kraken_mark_stream(
     }
 }
 
+pub async fn coinbase_mark_stream(
+    client: &Client,
+    insts: &[String],
+    tx: &mpsc::Sender<MarkTick>,
+) -> Result<(), StreamError> {
+    if insts.is_empty() {
+        return Ok(());
+    }
+    let mut ws = timeout(
+        Duration::from_secs(15),
+        client.transport.ws(COINBASE_PUBLIC_WS),
+    )
+    .await
+    .map_err(|e| StreamError::Connect(e.to_string()))??;
+    let sub = json!({
+        "type": "subscribe",
+        "product_ids": insts,
+        "channel": "ticker"
+    });
+    ws.send(sub.to_string()).await?;
+    loop {
+        match timeout(Duration::from_secs(30), ws.recv()).await {
+            Err(_) => ws.ping(Vec::new()).await?,
+            Ok(None) => return Ok(()),
+            Ok(Some(m)) => match m? {
+                WsFrame::Text(t) => {
+                    let Ok(v) = serde_json::from_str::<Value>(&t) else {
+                        continue;
+                    };
+                    if text(&v, "type") == "error" {
+                        return Err(StreamError::Refused(format!(
+                            "Coinbase mark stream: {}",
+                            text(&v, "message")
+                        )));
+                    }
+                    send_ticks(tx, parse_coinbase_mark(&v)).await?;
+                }
+                WsFrame::Ping(p) => ws.pong(p).await?,
+                WsFrame::Close => return Ok(()),
+                _ => {}
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -697,6 +766,28 @@ mod tests {
             }]
         );
         assert!(parse_kraken_mark(&json!({"feed": "ticker", "product_id": "PF_XBTUSD", "markPrice": 0})).is_empty());
+    }
+
+    #[test]
+    fn parses_coinbase_mark() {
+        let v = json!({
+            "channel": "ticker",
+            "events": [{
+                "type": "update",
+                "tickers": [
+                    {"product_id": "BTC-USD", "price": "98120.5"},
+                    {"product_id": "ETH-USD", "price": "0"}
+                ]
+            }]
+        });
+        assert_eq!(
+            parse_coinbase_mark(&v),
+            vec![MarkTick {
+                inst: "BTC-USD".into(),
+                mark: 98120.5
+            }]
+        );
+        assert!(parse_coinbase_mark(&json!({"channel": "heartbeats"})).is_empty());
     }
 
     #[tokio::test]

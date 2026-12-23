@@ -14,7 +14,7 @@ use std::sync::Arc;
 use sealpilot_core::live::{Alert, LiveState, Message, Snapshot, Tracked};
 use sealpilot_exchange::stream::Event;
 use sealpilot_kernel::events::{AccountEvent, LivePass, RuleBroken};
-use sealpilot_kernel::exchange::{OrderUpdate, StreamEvent};
+use sealpilot_kernel::exchange::{OrderUpdate, PositionUpdate, StreamEvent};
 use sealpilot_kernel::Locale;
 
 use crate::AppState;
@@ -69,6 +69,17 @@ pub fn stream_event(e: &Event) -> StreamEvent {
             pnl: o.pnl,
             liquidation: o.liquidation,
             id: o.id.clone(),
+        }),
+        Event::Position(p) => StreamEvent::Position(PositionUpdate {
+            inst: p.inst.clone(),
+            dir: p.dir.map(super::emit::dir),
+            one_way: p.one_way,
+            qty: p.qty,
+            entry: p.entry,
+            mark: p.mark,
+            upl: p.upl,
+            notional: p.notional,
+            opened_ms: p.opened_ms,
         }),
         Event::AlgoChanged => StreamEvent::AlgoChanged,
         Event::NearLiquidation { inst, mark, liq } => StreamEvent::NearLiquidation {

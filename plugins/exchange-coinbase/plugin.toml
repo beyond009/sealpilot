@@ -8,7 +8,7 @@ default = "on"
 license = "AGPL-3.0-only"
 
 [permissions]
-net = ["api.coinbase.com", "advanced-trade-ws-user.coinbase.com"]
+net = ["api.coinbase.com", "advanced-trade-ws-user.coinbase.com", "advanced-trade-ws.coinbase.com"]
 # The CDP key's EC private key signs each request's JWT inside the vault (ES256); the plugin never reads it.
 secrets = ["sign:exchange"]
 # The key fields of the accounts page's add form.
