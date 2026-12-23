@@ -31,7 +31,7 @@ use sealpilot_exchange::{
 use sealpilot_kernel::exchange::{
     AccountView, AdapterError, Candles, CloseResult, ExOrder, ExPosition, ExStop, ExchangeAccount,
     ExchangeAdapter, HistFill, HistIncome, HistoryBatch, HistoryCursor, KeyCheck, KeyIssue,
-    OrderUpdate, StreamEvent,
+    MarkPrice, OrderUpdate, StreamEvent,
 };
 use sealpilot_kernel::{
     BoxFuture, Ctx, EgressRequest, Manifest, OAuth2Grant, Plugin, Result, SecretPlacement,
@@ -724,6 +724,46 @@ impl ExchangeAdapter for Adapter {
             }
         };
         drop(etx);
+        let _ = fwd.await;
+        r.map_err(stream_err)
+    }
+
+    async fn mark_stream(&self, insts: Vec<String>, tx: mpsc::Sender<MarkPrice>) -> Result<()> {
+        use sealpilot_exchange::mark;
+        if self.mocked || insts.is_empty() {
+            return Err(AdapterError::Unsupported("mark_stream".into()).into());
+        }
+        if matches!(self.exchange, Exchange::Coinbase | Exchange::Tastytrade) {
+            return Err(AdapterError::Unsupported("mark_stream".into()).into());
+        }
+        let (mtx, mut mrx) = mpsc::channel::<mark::MarkTick>(128);
+        let fwd = tokio::spawn(async move {
+            while let Some(t) = mrx.recv().await {
+                if tx
+                    .send(MarkPrice {
+                        inst: t.inst,
+                        mark: t.mark,
+                    })
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let ex = &self.client;
+        let r = match self.exchange {
+            Exchange::Okx => mark::okx_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Binance => mark::binance_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Bybit => mark::bybit_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Hyperliquid => mark::hl_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Bitget => mark::bitget_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Gate => mark::gate_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Deribit => mark::deribit_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Kraken => mark::kraken_mark_stream(ex, &insts, &mtx).await,
+            Exchange::Coinbase | Exchange::Tastytrade => unreachable!(),
+        };
+        drop(mtx);
         let _ = fwd.await;
         r.map_err(stream_err)
     }

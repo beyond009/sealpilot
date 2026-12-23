@@ -1,34 +1,256 @@
-//! Live monitor: reads every account's positions, stops and orders once a minute (sooner when a stream reports
-//! a change), checks the rules and sends alerts to the enabled channels.
+//! Live monitor: watches every account via private WebSocket streams and REST calibration,
+//! checks the rules, sends alerts, and pushes real-time snapshot/mark/alert updates to viewers.
 
 use crate::{now_ms, sync, AppState};
 use anyhow::Result;
 use sealpilot_core::live::{
     day_start, render, Alert, ClosedTrip, LiveState, LiveTrip, Message, Order, Snapshot,
 };
-use sealpilot_core::RuleSettings;
+use sealpilot_core::{Dir, RuleSettings};
 use sealpilot_exchange::live::AccountView;
-use sealpilot_exchange::stream::Event;
-use sealpilot_kernel::exchange::{CloseResult, ExchangeAccount, ExchangeAdapter, StreamEvent};
+use sealpilot_exchange::stream::{Event, OrderEvent};
+use sealpilot_kernel::exchange::{
+    AdapterError, CloseResult, ExchangeAccount, ExchangeAdapter, MarkPrice, StreamEvent,
+};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{broadcast, mpsc, Notify};
 
-const POLL: Duration = Duration::from_secs(60);
-/// After a stream event, wait this long so a burst of fills settles before positions are read again.
-const SETTLE: Duration = Duration::from_secs(3);
+const POLL_IDLE: Duration = Duration::from_secs(60);
+const POLL_ACTIVE_CALIBRATE: Duration = Duration::from_secs(15);
+const POLL_ACTIVE_FALLBACK: Duration = Duration::from_secs(3);
+const FULL_PASS_EVERY: Duration = Duration::from_secs(60);
+const REALIZED_TTL_MS: i64 = 60_000;
+/// Adaptive debounce after a stream event: coalesce bursts quickly without stalling.
+const SETTLE_MIN: Duration = Duration::from_millis(250);
+const SETTLE_MAX: Duration = Duration::from_millis(800);
+/// Coalesce incoming mark-price ticks into smooth SSE frames.
+const MARK_FLUSH_EVERY: Duration = Duration::from_millis(300);
 /// A closed position whose result never shows up is recorded without one after this long.
 const RESULT_WAIT_MS: i64 = 30 * 60_000;
 /// A position seen within this long of its open time gets a plan prompt.
 const OPEN_PROMPT_MS: i64 = 10 * 60_000;
 
-#[derive(Default)]
+/// One streamed message sent over `GET /api/live/stream`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LiveStreamMsg {
+    Snapshot { view: LiveView },
+    Marks { ts: i64, updates: Vec<MarkDelta> },
+    Alert { alert: AlertEvent },
+}
+
+/// Incremental mark-price update for an open position.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MarkDelta {
+    pub key: String,
+    pub mark: f64,
+    pub upl: f64,
+    pub notional: f64,
+}
+
+/// Newly stored alert pushed over the live stream (matches `GET /api/alerts` row shape).
+#[derive(Debug, Clone, Serialize)]
+pub struct AlertEvent {
+    pub id: i64,
+    pub ts: i64,
+    pub rule: String,
+    pub text: String,
+    pub advice: Option<String>,
+    pub msg_key: Option<String>,
+    pub params: Option<serde_json::Value>,
+}
+
+/// Keeps the monitor's viewer count incremented while an SSE client is connected.
+pub struct ViewerGuard {
+    viewers: Arc<AtomicUsize>,
+    notify: Arc<Notify>,
+}
+
+impl Drop for ViewerGuard {
+    fn drop(&mut self) {
+        self.viewers.fetch_sub(1, Ordering::AcqRel);
+        self.notify.notify_one();
+    }
+}
+
 pub struct Monitor {
     kick: Notify,
     pub view: std::sync::Mutex<Option<LiveView>>,
     streams: std::sync::Mutex<HashMap<i64, tokio::task::JoinHandle<()>>>,
+    pub(crate) live_tx: broadcast::Sender<LiveStreamMsg>,
+    viewers: Arc<AtomicUsize>,
+    viewers_notify: Arc<Notify>,
+    dirty_accounts: std::sync::Mutex<BTreeSet<i64>>,
+    realized_dirty: std::sync::Mutex<BTreeSet<i64>>,
+    force_full: AtomicBool,
+    /// `account_id -> (day_start, fetched_at_ms, pnl)`.
+    realized_cache: std::sync::Mutex<HashMap<i64, (i64, i64, f64)>>,
+    /// `account_id -> (day_start, last_view, last_err)`.
+    last_views: std::sync::Mutex<HashMap<i64, (i64, AccountView, Option<String>)>>,
+    /// `account_id -> exchange` (updated each pass for mark-price routing).
+    account_exchanges: std::sync::Mutex<HashMap<i64, String>>,
+    /// `trip.key -> (base_mark, base_upl)` from the last authoritative REST read.
+    trip_anchors: std::sync::Mutex<HashMap<String, (f64, f64)>>,
+    /// Running public mark-price tasks by exchange name.
+    mark_tasks: std::sync::Mutex<HashMap<String, (BTreeSet<String>, tokio::task::JoinHandle<()>)>>,
+    /// Exchanges currently covered by an active (supported) mark-price stream.
+    mark_active: std::sync::Mutex<BTreeSet<String>>,
+}
+
+impl Default for Monitor {
+    fn default() -> Self {
+        let (live_tx, _) = broadcast::channel(256);
+        Self {
+            kick: Notify::new(),
+            view: std::sync::Mutex::new(None),
+            streams: std::sync::Mutex::new(HashMap::new()),
+            live_tx,
+            viewers: Arc::new(AtomicUsize::new(0)),
+            viewers_notify: Arc::new(Notify::new()),
+            dirty_accounts: std::sync::Mutex::new(BTreeSet::new()),
+            realized_dirty: std::sync::Mutex::new(BTreeSet::new()),
+            force_full: AtomicBool::new(false),
+            realized_cache: std::sync::Mutex::new(HashMap::new()),
+            last_views: std::sync::Mutex::new(HashMap::new()),
+            account_exchanges: std::sync::Mutex::new(HashMap::new()),
+            trip_anchors: std::sync::Mutex::new(HashMap::new()),
+            mark_tasks: std::sync::Mutex::new(HashMap::new()),
+            mark_active: std::sync::Mutex::new(BTreeSet::new()),
+        }
+    }
+}
+
+impl Monitor {
+    pub fn subscribe(&self) -> broadcast::Receiver<LiveStreamMsg> {
+        self.live_tx.subscribe()
+    }
+
+    pub fn viewer_count(&self) -> usize {
+        self.viewers.load(Ordering::Acquire)
+    }
+
+    pub fn viewer_enter(&self) -> ViewerGuard {
+        self.viewers.fetch_add(1, Ordering::AcqRel);
+        self.viewers_notify.notify_one();
+        ViewerGuard {
+            viewers: self.viewers.clone(),
+            notify: self.viewers_notify.clone(),
+        }
+    }
+
+    fn publish_view(&self, view: LiveView) {
+        *self.view.lock().expect("view lock") = Some(view.clone());
+        let _ = self.live_tx.send(LiveStreamMsg::Snapshot { view });
+    }
+}
+
+fn is_option_inst(inst: &str) -> bool {
+    inst.ends_with("-C") || inst.ends_with("-P")
+}
+
+/// Apply coalesced public mark-price updates to the current `LiveView` using REST-snapshot anchors.
+pub(crate) fn apply_mark_deltas(
+    view: &mut LiveView,
+    anchors: &HashMap<String, (f64, f64)>,
+    ex_map: &HashMap<i64, String>,
+    ticks: &HashMap<(String, String), f64>,
+    ts: i64,
+) -> Vec<MarkDelta> {
+    let mut updates = Vec::new();
+    for t in &mut view.trips {
+        if is_option_inst(&t.inst) {
+            continue;
+        }
+        let Some(ex) = ex_map.get(&t.account) else {
+            continue;
+        };
+        let Some(&new_mark) = ticks.get(&(ex.clone(), t.inst.clone())) else {
+            continue;
+        };
+        if !new_mark.is_finite() || new_mark <= 0.0 || (new_mark - t.mark).abs() <= f64::EPSILON {
+            continue;
+        }
+        let (base_mark, base_upl) = anchors.get(&t.key).copied().unwrap_or((t.mark, t.upl));
+        let sign = if t.dir == Dir::Long { 1.0 } else { -1.0 };
+        let new_upl = base_upl + (new_mark - base_mark) * t.qty * sign;
+        let new_notional = t.qty * new_mark;
+        t.mark = new_mark;
+        t.upl = new_upl;
+        t.notional = new_notional;
+        updates.push(MarkDelta {
+            key: t.key.clone(),
+            mark: new_mark,
+            upl: new_upl,
+            notional: new_notional,
+        });
+    }
+    if !updates.is_empty() {
+        view.ts = ts;
+    }
+    updates
+}
+
+/// Optimistically update `LiveView.orders` from a private-stream order event.
+pub(crate) fn apply_optimistic_order(monitor: &Monitor, account: i64, o: &OrderEvent, now: i64) {
+    let snapshot = {
+        let mut guard = monitor.view.lock().expect("view lock");
+        let Some(v) = guard.as_mut() else {
+            return;
+        };
+        let changed = match o.status.as_str() {
+            "new" | "partial" => {
+                let remaining = if o.status == "partial" && o.qty > o.filled {
+                    o.qty - o.filled
+                } else {
+                    o.qty
+                };
+                if let Some(existing) = v
+                    .orders
+                    .iter_mut()
+                    .find(|x| x.account == account && x.id == o.id)
+                {
+                    existing.inst = o.inst.clone();
+                    existing.side = o.side.clone();
+                    existing.px = o.px;
+                    existing.qty = remaining;
+                    existing.kind = o.kind.clone();
+                    existing.reduce_only = o.reduce_only;
+                    true
+                } else {
+                    v.orders.push(Order {
+                        account,
+                        inst: o.inst.clone(),
+                        side: o.side.clone(),
+                        dir: None,
+                        px: o.px,
+                        qty: remaining,
+                        kind: o.kind.clone(),
+                        reduce_only: o.reduce_only,
+                        id: o.id.clone(),
+                    });
+                    true
+                }
+            }
+            "filled" | "canceled" => {
+                let before = v.orders.len();
+                v.orders.retain(|x| !(x.account == account && x.id == o.id));
+                v.orders.len() != before
+            }
+            _ => false,
+        };
+        if !changed {
+            return;
+        }
+        v.ts = now;
+        v.clone()
+    };
+    let _ = monitor
+        .live_tx
+        .send(LiveStreamMsg::Snapshot { view: snapshot });
 }
 
 /// What the Live page shows.
@@ -107,20 +329,26 @@ async fn save_state(state: &AppState, s: &LiveState) -> Result<()> {
     Ok(())
 }
 
-async fn read_account(
+async fn read_account_view(state: &AppState, a: &Acc) -> Result<AccountView, String> {
+    let ad = adapter(state, a)?;
+    let r = async {
+        let v = ad.view(&a.ex).await?;
+        anyhow::Ok(crate::plug::emit::core_view(&v)?)
+    }
+    .await;
+    r.map_err(|e| format!("{e:#}"))
+}
+
+async fn read_account_realized(
     state: &AppState,
     a: &Acc,
     day: i64,
     now: i64,
-) -> Result<(AccountView, f64), String> {
+) -> Result<f64, String> {
     let ad = adapter(state, a)?;
-    let r = async {
-        let v = ad.view(&a.ex).await?;
-        let pnl = ad.realized_since(&a.ex, day, now).await?;
-        anyhow::Ok((crate::plug::emit::core_view(&v)?, pnl))
-    }
-    .await;
-    r.map_err(|e| format!("{e:#}"))
+    ad.realized_since(&a.ex, day, now)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 async fn close_result(state: &AppState, a: &Acc, t: &LiveTrip) -> Option<CloseResult> {
@@ -143,35 +371,195 @@ async fn close_result(state: &AppState, a: &Acc, t: &LiveTrip) -> Option<CloseRe
     })
 }
 
-/// One pass: read all accounts, check the rules, send alerts.
+fn build_live_view(
+    state: &AppState,
+    accs: &[Acc],
+    now: i64,
+    day: i64,
+    snap: &Snapshot,
+    rules: &RuleSettings,
+    ls: &LiveState,
+    failed: &BTreeMap<i64, String>,
+) -> LiveView {
+    let streams = {
+        let s = state.monitor.streams.lock().expect("streams lock");
+        accs.iter()
+            .map(|a| (a.id, s.get(&a.id).is_some_and(|h| !h.is_finished())))
+            .collect()
+    };
+    let polled = accs
+        .iter()
+        .filter(|a| adapter(state, a).is_ok_and(|ad| ad.streams(&a.ex) == 0))
+        .map(|a| a.id)
+        .collect();
+    LiveView {
+        ts: now,
+        day_start: day,
+        day_pnl: snap.day_pnl.clone(),
+        daily_limit: rules.daily_loss_limit_usd,
+        max_loss: rules.max_loss_usd,
+        trips: ls.trips.values().cloned().collect(),
+        orders: snap.orders.clone(),
+        failed: failed.clone(),
+        streams,
+        polled,
+    }
+}
+
+/// One full deterministic pass: read all accounts and realized PnL, check the rules, send alerts.
 pub async fn check(state: &Arc<AppState>) -> Result<()> {
+    check_pass(state, None, true).await
+}
+
+/// One monitor pass. When `only_accounts` is `Some(set)`, only those accounts (and any uncached
+/// account for the current day) re-fetch `ad.view()`; untouched accounts reuse `last_views`.
+/// `ad.realized_since()` runs when `refresh_realized` is true, the account is in `realized_dirty`,
+/// or the cached value is missing / from a previous day / older than `REALIZED_TTL_MS`.
+pub async fn check_pass(
+    state: &Arc<AppState>,
+    only_accounts: Option<BTreeSet<i64>>,
+    refresh_realized: bool,
+) -> Result<()> {
     let rules = crate::api::load_rules(state)
         .await
         .map_err(|_| anyhow::anyhow!("cannot read the rules"))?;
     let accs = accounts(state).await?;
     let names: BTreeMap<i64, String> = accs.iter().map(|a| (a.id, a.label.clone())).collect();
+    {
+        let mut ex_map = state
+            .monitor
+            .account_exchanges
+            .lock()
+            .expect("exchanges lock");
+        ex_map.clear();
+        for a in &accs {
+            ex_map.insert(a.id, a.ex.exchange.clone());
+        }
+    }
     state.plug.labels.refresh(&state.db).await;
     let now = now_ms();
     let day = day_start(now, rules.tz_offset_min);
-    let reads =
-        futures_util::future::join_all(accs.iter().map(|a| read_account(state, a, day, now))).await;
+    let rdirty = std::mem::take(&mut *state.monitor.realized_dirty.lock().expect("rdirty lock"));
+    let plan: Vec<(bool, bool)> = {
+        let lv = state.monitor.last_views.lock().expect("last_views lock");
+        let rc = state
+            .monitor
+            .realized_cache
+            .lock()
+            .expect("realized_cache lock");
+        accs.iter()
+            .map(|a| {
+                let need_view = match &only_accounts {
+                    None => true,
+                    Some(set) => {
+                        set.contains(&a.id) || lv.get(&a.id).is_none_or(|(d, _, _)| *d != day)
+                    }
+                };
+                let need_realized = refresh_realized
+                    || rdirty.contains(&a.id)
+                    || rc
+                        .get(&a.id)
+                        .is_none_or(|(d, at, _)| *d != day || now - *at >= REALIZED_TTL_MS);
+                (need_view, need_realized)
+            })
+            .collect()
+    };
+    let reads = futures_util::future::join_all(accs.iter().zip(&plan).map(
+        |(a, &(need_view, need_realized))| async move {
+            let v_res = if need_view {
+                Some(read_account_view(state, a).await)
+            } else {
+                None
+            };
+            let p_res = if need_realized {
+                Some(read_account_realized(state, a, day, now).await)
+            } else {
+                None
+            };
+            (v_res, p_res)
+        },
+    ))
+    .await;
     let mut snap = Snapshot {
         ts: now,
         ..Default::default()
     };
     let mut failed = BTreeMap::new();
-    for (a, r) in accs.iter().zip(reads) {
-        match r {
-            Ok((v, pnl)) => {
-                snap.positions.extend(v.positions);
-                snap.stops.extend(v.stops);
-                snap.orders.extend(v.orders);
-                snap.day_pnl.insert(a.id, pnl);
-            }
-            Err(e) => {
-                tracing::warn!("reading account {} failed: {e}", a.id);
-                snap.failed.insert(a.id);
-                failed.insert(a.id, e);
+    let mut fresh_ok = BTreeSet::new();
+    let mut read_ok_for_ops = Vec::new();
+    {
+        let mut lv = state.monitor.last_views.lock().expect("last_views lock");
+        let mut rc = state
+            .monitor
+            .realized_cache
+            .lock()
+            .expect("realized_cache lock");
+        lv.retain(|id, _| names.contains_key(id));
+        rc.retain(|id, _| names.contains_key(id));
+        for ((a, &(need_view, _)), (v_res, p_res)) in accs.iter().zip(&plan).zip(reads) {
+            let mut view_err: Option<String> = None;
+            let cached_view = match v_res {
+                Some(Ok(v)) => {
+                    lv.insert(a.id, (day, v, None));
+                    fresh_ok.insert(a.id);
+                    lv.get(&a.id)
+                }
+                Some(Err(e)) => {
+                    tracing::warn!("reading account {} failed: {e}", a.id);
+                    view_err = Some(e.clone());
+                    lv.insert(a.id, (day, AccountView::default(), Some(e)));
+                    None
+                }
+                None => {
+                    if let Some((_, _, Some(e))) = lv.get(&a.id) {
+                        view_err = Some(e.clone());
+                        None
+                    } else {
+                        lv.get(&a.id)
+                    }
+                }
+            };
+            let pnl_res = match p_res {
+                Some(Ok(p)) => {
+                    rc.insert(a.id, (day, now, p));
+                    Ok(p)
+                }
+                Some(Err(e)) => {
+                    tracing::warn!("reading account {} failed: {e}", a.id);
+                    Err(e)
+                }
+                None => rc
+                    .get(&a.id)
+                    .filter(|(d, _, _)| *d == day)
+                    .map(|(_, _, p)| *p)
+                    .ok_or_else(|| "realized pnl unavailable".to_string()),
+            };
+            match (view_err, cached_view, pnl_res) {
+                (None, Some((_, v, None)), Ok(pnl)) => {
+                    snap.positions.extend(v.positions.iter().cloned());
+                    snap.stops.extend(v.stops.iter().cloned());
+                    snap.orders.extend(v.orders.iter().cloned());
+                    snap.day_pnl.insert(a.id, pnl);
+                    if need_view {
+                        read_ok_for_ops.push(a.id);
+                    }
+                }
+                (Some(e), _, _) => {
+                    snap.failed.insert(a.id);
+                    failed.insert(a.id, e);
+                }
+                (None, _, Err(e)) => {
+                    snap.failed.insert(a.id);
+                    failed.insert(a.id, e);
+                }
+                (None, Some((_, _, Some(e))), Ok(_)) => {
+                    snap.failed.insert(a.id);
+                    failed.insert(a.id, e.clone());
+                }
+                (None, None, Ok(_)) => {
+                    snap.failed.insert(a.id);
+                    failed.insert(a.id, "view unavailable".into());
+                }
             }
         }
     }
@@ -191,6 +579,12 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     let collecting = crate::plug::rules_sink::Collecting::start();
     let mut engines = state.kernel.subscribe();
     let tracked = sealpilot_core::live::track(&mut ls, &snap);
+    if !tracked.closed.is_empty() {
+        let mut rd = state.monitor.realized_dirty.lock().expect("rdirty lock");
+        for t in &tracked.closed {
+            rd.insert(t.account);
+        }
+    }
     crate::plug::rules_sink::live_pass(
         state,
         crate::plug::rules_sink::pass_of(&snap, &ls, &tracked, day),
@@ -198,6 +592,19 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     .await;
     let pass_broken = crate::plug::rules_sink::take(&mut engines);
     sealpilot_core::live::advance(&mut ls, &snap);
+    // Update REST-snapshot anchors for mark-price delta calculation.
+    {
+        let mut anchors = state.monitor.trip_anchors.lock().expect("anchors lock");
+        anchors.retain(|k, _| ls.trips.contains_key(k));
+        for t in ls.trips.values() {
+            if fresh_ok.contains(&t.account) || !anchors.contains_key(&t.key) {
+                anchors.insert(t.key.clone(), (t.mark, t.upl));
+            }
+        }
+    }
+    // Publish the live view right away so slow close_result / history sync never delays the panel.
+    let early_view = build_live_view(state, &accs, now, day, &snap, &rules, &ls, &failed);
+    state.monitor.publish_view(early_view);
     let closed = tracked.closed;
     if prev_day != 0 && ls.day != prev_day {
         crate::plug::emit::day_closed(
@@ -289,35 +696,17 @@ pub async fn check(state: &Arc<AppState>) -> Result<()> {
     save_state(state, &ls).await?;
     // The watchdog's record: the pass completed, and these accounts were read in it.
     let all: Vec<i64> = accs.iter().map(|a| a.id).collect();
-    let read: Vec<i64> = all
-        .iter()
-        .copied()
-        .filter(|id| !failed.contains_key(id))
-        .collect();
-    state.ops.pass_done(now, &all, &read);
-    let streams = {
-        let s = state.monitor.streams.lock().expect("streams lock");
-        accs.iter()
-            .map(|a| (a.id, s.get(&a.id).is_some_and(|h| !h.is_finished())))
+    let read: Vec<i64> = if only_accounts.is_none() {
+        all.iter()
+            .copied()
+            .filter(|id| !failed.contains_key(id))
             .collect()
+    } else {
+        read_ok_for_ops
     };
-    let polled = accs
-        .iter()
-        .filter(|a| adapter(state, a).is_ok_and(|ad| ad.streams(&a.ex) == 0))
-        .map(|a| a.id)
-        .collect();
-    *state.monitor.view.lock().expect("view lock") = Some(LiveView {
-        ts: now,
-        day_start: day,
-        day_pnl: snap.day_pnl.clone(),
-        daily_limit: rules.daily_loss_limit_usd,
-        max_loss: rules.max_loss_usd,
-        trips: ls.trips.values().cloned().collect(),
-        orders: snap.orders.clone(),
-        failed,
-        streams,
-        polled,
-    });
+    state.ops.pass_done(now, &all, &read);
+    let final_view = build_live_view(state, &accs, now, day, &snap, &rules, &ls, &failed);
+    state.monitor.publish_view(final_view);
     // The engines' alerts in the order the monitor always sent them: the pass's rules, the closes, the owner's
     // own rules, then the trial's equity floor (sealpilot.trial, on `live.pass@1`).
     let close_broken = crate::plug::rules_sink::take(&mut engines);
@@ -391,8 +780,20 @@ pub async fn send(state: &Arc<AppState>, rules: &RuleSettings, alerts: Vec<Alert
                 .execute(&state.db)
                 .await
                 .map(|r| r.last_insert_rowid());
-        if let Err(e) = id {
-            tracing::warn!("alert not stored: {e}");
+        match id {
+            Ok(row_id) => {
+                let alert = AlertEvent {
+                    id: row_id,
+                    ts: a.ts,
+                    rule: a.rule.clone(),
+                    text: text.clone(),
+                    advice: None,
+                    msg_key: Some(a.message.key().to_string()),
+                    params: Some(a.message.params()),
+                };
+                let _ = state.monitor.live_tx.send(LiveStreamMsg::Alert { alert });
+            }
+            Err(e) => tracing::warn!("alert not stored: {e}"),
         }
         crate::alert_sink::deliver(state, "SealPilot", &text).await;
     }
@@ -611,6 +1012,25 @@ async fn on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
         }
     }
     send(state, &rules, fresh).await;
+    state
+        .monitor
+        .dirty_accounts
+        .lock()
+        .expect("dirty lock")
+        .insert(account);
+    if matches!(&e, Event::Order(o) if o.status == "filled") || matches!(&e, Event::AccountChanged) {
+        state
+            .monitor
+            .realized_dirty
+            .lock()
+            .expect("rdirty lock")
+            .insert(account);
+    }
+    if state.monitor.viewer_count() > 0 {
+        if let Event::Order(o) = &e {
+            apply_optimistic_order(&state.monitor, account, o, now);
+        }
+    }
     state.monitor.kick.notify_one();
 }
 
@@ -719,6 +1139,148 @@ fn ensure_streams(state: &Arc<AppState>, accs: &[Acc], tx: &mpsc::Sender<(i64, S
     }
 }
 
+/// Keep public mark-price streams aligned with open positions while at least one viewer is online.
+fn reconcile_mark_streams(
+    state: &Arc<AppState>,
+    accs: &[Acc],
+    mark_tx: &mpsc::Sender<(String, MarkPrice)>,
+) {
+    let mut tasks = state.monitor.mark_tasks.lock().expect("mark_tasks lock");
+    let mut active = state.monitor.mark_active.lock().expect("mark_active lock");
+    if state.monitor.viewer_count() == 0 {
+        for (_, (_, h)) in tasks.drain() {
+            h.abort();
+        }
+        active.clear();
+        return;
+    }
+    let ex_by_acc: HashMap<i64, String> = accs
+        .iter()
+        .map(|a| (a.id, a.ex.exchange.clone()))
+        .collect();
+    let mut wanted: HashMap<String, BTreeSet<String>> = HashMap::new();
+    if let Some(v) = state.monitor.view.lock().expect("view lock").as_ref() {
+        for t in &v.trips {
+            if is_option_inst(&t.inst) {
+                continue;
+            }
+            if let Some(ex) = ex_by_acc.get(&t.account) {
+                wanted.entry(ex.clone()).or_default().insert(t.inst.clone());
+            }
+        }
+    }
+    tasks.retain(|ex, (insts, h)| {
+        let keep = wanted.get(ex) == Some(insts) && !h.is_finished();
+        if !keep {
+            h.abort();
+            active.remove(ex);
+        }
+        keep
+    });
+    active.retain(|ex| tasks.contains_key(ex));
+    for (ex, insts) in wanted {
+        if tasks.contains_key(&ex) {
+            continue;
+        }
+        let Some(ad) = crate::api::adapter(state, &ex) else {
+            continue;
+        };
+        let st = state.clone();
+        let mtx = mark_tx.clone();
+        let ex_name = ex.clone();
+        let inst_list: Vec<String> = insts.iter().cloned().collect();
+        active.insert(ex.clone());
+        let handle = tokio::spawn(async move {
+            let mut backoff = 1u64;
+            loop {
+                let (etx, mut erx) = mpsc::channel::<MarkPrice>(128);
+                let fwd = {
+                    let mtx = mtx.clone();
+                    let ex_name = ex_name.clone();
+                    tokio::spawn(async move {
+                        while let Some(mp) = erx.recv().await {
+                            if mtx.send((ex_name.clone(), mp)).await.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                };
+                let started = std::time::Instant::now();
+                let r = ad.mark_stream(inst_list.clone(), etx).await;
+                let _ = fwd.await;
+                match r {
+                    Ok(()) => {
+                        if started.elapsed() > Duration::from_secs(60) {
+                            backoff = 1;
+                        }
+                    }
+                    Err(e) if e.downcast_ref::<AdapterError>() == Some(&AdapterError::Unsupported("mark_stream".into())) => {
+                        st.monitor
+                            .mark_active
+                            .lock()
+                            .expect("mark_active lock")
+                            .remove(&ex_name);
+                        return;
+                    }
+                    Err(e) => {
+                        if started.elapsed() > Duration::from_secs(60) {
+                            backoff = 1;
+                        }
+                        tracing::warn!("mark stream {ex_name}: {e:#}; reconnecting in {backoff} s");
+                    }
+                }
+                if st.monitor.viewer_count() == 0 {
+                    st.monitor
+                        .mark_active
+                        .lock()
+                        .expect("mark_active lock")
+                        .remove(&ex_name);
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(backoff)).await;
+                backoff = (backoff * 2).min(30);
+            }
+        });
+        tasks.insert(ex, (insts, handle));
+    }
+}
+
+fn next_poll_interval(state: &AppState, accs: &[Acc]) -> Duration {
+    if state.monitor.viewer_count() == 0 {
+        return POLL_IDLE;
+    }
+    let has_polled = accs
+        .iter()
+        .any(|a| adapter(state, a).is_ok_and(|ad| ad.streams(&a.ex) == 0));
+    if has_polled {
+        return POLL_ACTIVE_FALLBACK;
+    }
+    let active = state.monitor.mark_active.lock().expect("mark_active lock");
+    let ex_by_acc: HashMap<i64, &str> = accs
+        .iter()
+        .map(|a| (a.id, a.ex.exchange.as_str()))
+        .collect();
+    let uncovered = state
+        .monitor
+        .view
+        .lock()
+        .expect("view lock")
+        .as_ref()
+        .is_some_and(|v| {
+            v.trips.iter().any(|t| {
+                !is_option_inst(&t.inst)
+                    && ex_by_acc
+                        .get(&t.account)
+                        .is_some_and(|ex| !active.contains(*ex))
+            })
+        });
+    if uncovered {
+        POLL_ACTIVE_FALLBACK
+    } else {
+        POLL_ACTIVE_CALIBRATE
+    }
+}
+
 pub async fn run(state: Arc<AppState>) {
     let (tx, mut rx) = mpsc::channel::<(i64, String, Event)>(256);
     {
@@ -729,26 +1291,134 @@ pub async fn run(state: Arc<AppState>) {
             }
         });
     }
+    let (mark_tx, mut mark_rx) = mpsc::channel::<(String, MarkPrice)>(512);
+    {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let mut pending: HashMap<(String, String), f64> = HashMap::new();
+            let mut tick = tokio::time::interval(MARK_FLUSH_EVERY);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    maybe = mark_rx.recv() => {
+                        match maybe {
+                            Some((ex, mp)) => {
+                                if mp.mark.is_finite() && mp.mark > 0.0 {
+                                    pending.insert((ex, mp.inst), mp.mark);
+                                }
+                            }
+                            None => break,
+                        }
+                    }
+                    _ = tick.tick() => {
+                        if pending.is_empty() {
+                            continue;
+                        }
+                        let batch = std::mem::take(&mut pending);
+                        let ts = now_ms();
+                        let anchors = state.monitor.trip_anchors.lock().expect("anchors lock").clone();
+                        let ex_map = state.monitor.account_exchanges.lock().expect("exchanges lock").clone();
+                        let updates = {
+                            let mut guard = state.monitor.view.lock().expect("view lock");
+                            match guard.as_mut() {
+                                Some(v) => apply_mark_deltas(v, &anchors, &ex_map, &batch, ts),
+                                None => Vec::new(),
+                            }
+                        };
+                        if !updates.is_empty() {
+                            let _ = state.monitor.live_tx.send(LiveStreamMsg::Marks { ts, updates });
+                        }
+                    }
+                }
+            }
+        });
+    }
+    let mut last_full = std::time::Instant::now() - FULL_PASS_EVERY;
+    let mut prev_viewers = state.monitor.viewer_count();
+    let mut next_only: Option<BTreeSet<i64>> = None;
+    let mut next_realized = true;
     loop {
-        match accounts(&state).await {
-            Ok(accs) => ensure_streams(&state, &accs, &tx),
-            Err(e) => tracing::warn!("monitor cannot read accounts: {e:#}"),
-        }
-        if let Err(e) = check(&state).await {
+        let accs = match accounts(&state).await {
+            Ok(accs) => {
+                ensure_streams(&state, &accs, &tx);
+                accs
+            }
+            Err(e) => {
+                tracing::warn!("monitor cannot read accounts: {e:#}");
+                Vec::new()
+            }
+        };
+        if let Err(e) = check_pass(&state, next_only.take(), next_realized).await {
             tracing::warn!("monitor check failed: {e:#}");
+        } else if next_realized {
+            last_full = std::time::Instant::now();
         }
+        reconcile_mark_streams(&state, &accs, &mark_tx);
         if let Err(e) = maybe_report(&state).await {
             tracing::warn!("daily report failed: {e:#}");
         }
-        tokio::select! {
-            _ = tokio::time::sleep(POLL) => {}
-            _ = state.monitor.kick.notified() => tokio::time::sleep(SETTLE).await,
+        let poll = next_poll_interval(&state, &accs);
+        let sleep = tokio::time::sleep(poll);
+        tokio::pin!(sleep);
+        loop {
+            tokio::select! {
+                _ = &mut sleep => {
+                    let full = last_full.elapsed() >= FULL_PASS_EVERY;
+                    next_only = None;
+                    next_realized = full;
+                    break;
+                }
+                _ = state.monitor.viewers_notify.notified() => {
+                    let cur = state.monitor.viewer_count();
+                    reconcile_mark_streams(&state, &accs, &mark_tx);
+                    let woke = prev_viewers == 0 && cur > 0;
+                    prev_viewers = cur;
+                    if woke {
+                        let stale = state
+                            .monitor
+                            .view
+                            .lock()
+                            .expect("view lock")
+                            .as_ref()
+                            .is_none_or(|v| now_ms() - v.ts > 3_000);
+                        if stale {
+                            next_only = None;
+                            next_realized = false;
+                            break;
+                        }
+                    }
+                }
+                _ = state.monitor.kick.notified() => {
+                    let deadline = tokio::time::Instant::now() + SETTLE_MAX;
+                    loop {
+                        let wait = SETTLE_MIN.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+                        if wait.is_zero() {
+                            break;
+                        }
+                        tokio::select! {
+                            _ = tokio::time::sleep(wait) => break,
+                            _ = state.monitor.kick.notified() => {}
+                        }
+                    }
+                    let full = state.monitor.force_full.swap(false, Ordering::AcqRel);
+                    let dirty = std::mem::take(&mut *state.monitor.dirty_accounts.lock().expect("dirty lock"));
+                    if full || dirty.is_empty() {
+                        next_only = None;
+                        next_realized = true;
+                    } else {
+                        next_only = Some(dirty);
+                        next_realized = false;
+                    }
+                    break;
+                }
+            }
         }
     }
 }
 
-/// Run a check soon (after accounts or rules change).
+/// Run a full check soon (after accounts or rules change).
 pub fn kick(state: &AppState) {
+    state.monitor.force_full.store(true, Ordering::Release);
     state.monitor.kick.notify_one();
 }
 
@@ -756,4 +1426,191 @@ pub fn kick(state: &AppState) {
 #[cfg(test)]
 pub(crate) async fn golden_on_event(state: &Arc<AppState>, account: i64, label: &str, e: Event) {
     on_event(state, account, label, e).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_view() -> LiveView {
+        LiveView {
+            ts: 1_000,
+            day_start: 0,
+            day_pnl: BTreeMap::from([(1, 10.0)]),
+            daily_limit: 100.0,
+            max_loss: 50.0,
+            trips: vec![
+                LiveTrip {
+                    key: "1|BTC-USDT-SWAP|long".into(),
+                    account: 1,
+                    inst: "BTC-USDT-SWAP".into(),
+                    base: "BTC".into(),
+                    dir: Dir::Long,
+                    first_seen: 0,
+                    opened_ms: 0,
+                    entry: 100.0,
+                    mark: 100.0,
+                    qty: 2.0,
+                    upl: 0.0,
+                    notional: 200.0,
+                    last_qty: 2.0,
+                    last_upl: 0.0,
+                    max_qty: 2.0,
+                    max_notional: 200.0,
+                    stop_frac: 1.0,
+                    stop_loss: 10.0,
+                    closed_ms: None,
+                    first_full_ms: None,
+                    first_stop: None,
+                },
+                LiveTrip {
+                    key: "2|ETHUSDT|short".into(),
+                    account: 2,
+                    inst: "ETHUSDT".into(),
+                    base: "ETH".into(),
+                    dir: Dir::Short,
+                    first_seen: 0,
+                    opened_ms: 0,
+                    entry: 200.0,
+                    mark: 200.0,
+                    qty: 3.0,
+                    upl: 15.0,
+                    notional: 600.0,
+                    last_qty: 3.0,
+                    last_upl: 15.0,
+                    max_qty: 3.0,
+                    max_notional: 600.0,
+                    stop_frac: 1.0,
+                    stop_loss: 20.0,
+                    closed_ms: None,
+                    first_full_ms: None,
+                    first_stop: None,
+                },
+                LiveTrip {
+                    key: "3|BTC-26DEC26-100000-C|long".into(),
+                    account: 3,
+                    inst: "BTC-26DEC26-100000-C".into(),
+                    base: "BTC".into(),
+                    dir: Dir::Long,
+                    first_seen: 0,
+                    opened_ms: 0,
+                    entry: 5000.0,
+                    mark: 5000.0,
+                    qty: 1.0,
+                    upl: 0.0,
+                    notional: 5000.0,
+                    last_qty: 1.0,
+                    last_upl: 0.0,
+                    max_qty: 1.0,
+                    max_notional: 5000.0,
+                    stop_frac: 0.0,
+                    stop_loss: 0.0,
+                    closed_ms: None,
+                    first_full_ms: None,
+                    first_stop: None,
+                },
+            ],
+            orders: vec![],
+            failed: BTreeMap::new(),
+            streams: BTreeMap::new(),
+            polled: vec![],
+        }
+    }
+
+    #[test]
+    fn mark_deltas_update_long_short_without_drift_and_skip_options() {
+        let mut view = sample_view();
+        let anchors = HashMap::from([
+            ("1|BTC-USDT-SWAP|long".into(), (100.0, 0.0)),
+            ("2|ETHUSDT|short".into(), (200.0, 15.0)),
+            ("3|BTC-26DEC26-100000-C|long".into(), (5000.0, 0.0)),
+        ]);
+        let ex_map = HashMap::from([
+            (1, "okx".into()),
+            (2, "binance".into()),
+            (3, "deribit".into()),
+        ]);
+        let ticks1 = HashMap::from([
+            (("okx".into(), "BTC-USDT-SWAP".into()), 105.0),
+            (("binance".into(), "ETHUSDT".into()), 190.0),
+            (("deribit".into(), "BTC-26DEC26-100000-C".into()), 0.05),
+        ]);
+        let d1 = apply_mark_deltas(&mut view, &anchors, &ex_map, &ticks1, 2_000);
+        assert_eq!(d1.len(), 2);
+        assert_eq!(view.ts, 2_000);
+        assert_eq!(view.trips[0].mark, 105.0);
+        assert_eq!(view.trips[0].upl, 10.0);
+        assert_eq!(view.trips[0].notional, 210.0);
+        assert_eq!(view.trips[1].mark, 190.0);
+        assert_eq!(view.trips[1].upl, 45.0);
+        assert_eq!(view.trips[1].notional, 570.0);
+        // Option untouched
+        assert_eq!(view.trips[2].mark, 5000.0);
+        // Returning to anchor mark produces exact anchor UPL (zero drift)
+        let ticks2 = HashMap::from([
+            (("okx".into(), "BTC-USDT-SWAP".into()), 100.0),
+            (("binance".into(), "ETHUSDT".into()), 200.0),
+        ]);
+        let d2 = apply_mark_deltas(&mut view, &anchors, &ex_map, &ticks2, 3_000);
+        assert_eq!(d2.len(), 2);
+        assert_eq!(view.trips[0].upl, 0.0);
+        assert_eq!(view.trips[1].upl, 15.0);
+        // Unchanged mark emits nothing
+        assert!(apply_mark_deltas(&mut view, &anchors, &ex_map, &ticks2, 4_000).is_empty());
+        assert_eq!(view.ts, 3_000);
+    }
+
+    #[test]
+    fn optimistic_order_upserts_and_removes() {
+        let m = Monitor::default();
+        m.publish_view(sample_view());
+        let mut rx = m.subscribe();
+        let make = |status: &str, filled: f64| OrderEvent {
+            ts: 5_000,
+            inst: "BTC-USDT-SWAP".into(),
+            side: "buy".into(),
+            status: status.into(),
+            kind: "limit".into(),
+            px: 99.0,
+            qty: 5.0,
+            filled,
+            avg: 0.0,
+            reduce_only: false,
+            pnl: 0.0,
+            liquidation: false,
+            id: "ord1".into(),
+        };
+        apply_optimistic_order(&m, 1, &make("new", 0.0), 5_001);
+        assert_eq!(m.view.lock().unwrap().as_ref().unwrap().orders.len(), 1);
+        assert_eq!(
+            m.view.lock().unwrap().as_ref().unwrap().orders[0].qty,
+            5.0
+        );
+        apply_optimistic_order(&m, 1, &make("partial", 2.0), 5_002);
+        assert_eq!(
+            m.view.lock().unwrap().as_ref().unwrap().orders[0].qty,
+            3.0
+        );
+        apply_optimistic_order(&m, 1, &make("filled", 5.0), 5_003);
+        assert!(m.view.lock().unwrap().as_ref().unwrap().orders.is_empty());
+        // Upsert again and cancel
+        apply_optimistic_order(&m, 1, &make("new", 0.0), 5_004);
+        apply_optimistic_order(&m, 1, &make("canceled", 0.0), 5_005);
+        assert!(m.view.lock().unwrap().as_ref().unwrap().orders.is_empty());
+        assert!(matches!(rx.try_recv(), Ok(LiveStreamMsg::Snapshot { .. })));
+    }
+
+    #[test]
+    fn viewer_guard_tracks_refcount() {
+        let m = Monitor::default();
+        assert_eq!(m.viewer_count(), 0);
+        let g1 = m.viewer_enter();
+        assert_eq!(m.viewer_count(), 1);
+        let g2 = m.viewer_enter();
+        assert_eq!(m.viewer_count(), 2);
+        drop(g1);
+        assert_eq!(m.viewer_count(), 1);
+        drop(g2);
+        assert_eq!(m.viewer_count(), 0);
+    }
 }
