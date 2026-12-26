@@ -20,6 +20,12 @@ export const IconDashboard = () => (
     <path d="m7 14 4-4 3 3 5-6" />
   </Icon>
 );
+export const IconCalendar = () => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="17" rx="2.5" />
+    <path d="M8 2v4M16 2v4M3 9h18" />
+  </Icon>
+);
 export const IconTrades = () => (
   <Icon>
     <path d="M8 6h13M8 12h13M8 18h13" />

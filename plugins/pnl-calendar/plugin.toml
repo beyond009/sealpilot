@@ -1,0 +1,24 @@
+id = "sealpilot.pnl-calendar"
+name = { zh = "盈亏日历", en = "PnL calendar" }
+description = { zh = "按日汇总已平仓交易盈亏：月历网格（含每周汇总）与年度热力图，点击任意一天查看当日平仓明细并跳转图表与笔记。", en = "Daily realized PnL from closed trades: a monthly calendar grid (with weekly totals) and a yearly heatmap; click any day to inspect its trades and jump to charts and notes." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "AGPL-3.0-only"
+
+[inject]
+# locale: the owner's time zone, when the caller does not pass ?tz=.
+optional = ["locale"]
+
+[permissions]
+# Closed trips and the rule limits used to tag broken rules on each trade/day. No labels.
+read = ["trades", "rules"]
+routes = ["api"]
+ui = ["dashboard.card", "nav.page"]
+
+[events]
+listen = ["trade.closed@1"]
+
+[client]
+entry = "client/index.tsx"

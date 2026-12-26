@@ -258,7 +258,7 @@ export function Dashboard({ accounts }: { accounts: Account[] }) {
             </table>
           </section>
 
-          <Slot name="dashboard.card" className="plugin-cards" props={{ account: view.account, days: view.days }} />
+          <Slot name="dashboard.card" className="plugin-cards" props={{ account: view.account, days: view.days, accounts }} />
           <div className="two">
             <GroupTable title={t("holdTitle")} rows={d.hold} keyLabel={t("bucket")} />
             <GroupTable title={t("dirTitle")} rows={d.directions} keyLabel={t("dir")} labelOf={(k) => t(k)} />

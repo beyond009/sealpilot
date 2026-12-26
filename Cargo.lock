@@ -4146,6 +4146,7 @@ dependencies = [
  "sealpilot-plugin-journal-notes",
  "sealpilot-plugin-journal-plans",
  "sealpilot-plugin-notify-all",
+ "sealpilot-plugin-pnl-calendar",
  "sealpilot-plugin-rules-core",
  "sealpilot-plugin-rules-custom",
  "sealpilot-plugin-sync-history",
@@ -4873,6 +4874,26 @@ version = "0.1.2"
 dependencies = [
  "sealpilot-plugin-notify-common",
  "serde_json",
+]
+
+[[package]]
+name = "sealpilot-plugin-pnl-calendar"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "http-body-util",
+ "schemars",
+ "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

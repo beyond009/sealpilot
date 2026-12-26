@@ -9,7 +9,7 @@ import { AiPage } from "./Ai";
 import { browserZone } from "./format";
 import "./customrules.css";
 import { LangContext, initialLang, useT, type Lang } from "./i18n";
-import { IconAccounts, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPhone, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
+import { IconAccounts, IconCalendar, IconChannels, IconDashboard, IconLanguage, IconLive, IconLogout, IconPhone, IconPlugins, IconRules, IconSidebar, IconSpark, IconTrades, IconTrial } from "./icons";
 import { MorePage, OfflineBanner, TabBar, UpdateBanner, useStandalone, type MoreEntry, type TabPage } from "./Pwa";
 import { clearOfflineData } from "./pwa/register";
 import { Plugins } from "./Plugins";
@@ -150,13 +150,14 @@ function SourceLink({ className }: { className?: string }) {
   );
 }
 
-type Page = "live" | "dashboard" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels" | "plugins" | "plugin" | "more";
+type Page = "live" | "dashboard" | "calendar" | "trades" | "trial" | "ai" | "accounts" | "rules" | "channels" | "plugins" | "plugin" | "more";
 // Grouped by what the trader is doing: keeping watch now, reviewing what happened, setting up.
 const PAGES: { id: Page; label: string; icon: () => React.ReactElement; group: "watch" | "review" | "setup" }[] = [
   { id: "live", label: "navLive", icon: IconLive, group: "watch" },
   { id: "rules", label: "navRules", icon: IconRules, group: "watch" },
   { id: "channels", label: "navChannels", icon: IconChannels, group: "watch" },
   { id: "dashboard", label: "navDashboard", icon: IconDashboard, group: "review" },
+  { id: "calendar", label: "navCalendar", icon: IconCalendar, group: "review" },
   { id: "trades", label: "navTrades", icon: IconTrades, group: "review" },
   { id: "trial", label: "navTrial", icon: IconTrial, group: "review" },
   { id: "ai", label: "navAi", icon: IconSpark, group: "review" },
@@ -188,6 +189,7 @@ const pluginPageFromHash = (): { plugin: string; key: string } | null => {
 /** Built-in plugins whose nav.page has a fixed place in the sidebar (page id → plugin): shown there, at its old
  * address, only while the plugin contributes it; not repeated among the plugin pages. */
 const PLACED: Partial<Record<Page, { plugin: string; key: string }>> = {
+  calendar: { plugin: "sealpilot.pnl-calendar", key: "calendar" },
   trial: { plugin: "sealpilot.trial", key: "trial" },
 };
 const placed = (c: { pluginId: string; key: string }) => Object.values(PLACED).some((p) => p?.plugin === c.pluginId && p.key === c.key);
@@ -380,12 +382,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <p>{t(sub)}</p>
           </header>
         )}
-        {accounts === null && (page === "live" || page === "trial") ? (
+        {accounts === null && (page === "live" || page === "trial" || page === "calendar") ? (
           page === "live" ? <LiveSkeleton /> : <PageSkeleton />
         ) : page === "live" ? (
           <Live accounts={accounts!} onSetupAlerts={() => setPage("channels")} />
         ) : page === "dashboard" ? (
           <Dashboard accounts={accounts ?? []} />
+        ) : page === "calendar" ? (
+          <Slot
+            name="nav.page"
+            filter={(c) => c.pluginId === PLACED.calendar!.plugin && c.key === PLACED.calendar!.key}
+            props={{ accounts }}
+            fallback={<PluginPageFallback plugin={PLACED.calendar!.plugin} empty={<div className="empty">{t("plgNone")}</div>} />}
+          />
         ) : page === "trades" ? (
           <Trades accounts={accounts ?? []} />
         ) : page === "trial" ? (
