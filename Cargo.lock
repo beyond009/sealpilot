@@ -4147,6 +4147,7 @@ dependencies = [
  "sealpilot-plugin-journal-plans",
  "sealpilot-plugin-notify-all",
  "sealpilot-plugin-pnl-calendar",
+ "sealpilot-plugin-price-alerts",
  "sealpilot-plugin-rules-core",
  "sealpilot-plugin-rules-custom",
  "sealpilot-plugin-sync-history",
@@ -4887,6 +4888,24 @@ dependencies = [
  "http-body-util",
  "schemars",
  "sealpilot-core",
+ "sealpilot-kernel",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "sealpilot-plugin-price-alerts"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "http-body-util",
+ "schemars",
  "sealpilot-kernel",
  "serde",
  "serde_json",

@@ -37,6 +37,7 @@ sealpilot-plugin-export-reports = { path = "../../plugins/export-reports" }
 sealpilot-plugin-trial = { path = "../../plugins/trial" }
 sealpilot-plugin-bench = { path = "../../plugins/bench" }
 sealpilot-plugin-pnl-calendar = { path = "../../plugins/pnl-calendar" }
+sealpilot-plugin-price-alerts = { path = "../../plugins/price-alerts" }
 sealpilot-plugin-rules-core = { path = "../../plugins/rules-core" }
 sealpilot-plugin-rules-custom = { path = "../../plugins/rules-custom" }
 sealpilot-plugin-notify-all = { path = "../../plugins/notify-all" }

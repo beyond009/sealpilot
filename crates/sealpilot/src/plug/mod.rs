@@ -127,6 +127,7 @@ pub async fn start(db: &SqlitePool, data_dir: PathBuf) -> anyhow::Result<(Arc<Ke
     sealpilot_plugin_trial::link();
     sealpilot_plugin_bench::link();
     sealpilot_plugin_pnl_calendar::link();
+    sealpilot_plugin_price_alerts::link();
     // The rules engines (rules.core is the default; rules.custom runs the owner's own rules).
     link_rules();
     // The notification channels (`notify.*`), each serving its kind's rows of the app's tables.

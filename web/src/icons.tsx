@@ -14,6 +14,13 @@ export const IconLive = () => (
     <path d="M3 12h4l3-8 4 16 3-8h4" />
   </Icon>
 );
+export const IconPriceAlert = () => (
+  <Icon>
+    <path d="M6 8a6 6 0 0 1 12 0c0 5.5 2.5 8 2.5 8H3.5S6 13.5 6 8" />
+    <path d="M10.3 20.5a1.94 1.94 0 0 0 3.4 0" />
+    <path d="M9.5 11.5 11.5 9.5l1.5 1.5 2-2" />
+  </Icon>
+);
 export const IconDashboard = () => (
   <Icon>
     <path d="M3 3v18h18" />

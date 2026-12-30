@@ -1,0 +1,23 @@
+id = "sealpilot.price-alerts"
+name = { zh = "价格报警", en = "Price alerts" }
+description = { zh = "按交易所与合约品种设置目标价格报警（涨破 / 跌破，支持单次或冷却重复与备注），通过公共实时行情流 24/7 监控并推送到已配置的通知渠道。", en = "Set target price alerts per exchange and instrument (above or below, one-shot or repeat with cooldown and notes), watched 24/7 over public mark-price streams and delivered to your notification channels." }
+version = "1.0.0"
+api = "1"
+kind = "builtin"
+default = "on"
+license = "AGPL-3.0-only"
+
+[inject]
+optional = ["exchange", "locale"]
+
+[permissions]
+read = ["trades", "accounts"]
+routes = ["api"]
+ui = ["nav.page"]
+notify = true
+
+[events]
+listen = ["live.pass@1"]
+
+[client]
+entry = "client/index.tsx"
