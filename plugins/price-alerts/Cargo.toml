@@ -1,0 +1,23 @@
+[package]
+name = "sealpilot-plugin-price-alerts"
+description = "SealPilot built-in plugin sealpilot.price-alerts: 24/7 target price alerts over public mark-price streams"
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sealpilot-kernel = { path = "../../crates/kernel" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+axum = "0.8"
+schemars = "1"
+
+[dev-dependencies]
+async-trait.workspace = true
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
