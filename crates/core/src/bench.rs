@@ -92,7 +92,7 @@ pub fn control_return(t: &Trip, rows: &[[f64; 6]], bar: i64, seed: u64) -> Optio
 
 /// The trade's own return on what it put in: net (fees and funding included) over its size.
 pub fn real_return(t: &Trip) -> Option<f64> {
-    (t.notional > 0.0).then(|| t.net / t.notional)
+    (t.notional > 0.0).then_some(t.net / t.notional)
 }
 
 #[cfg(test)]

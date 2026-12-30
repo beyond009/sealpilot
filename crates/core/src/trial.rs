@@ -350,7 +350,7 @@ pub fn score(
     metrics.push(Metric {
         id: "stop_cover",
         kind: "execution",
-        value: (known > 0).then(|| covered as f64 / known as f64),
+        value: (known > 0).then_some(covered as f64 / known as f64),
         target: 1.0,
         sample: known,
         status: if known == 0 {
@@ -393,7 +393,7 @@ pub fn score(
         .map(|(_, t)| t.net)
         .filter(|x| *x < 0.0)
         .sum::<f64>();
-    let pf = (lost > 0.0).then(|| won / lost);
+    let pf = (lost > 0.0).then_some(won / lost);
     metrics.push(Metric {
         id: "profit_factor",
         kind: "result",
@@ -415,7 +415,7 @@ pub fn score(
             value += t.notional;
         }
     }
-    let taker = (value > 0.0).then(|| taker_value / value);
+    let taker = (value > 0.0).then_some(taker_value / value);
     // Against random entries: same direction, same hold, same fees.
     let traded: f64 = chosen.iter().map(|(_, t)| 2.0 * t.notional).sum();
     let fees: f64 = chosen.iter().map(|(_, t)| t.fee).sum();
