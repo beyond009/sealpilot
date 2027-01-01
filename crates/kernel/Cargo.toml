@@ -28,7 +28,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify"] }
 libsqlite3-sys = { version = "0.40", default-features = false }
-jsonschema = { version = "0.66", default-features = false }
+jsonschema = { version = "0.68", default-features = false }
 sqlparser = { version = "0.64", features = ["visitor"] }
 linkme = "0.3"
 toml = "1.2"
