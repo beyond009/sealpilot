@@ -25,7 +25,7 @@
     "e2e:update": "npm run build:demo && playwright test -c e2e/demo.config.ts --update-snapshots"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/archivo": "^6.0.0",
     "bathy-chart": "^0.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
