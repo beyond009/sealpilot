@@ -37,7 +37,7 @@ tracing = { workspace = true, optional = true }
 url = { version = "2", optional = true }
 serde_json = { workspace = true, optional = true }
 wit-component = { version = "0.264", optional = true }
-wasmtime = { version = "51", optional = true, default-features = false, features = [
+wasmtime = { version = "52", optional = true, default-features = false, features = [
     "std",
     "runtime",
     "async",
